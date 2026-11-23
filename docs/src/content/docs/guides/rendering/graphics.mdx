@@ -208,6 +208,15 @@ The size passed to `createTexture` names the region it bakes, measured from
 corner is the first pixel drawn: a drawing that starts at `(10, 4)` bakes
 shifted by that much and tiles at the smaller size.
 
+A baked texture has the renderer's resolution, one texel per canvas pixel. If
+you then draw it larger, for example a sprite at scale 2, a camera zoom or a fit
+that scales the view above 1, it looks soft. Bake it denser with
+`resolutionScale`: `createTexture(draw, { width: 64, height: 32, resolutionScale: 2 })`
+bakes twice the texels along each axis. The texture still measures 64 × 32
+pixels, so fills and sprites do not change size. The texture keeps that
+density when it is redrawn after a lost graphics context. `resolutionScale`
+can be given without a size; `width` and `height` always come together.
+
 To scroll the pattern, pass a `matrix` and redraw:
 `new Matrix().translate(-offset, 0)` moves it sideways. `Matrix` comes from
 `pixi.js`, like the `Graphics` object `.draw()` hands you.

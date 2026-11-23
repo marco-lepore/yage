@@ -129,12 +129,30 @@ interface FullscreenStep {
   readonly done: Promise<void>;
 }
 
-/** The region {@link RendererPlugin.createTexture} bakes, in pixels. */
+/**
+ * What {@link RendererPlugin.createTexture} bakes: the region, in pixels, and
+ * how many texels it gets.
+ */
 export interface CreateTextureOptions {
-  /** Width of the baked texture, measured from x = 0. */
-  readonly width: number;
-  /** Height of the baked texture, measured from y = 0. */
-  readonly height: number;
+  /**
+   * Width of the baked texture, measured from x = 0. Given together with
+   * `height`; without both, the texture is the drawn bounds.
+   */
+  readonly width?: number;
+  /**
+   * Height of the baked texture, measured from y = 0. Given together with
+   * `width`; without both, the texture is the drawn bounds.
+   */
+  readonly height?: number;
+  /**
+   * Texel density as a multiple of the renderer's own resolution, as on
+   * `RenderTargetOptions`. `1` (the default) bakes as sharp as the canvas;
+   * `2` bakes four times the texels, for a texture drawn scaled up (a sprite
+   * at scale 2, a camera zoom, a fit scale above 1) that would otherwise be
+   * soft. The texture still measures the same in pixels whatever the value,
+   * and the redraw after a lost graphics context keeps it.
+   */
+  readonly resolutionScale?: number;
 }
 
 /**
@@ -1072,10 +1090,14 @@ export class RendererPlugin implements Plugin, RendererAdapter {
    * drawn rather than `(0, 0)`, and a drawing that starts at `(10, 4)` bakes
    * shifted by that much.
    *
+   * `resolutionScale` sets how many texels the texture gets per pixel,
+   * relative to the renderer's resolution: raise it for a texture shown
+   * larger than one canvas pixel per texel, which is soft at the default.
+   *
    * The drawing is kept and drawn again after a lost graphics context is
-   * restored, so the texture survives one. Calling `update()` on the returned
-   * texture's `source` re-uploads it empty and everything drawn from it turns
-   * transparent.
+   * restored, at the same resolution, so the texture survives one. Calling
+   * `update()` on the returned texture's `source` re-uploads it empty and
+   * everything drawn from it turns transparent.
    *
    * The game owns the texture, and `engine.destroy()` leaves it alone:
    * destroying it frees the drawing with it, before or after the engine is
@@ -1083,23 +1105,22 @@ export class RendererPlugin implements Plugin, RendererAdapter {
    */
   createTexture(
     draw: (g: DrawContext) => void,
-    size?: CreateTextureOptions,
+    options?: CreateTextureOptions,
   ): TextureResource {
-    if (size) {
-      assertPositiveNumber("RendererPlugin.createTexture", "width", size.width);
-      assertPositiveNumber(
-        "RendererPlugin.createTexture",
-        "height",
-        size.height,
-      );
-    }
+    const size = createTextureRegion(options);
+    const scale = options?.resolutionScale ?? 1;
+    assertPositiveNumber(
+      "RendererPlugin.createTexture",
+      "resolutionScale",
+      scale,
+    );
     const pixi = this._app.renderer;
     const graphics = new Graphics();
     draw(graphics);
     const region = size
       ? new Rectangle(0, 0, size.width, size.height)
       : graphics.getLocalBounds().rectangle;
-    const resolution = pixi.resolution;
+    const resolution = pixi.resolution * scale;
     // One texel is the smallest buffer there is, and a fractional edge is
     // measured in whole texels.
     const width = Math.max(1, Math.max(region.width, 1 / resolution) | 0);
@@ -1116,6 +1137,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
       {
         width,
         height,
+        resolutionScale: scale,
         antialias: this.antialiasFor(pixi.view.antialias === true),
       },
       this.targetDrawing(),
@@ -1652,4 +1674,25 @@ function isRendererBackend(value: unknown): value is RendererBackend {
     typeof value === "string" &&
     (DRAWN_BACKENDS as readonly string[]).includes(value)
   );
+}
+
+/**
+ * The region `createTexture` options name, or `null` for the drawn bounds.
+ * Width and height come together: one without the other is a mistake, not a
+ * request for the drawn bounds on one axis.
+ */
+function createTextureRegion(
+  options: CreateTextureOptions | undefined,
+): { width: number; height: number } | null {
+  const width = options?.width;
+  const height = options?.height;
+  if (width === undefined && height === undefined) return null;
+  if (width === undefined || height === undefined) {
+    throw new Error(
+      "RendererPlugin.createTexture: width and height must be given together.",
+    );
+  }
+  assertPositiveNumber("RendererPlugin.createTexture", "width", width);
+  assertPositiveNumber("RendererPlugin.createTexture", "height", height);
+  return { width, height };
 }
