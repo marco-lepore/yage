@@ -447,17 +447,18 @@ Page setup so a game gets the whole visible screen on phones. Both `create-yage`
 | Render an asset / texture                                                            | `SpriteComponent`                                                            |
 | Frame-based animation                                                                | `AnimatedSpriteComponent` (+ `AnimationController`)                          |
 | Procedural shapes (debug, prototypes, gradient overlays, custom drawing)             | `GraphicsComponent`                                                          |
+| One figure made of several drawings, texts or sprites that move as one               | `ContainerComponent`                                                         |
 | Text with layout, padding, backdrop, "card" widget                                   | `UIText` + `UISurface` from `@yagejs/ui`                                     |
 | Entity-tracked text that stays axis-aligned at any zoom (nameplates, damage numbers) | `ScreenFollow` + `UISurface({ positioning: "transform" })` from `@yagejs/ui` |
 | Free-positioned single string (debug HUD, diegetic world-space label)                | `TextComponent`                                                              |
 
 Default to `@yagejs/ui` for any text that lives inside a widget, has padding, or stacks with other rows. `TextComponent` is the narrow case where the text is its own world-space primitive with no layout.
 
-For procedural shapes plus a label, use a parent entity with `GraphicsComponent` + a child entity with `TextComponent`. Pixi v8 has no `g.text(...)` method: text is always a separate display object.
+For procedural shapes plus a label, use a `ContainerComponent` with a drawing part and a text part (below). Pixi v8 has no `g.text(...)` method, and a Pixi v8 `Graphics` takes no children: `addChild` on it logs a deprecation warning. An entity takes one component per class, so a second `GraphicsComponent` on the same entity throws.
 
 ### Shared options vocabulary
 
-Every visual component below (Sprite, AnimatedSprite, Graphics, Text, SplitText, NineSlice) accepts the same `visible` / `tint` / `alpha` / `blendMode` / `zIndex` / `sortOffset` / `interactive` options, with runtime accessors for all but `interactive`. The behavior is identical across every component:
+Every visual component below (Sprite, AnimatedSprite, Graphics, Container, Text, SplitText, NineSlice) accepts the same `visible` / `tint` / `alpha` / `blendMode` / `zIndex` / `sortOffset` / `interactive` options, with runtime accessors for all but `interactive`. The behavior is identical across every component:
 
 ```ts
 import type {
@@ -613,6 +614,123 @@ The `g` passed to `.draw(fn)` is a pixi `Graphics` with the v8 fluent API; draw 
 Gradient fills: use `linearGradient` / `radialGradient` (see below) instead of reaching into `pixi.js` for `FillGradient`.
 
 Texture fills: `.fill({ texture, textureSpace: "global" })` tiles a texture across the shape — see "Texture fills" below.
+
+### ContainerComponent
+
+A visual whose display object is a plain container holding parts: drawings, texts, sprites and groups of them. The entity's `Transform`, layer, sort, visual modifiers, masks and effects act on the whole container; the entity destroys every part with it. No Pixi import is needed.
+
+```ts
+import type { Vec2Like } from "@yagejs/core";
+import type {
+  MaskFactory,
+  MaskHandle,
+  VisualBounds,
+  VisualPointerEvent,
+  BlendMode,
+  ColorValue,
+  DrawContext,
+  TextStyle,
+  TextureRef,
+} from "@yagejs/renderer";
+declare class ContainerComponent /* extends VisualComponent */ {
+  constructor(options?: {
+    layer?: string;
+    pivot?: Vec2Like; /* + shared visual options */
+  });
+  pivot: Vec2Like;
+  readonly parts: readonly VisualPart[];
+  addDrawing(
+    options?: PartOptions & {
+      pivot?: Vec2Like;
+      draw?: (g: DrawContext) => void;
+    },
+  ): DrawingPart;
+  addText(
+    options: PartOptions & {
+      text: string;
+      style?: TextStyle;
+      bitmap?: boolean;
+      resolution?: number;
+      anchor?: Vec2Like;
+    },
+  ): TextPart;
+  addSprite(
+    options: PartOptions & { texture: TextureRef; anchor?: Vec2Like },
+  ): SpritePart;
+  addGroup(options?: PartOptions & { pivot?: Vec2Like }): GroupPart; // GroupPart has the same add*/parts/clear
+  clear(): void; // destroy every part
+}
+interface PartOptions {
+  position?: Vec2Like;
+  rotation?: number;
+  scale?: number | Vec2Like;
+  alpha?: number;
+  visible?: boolean;
+  tint?: ColorValue;
+  zIndex?: number;
+  blendMode?: BlendMode;
+}
+declare abstract class VisualPart {
+  position: Vec2Like;
+  rotation: number;
+  scale: Vec2Like /* set: number | Vec2Like */;
+  alpha: number;
+  visible: boolean;
+  tint: number;
+  zIndex: number;
+  blendMode: BlendMode;
+  readonly localBounds: VisualBounds;
+  readonly destroyed: boolean;
+  setMask(factory: MaskFactory): MaskHandle;
+  clearMask(): void;
+  onPointer(event: VisualPointerEvent, fn: () => void): () => void;
+  destroy(): void;
+}
+declare class DrawingPart extends VisualPart {
+  pivot: Vec2Like;
+  draw(fn: (g: DrawContext) => void): this;
+}
+declare class TextPart extends VisualPart {
+  anchor: Vec2Like;
+  readonly content: string;
+  setText(s: string): void;
+  setStyle(s: TextStyle): void;
+  mergeStyle(s: TextStyle): void;
+}
+declare class SpritePart extends VisualPart {
+  anchor: Vec2Like;
+  setTexture(t: TextureRef): void;
+}
+declare class GroupPart extends VisualPart {
+  pivot: Vec2Like; /* + add*, parts, clear */
+}
+```
+
+```ts yage-context="entity"
+import { ContainerComponent } from "@yagejs/renderer";
+
+const figure = entity.add(new ContainerComponent({ layer: "world" }));
+figure.addDrawing({ draw: (g) => g.circle(0, 0, 12).fill(0x335577) });
+const arm = figure.addGroup({ position: { x: 10, y: -4 } });
+arm.addDrawing({ draw: (g) => g.rect(0, -2, 14, 4).fill(0x335577) });
+const lamp = arm.addDrawing({ position: { x: 14, y: 0 } });
+lamp.draw((g) => g.circle(0, 4, 4).fill(0xffcc66));
+const label = figure.addText({
+  text: "Ada",
+  position: { x: 0, y: 18 },
+  anchor: { x: 0.5, y: 0 },
+});
+
+arm.rotation = 0.3; // the lamp swings with the arm
+lamp.alpha = 0.6;
+label.setText("Ada (tired)");
+```
+
+- Part fields are relative to the container (or the group the part is in) and may be written every frame. A negative scale axis mirrors the part. Non-finite numbers throw naming the part and field.
+- Parts draw in the order they were added; a higher `zIndex` draws on top among the same parent's parts.
+- `part.destroy()` removes one part; any later use of it throws. `clear()` removes them all and keeps the container. Destroying the component or entity destroys every part. A sprite part's texture is never destroyed with it.
+- `onPointer` on a part makes only that part a hit target; a throw from the handler is recorded on the `ErrorBoundary` with the container's entity.
+- The container sorts as one visual on a sorted layer: its parts never interleave with other entities. Use child entities with their own visuals instead when the parts need their own depth keys or their own components.
 
 ### TextComponent
 

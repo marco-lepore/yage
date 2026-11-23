@@ -94,6 +94,23 @@ export { SpriteComponent } from "./SpriteComponent.js";
 export type { SpriteComponentOptions } from "./SpriteComponent.js";
 export { GraphicsComponent } from "./GraphicsComponent.js";
 export type { GraphicsComponentOptions } from "./GraphicsComponent.js";
+export { ContainerComponent } from "./ContainerComponent.js";
+export type { ContainerComponentOptions } from "./ContainerComponent.js";
+export {
+  VisualPart,
+  DrawingPart,
+  TextPart,
+  SpritePart,
+  GroupPart,
+} from "./ContainerParts.js";
+export type {
+  PartHost,
+  PartOptions,
+  DrawingPartOptions,
+  TextPartOptions,
+  SpritePartOptions,
+  GroupPartOptions,
+} from "./ContainerParts.js";
 export { TextComponent } from "./TextComponent.js";
 export type { TextComponentOptions } from "./TextComponent.js";
 export { SplitTextComponent } from "./SplitTextComponent.js";
