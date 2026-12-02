@@ -2880,6 +2880,109 @@ describe("RendererPlugin", () => {
       expect(buffer.source.destroyed).toBe(true);
     });
 
+    it("bakes denser by resolutionScale, at the same size in pixels", async () => {
+      const plugin = await installedPlugin();
+
+      const texture = plugin.createTexture(
+        (g) => {
+          (
+            g as unknown as {
+              rect(x: number, y: number, w: number, h: number): void;
+            }
+          ).rect(0, 0, 40, 10);
+        },
+        { width: 128, height: 32, resolutionScale: 2.5 },
+      );
+
+      expect(baked(texture)).toEqual({
+        width: 128,
+        height: 32,
+        resolution: 2.5,
+      });
+    });
+
+    it("takes resolutionScale without a size, baking the drawn bounds", async () => {
+      const plugin = await installedPlugin();
+
+      const texture = plugin.createTexture(
+        (g) => {
+          (
+            g as unknown as {
+              rect(x: number, y: number, w: number, h: number): void;
+            }
+          ).rect(10, 4, 20, 12);
+        },
+        { resolutionScale: 2 },
+      );
+
+      expect(baked(texture)).toEqual({ width: 20, height: 12, resolution: 2 });
+      expect(drawnWrapper(plugin).children[0]?.position).toMatchObject({
+        x: -10,
+        y: -4,
+      });
+    });
+
+    it("keeps resolutionScale when it draws again after a lost graphics context", async () => {
+      const plugin = await installedPlugin();
+      const pixi = plugin.application.renderer as unknown as {
+        render: { mock: { calls: unknown[] } };
+        runners: {
+          contextChange: { emit(): void };
+          prerender: { emit(options: { container: unknown }): void };
+        };
+      };
+      const texture = plugin.createTexture(
+        (g) => {
+          (
+            g as unknown as {
+              rect(x: number, y: number, w: number, h: number): void;
+            }
+          ).rect(0, 0, 8, 8);
+        },
+        { width: 8, height: 8, resolutionScale: 2 },
+      );
+
+      pixi.runners.contextChange.emit();
+      pixi.runners.prerender.emit({ container: plugin.application.stage });
+
+      expect(pixi.render.mock.calls).toHaveLength(2);
+      expect(baked(texture)).toEqual({ width: 8, height: 8, resolution: 2 });
+    });
+
+    it("throws on a resolutionScale that is not a positive number", async () => {
+      const plugin = await installedPlugin();
+      const pixi = plugin.application.renderer as unknown as {
+        render: { mock: { calls: unknown[] } };
+      };
+
+      expect(() =>
+        plugin.createTexture(() => {}, { resolutionScale: 0 }),
+      ).toThrow(
+        "RendererPlugin.createTexture: resolutionScale must be finite and > 0",
+      );
+      expect(() =>
+        plugin.createTexture(() => {}, {
+          width: 8,
+          height: 8,
+          resolutionScale: Infinity,
+        }),
+      ).toThrow(
+        "RendererPlugin.createTexture: resolutionScale must be finite and > 0",
+      );
+      expect(pixi.render.mock.calls).toEqual([]);
+    });
+
+    it("throws when only one of width and height is given", async () => {
+      const plugin = await installedPlugin();
+
+      expect(() => plugin.createTexture(() => {}, { width: 128 })).toThrow(
+        "RendererPlugin.createTexture: width and height must be given together.",
+      );
+      expect(() => plugin.createTexture(() => {}, { height: 32 })).toThrow(
+        "RendererPlugin.createTexture: width and height must be given together.",
+      );
+    });
+
     it("throws naming the offending dimension", async () => {
       const plugin = await installedPlugin();
       const pixi = plugin.application.renderer as unknown as {

@@ -1244,6 +1244,15 @@ class SkyBand extends Component {
   from `(0, 0)`. Without the size the texture is the drawn bounds, so its
   top-left corner is the first pixel drawn: a drawing that starts at `(10, 4)`
   bakes shifted by that much, and the pattern repeats over the smaller size.
+- `createTexture(draw, { resolutionScale: 2 })` bakes twice the texels per
+  pixel along each axis (default `1`, the renderer's resolution), for a
+  texture drawn scaled up — a sprite at scale 2, a camera zoom, a fit scale
+  above 1 — that is soft at the default. The texture measures the same in
+  pixels, and the redraw after a lost graphics context keeps the density. It
+  combines with `width` and `height`, which still come together. A texture
+  is whole texels, so below one texel per pixel (a scale under `1` at
+  resolution 1) its size rounds up to them: `{ width: 1, height: 1,
+resolutionScale: 0.5 }` bakes 2 × 2.
 - A standalone `g.texture(tex, tint, x, y)` call draws at the alpha of the
   active fill style, so a preceding `fill({ alpha: 0 })` makes it invisible.
   Pass the size to `createTexture` rather than a transparent rectangle when the
