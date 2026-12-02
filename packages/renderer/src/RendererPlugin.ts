@@ -253,6 +253,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
   private _defaultTextStyleCaptured = false;
   /** The backends Pixi is asked for, narrowed from the configured preference. */
   private readonly _backends: readonly RendererBackend[];
+  private readonly _clear: { readonly color: number; readonly alpha: number };
   /**
    * What the graphics context reports, read once per context. `null` outside
    * the window from `install` to `onDestroy`, where the two public readers
@@ -287,6 +288,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
     this._virtualWidth = config.virtualWidth ?? config.width;
     this._virtualHeight = config.virtualHeight ?? config.height;
     this._backends = resolveBackends(config.pixi?.preference);
+    this._clear = resolveClear(config.backgroundColor);
   }
 
   async install(context: EngineContext): Promise<void> {
@@ -325,7 +327,9 @@ export class RendererPlugin implements Plugin, RendererAdapter {
     await this._app.init({
       width: this._config.width,
       height: this._config.height,
-      backgroundColor: this._config.backgroundColor ?? 0x000000,
+      // Before the `pixi` spread: an explicit Pixi option still wins.
+      backgroundColor: this._clear.color,
+      ...(this._clear.alpha === 0 ? { backgroundAlpha: 0 } : undefined),
       resolution,
       autoDensity: true,
       ...(this._config.pixelArtPreset ? { roundPixels: true } : undefined),
@@ -1618,6 +1622,26 @@ function readOrientation(part: HostOrientation): OrientationType | null {
     );
   }
   return value as OrientationType;
+}
+
+/**
+ * Reads `backgroundColor` into the color and alpha the Pixi application
+ * clears to. `"transparent"` is alpha 0 over black; anything else that is not
+ * a finite hex number throws, naming the value.
+ */
+function resolveClear(background: unknown): {
+  readonly color: number;
+  readonly alpha: number;
+} {
+  if (background === undefined) return { color: 0x000000, alpha: 1 };
+  if (background === "transparent") return { color: 0x000000, alpha: 0 };
+  if (typeof background === "number" && Number.isFinite(background)) {
+    return { color: background, alpha: 1 };
+  }
+  throw new Error(
+    'RendererPlugin: backgroundColor must be a hex number or "transparent", ' +
+      `got ${typeof background === "number" ? String(background) : JSON.stringify(background)}.`,
+  );
 }
 
 /**

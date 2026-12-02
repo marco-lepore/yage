@@ -7,7 +7,8 @@ export const RendererKey = new ServiceKey<RendererPlugin>("renderer");
 
 /**
  * Scale mode for the responsive-fit API.
- * - `letterbox` — preserve aspect, fit inside the host element, paint bars with the background color.
+ * - `letterbox` — preserve aspect, fit inside the host element, paint bars with the background color
+ *   (with `backgroundColor: "transparent"` the page behind the canvas shows in the bars).
  * - `expand` — same scaling as `letterbox` (virtual rect always fully visible), but
  *   the bar region is left to the game to draw into. Pair with
  *   `RendererPlugin.extendedVirtualRects` / `visibleCanvasRect` to render fog, parallax,
@@ -48,8 +49,17 @@ export interface RendererConfig {
   virtualWidth?: number;
   /** Game coordinate height (default: height). */
   virtualHeight?: number;
-  /** Background color as a hex number. */
-  backgroundColor?: number;
+  /**
+   * Color the canvas is cleared to every frame, as a hex number (default
+   * `0x000000`). Under `letterbox` this is also the color of the bars.
+   *
+   * `"transparent"` clears to fully transparent pixels, so whatever is behind
+   * the canvas shows through: the bars show the page (a CSS background,
+   * texture or frame around the play area), and so does any part of the play
+   * area the game does not draw. Paint the play area's own background in a
+   * scene, for example a full-size rectangle on the lowest layer.
+   */
+  backgroundColor?: number | "transparent";
   /** Existing canvas element to use. */
   canvas?: HTMLCanvasElement;
   /** Container element — canvas will be auto-appended here. */

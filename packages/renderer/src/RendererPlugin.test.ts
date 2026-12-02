@@ -1789,6 +1789,65 @@ describe("RendererPlugin", () => {
     });
   });
 
+  describe("backgroundColor", () => {
+    async function initOptions(
+      config: RendererConfig,
+    ): Promise<Record<string, unknown>> {
+      const { context } = createInstallContext();
+      const plugin = new RendererPlugin(config);
+      await plugin.install(context);
+      const app = plugin.application as unknown as InstanceType<
+        typeof mocks.MockApplication
+      >;
+      return app.initOptions;
+    }
+
+    it("clears to opaque black when left out", async () => {
+      const options = await initOptions(defaultConfig);
+      expect(options["backgroundColor"]).toBe(0x000000);
+      expect(options["backgroundAlpha"]).toBeUndefined();
+    });
+
+    it("clears to the given color, opaque", async () => {
+      const options = await initOptions({
+        ...defaultConfig,
+        backgroundColor: 0x1a1a2e,
+      });
+      expect(options["backgroundColor"]).toBe(0x1a1a2e);
+      expect(options["backgroundAlpha"]).toBeUndefined();
+    });
+
+    it('clears to transparent pixels with "transparent"', async () => {
+      const options = await initOptions({
+        ...defaultConfig,
+        backgroundColor: "transparent",
+      });
+      expect(options["backgroundAlpha"]).toBe(0);
+    });
+
+    it("lets an explicit pixi.backgroundAlpha win", async () => {
+      const options = await initOptions({
+        ...defaultConfig,
+        backgroundColor: "transparent",
+        pixi: { backgroundAlpha: 0.5 },
+      });
+      expect(options["backgroundAlpha"]).toBe(0.5);
+    });
+
+    it.each([Number.NaN, Number.POSITIVE_INFINITY, "none", "#000000"])(
+      "throws at construction for %s",
+      (value) => {
+        expect(
+          () =>
+            new RendererPlugin({
+              ...defaultConfig,
+              backgroundColor: value as number,
+            }),
+        ).toThrow(/backgroundColor must be a hex number or "transparent"/);
+      },
+    );
+  });
+
   describe("pixelArtPreset", () => {
     // The mocked TextureStyle module is shared across tests in this file —
     // every assertion below either resets it explicitly or only inspects

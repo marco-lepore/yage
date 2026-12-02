@@ -198,6 +198,45 @@ new RendererPlugin({
 
 `letterbox` and `expand` produce the same stage transform. They differ in convention: letterbox expects bars to be the flat `backgroundColor`; expand expects the game to fill them via `extendedVirtualRects`.
 
+### The page in the bars: `backgroundColor: "transparent"`
+
+`backgroundColor` (hex number, default `0x000000`) is the color the canvas is cleared to every frame, so under `letterbox` it is the bars' color. `backgroundColor: "transparent"` clears to transparent pixels instead: the page behind the canvas (the container's or `body`'s CSS background, a texture, a frame around the play area) shows in the bars. The play area is cleared too, so paint its background from a scene. Any other value (a CSS color string, `NaN`) throws when the plugin is constructed. An explicit `pixi.backgroundAlpha` still wins.
+
+```ts
+import { Engine, Scene, Transform } from "@yagejs/core";
+import { GraphicsComponent, RendererPlugin } from "@yagejs/renderer";
+import type { LayerDef } from "@yagejs/renderer";
+
+const engine = new Engine();
+engine.use(
+  new RendererPlugin({
+    width: 360,
+    height: 640,
+    backgroundColor: "transparent", // bars show the page's CSS background
+    container: document.getElementById("game")!,
+  }),
+);
+
+class PlayScene extends Scene {
+  readonly name = "play";
+  readonly layers: readonly LayerDef[] = [
+    { name: "backdrop", order: -100, space: "screen" },
+    { name: "world", order: 0 },
+  ];
+
+  onEnter(): void {
+    const backdrop = this.spawn("backdrop");
+    backdrop.add(new Transform());
+    backdrop.add(new GraphicsComponent({ layer: "backdrop" })).draw((g) => {
+      g.rect(0, 0, 360, 640).fill({ color: 0x1a1a2e }); // the play area
+    });
+  }
+}
+
+await engine.start();
+await engine.scenes.push(new PlayScene());
+```
+
 A `ResizeObserver` drives updates; it's disposed in `onDestroy`. In headless environments (no DOM target, no `document`) the plugin applies a one-shot transform against the initial `width × height` and installs no observer.
 
 **Give the fit container a bounded height.** The fit host element's size is fed back into the canvas every resize, so a container with no height of its own (only content-driven height) has no stable size and the observer can grow without bound. The renderer sets `display:block` on the canvas, which removes the ~4px inline-canvas baseline gap that otherwise causes this and makes the common case converge with zero CSS. You still want the container to have an explicit or bounded height (`height: 100%` under a sized ancestor, or `max-height`). If a true feedback loop is detected anyway (residual margin / sub-pixel growth), `FitController` freezes auto-resize and logs a one-time `console.warn` rather than hang the tab.

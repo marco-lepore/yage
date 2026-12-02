@@ -38,7 +38,8 @@ Four modes cover the usual web-game needs:
 
 - **`letterbox`** *(default)* — preserves the virtual aspect ratio and
   centers it inside the host element. Leftover space around the game is painted
-  with `backgroundColor` (the "bars"). This is what most games want: no
+  with `backgroundColor` (the "bars"), or shows the page with
+  `backgroundColor: "transparent"`. This is what most games want: no
   distortion, no cropping.
 - **`expand`** — same scaling as `letterbox` (virtual is always fully
   visible), but the game draws into the bars instead of leaving them blank.
@@ -114,6 +115,38 @@ renderer.virtualCanvasRect;                // where virtual sits on canvas (CSS 
 renderer.visibleCanvasRect;                // full canvas extent in virtual px
 renderer.extendedVirtualRects;             // bars outside virtual (letterbox/expand)
 ```
+
+## Showing the page in the bars
+
+By default the bars are the renderer's `backgroundColor`, black unless you
+set it. To show the page behind the canvas in the bars instead (a CSS
+background, a texture, a frame drawn around the play area), set
+`backgroundColor: "transparent"`. The canvas is then cleared to transparent
+pixels every frame.
+
+```typescript yage-context="engine"
+import { RendererPlugin } from "@yagejs/renderer";
+
+engine.use(
+  new RendererPlugin({
+    width: 360,
+    height: 640,
+    backgroundColor: "transparent",
+    container: document.getElementById("game")!,
+  }),
+);
+```
+
+```css
+#game {
+  background: #3b2a1a url("brick.png"); /* shows in the bars */
+}
+```
+
+The play area is cleared to transparent too, so anything the game does not
+draw also shows the page. Paint the play area's background from your scene,
+for example a rectangle the size of the virtual resolution on a low
+`space: "screen"` layer.
 
 ## HUD anchoring under `cover`
 
