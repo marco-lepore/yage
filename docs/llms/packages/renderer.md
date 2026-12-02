@@ -232,6 +232,9 @@ class PlayScene extends Scene {
     });
   }
 }
+
+await engine.start();
+await engine.scenes.push(new PlayScene());
 ```
 
 A `ResizeObserver` drives updates; it's disposed in `onDestroy`. In headless environments (no DOM target, no `document`) the plugin applies a one-shot transform against the initial `width × height` and installs no observer.

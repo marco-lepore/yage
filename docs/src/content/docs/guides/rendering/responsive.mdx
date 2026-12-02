@@ -124,15 +124,17 @@ background, a texture, a frame drawn around the play area), set
 `backgroundColor: "transparent"`. The canvas is then cleared to transparent
 pixels every frame.
 
-```typescript
+```typescript yage-context="engine"
 import { RendererPlugin } from "@yagejs/renderer";
 
-new RendererPlugin({
-  width: 360,
-  height: 640,
-  backgroundColor: "transparent",
-  container: document.getElementById("game")!,
-});
+engine.use(
+  new RendererPlugin({
+    width: 360,
+    height: 640,
+    backgroundColor: "transparent",
+    container: document.getElementById("game")!,
+  }),
+);
 ```
 
 ```css
