@@ -149,8 +149,11 @@ export interface CreateTextureOptions {
    * `RenderTargetOptions`. `1` (the default) bakes as sharp as the canvas;
    * `2` bakes four times the texels, for a texture drawn scaled up (a sprite
    * at scale 2, a camera zoom, a fit scale above 1) that would otherwise be
-   * soft. The texture still measures the same in pixels whatever the value,
-   * and the redraw after a lost graphics context keeps it.
+   * soft. The texture measures the same in pixels, and the redraw after a
+   * lost graphics context keeps the density. A texture is a whole number of
+   * texels, so below one texel per pixel (a scale under `1` on a
+   * resolution-1 renderer) its size rounds to whole texels: `{ width: 1,
+   * height: 1, resolutionScale: 0.5 }` bakes a 2 × 2 texture.
    */
   readonly resolutionScale?: number;
 }

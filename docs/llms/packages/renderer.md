@@ -1092,7 +1092,10 @@ class SkyBand extends Component {
   texture drawn scaled up — a sprite at scale 2, a camera zoom, a fit scale
   above 1 — that is soft at the default. The texture measures the same in
   pixels, and the redraw after a lost graphics context keeps the density. It
-  combines with `width` and `height`, which still come together.
+  combines with `width` and `height`, which still come together. A texture
+  is whole texels, so below one texel per pixel (a scale under `1` at
+  resolution 1) its size rounds up to them: `{ width: 1, height: 1,
+resolutionScale: 0.5 }` bakes 2 × 2.
 - A standalone `g.texture(tex, tint, x, y)` call draws at the alpha of the
   active fill style, so a preceding `fill({ alpha: 0 })` makes it invisible.
   Pass the size to `createTexture` rather than a transparent rectangle when the
