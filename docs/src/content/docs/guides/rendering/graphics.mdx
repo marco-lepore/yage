@@ -1,6 +1,6 @@
 ---
 title: "Graphics"
-description: "GraphicsComponent for procedural shapes, plus gradient and tiled-texture fills"
+description: "GraphicsComponent for procedural shapes, ContainerComponent for figures made of several parts, plus gradient and tiled-texture fills"
 ---
 
 `GraphicsComponent` is the right primitive when you need to draw shapes
@@ -108,6 +108,51 @@ Each square is described once, at the origin, and the transform places and
 turns it. The `save()` / `restore()` pair is what keeps the six copies
 independent: without it each transform would build on the one before, so the
 squares would spread further apart and turn further with every step.
+
+## Several parts on one entity
+
+A drawing takes no children, and an entity takes one `GraphicsComponent`.
+When one figure needs several layers — a body and the lantern it holds, a
+stamp with lettering, a facade with dials — give the entity a
+`ContainerComponent` and add the layers to it as parts. The entity moves,
+sorts, fades and destroys the whole figure as one visual.
+
+```typescript yage-context="entity"
+import { ContainerComponent } from "@yagejs/renderer";
+
+const figure = entity.add(new ContainerComponent({ layer: "world" }));
+figure.addDrawing({ draw: (g) => g.circle(0, 0, 12).fill(0x335577) });
+
+const arm = figure.addGroup({ position: { x: 10, y: -4 } });
+arm.addDrawing({ draw: (g) => g.rect(0, -2, 14, 4).fill(0x335577) });
+const lamp = arm.addDrawing({ position: { x: 14, y: 0 } });
+lamp.draw((g) => g.circle(0, 4, 4).fill(0xffcc66));
+
+figure.addText({
+  text: "Ada",
+  position: { x: 0, y: 18 },
+  anchor: { x: 0.5, y: 0 },
+});
+
+arm.rotation = 0.3; // the lamp swings with the arm
+```
+
+`addDrawing`, `addText`, `addSprite` and `addGroup` each return a part. A
+part has its own `position`, `rotation`, `scale`, `alpha`, `visible`, `tint`
+and `zIndex`, relative to the container or to the group it is in, and you
+can change them every frame. A drawing part redraws with `draw()`, a text
+part changes with `setText()` and `setStyle()`, and a sprite part with
+`setTexture()`. Parts inside a group move, turn, scale, fade and hide with
+the group. A part can take its own mask with `setMask()` and its own pointer
+handler with `onPointer()`.
+
+Parts draw in the order you add them; a higher `zIndex` draws on top. Call
+`part.destroy()` to remove one part, or `clear()` to remove them all. When
+the entity is destroyed, every part goes with it.
+
+On a layer with a depth sort the container sorts as one visual, so its parts
+never interleave with other entities. When parts need depth keys or
+components of their own, make them child entities instead.
 
 ## Gradient fills
 
