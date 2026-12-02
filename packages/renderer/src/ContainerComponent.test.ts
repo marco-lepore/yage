@@ -146,6 +146,17 @@ describe("ContainerComponent", () => {
     expect(() => {
       part.position = { x: Infinity, y: 0 };
     }).toThrow(/position\.x/);
+    expect(() => {
+      part.tint = Number.NaN;
+    }).toThrow(/DrawingPart\.tint: tint must be finite/);
+    const figure = entity.get(ContainerComponent);
+    expect(() => figure.addDrawing({ tint: Infinity })).toThrow(
+      /DrawingPart\.constructor: tint must be finite/,
+    );
+    expect(() => figure.addText({ text: "x", resolution: Infinity })).toThrow(
+      /TextPart\.constructor: resolution must be finite and > 0/,
+    );
+    expect(figure.parts).toEqual([part]);
   });
 
   it("destroys a part on request and refuses to use it afterwards", () => {

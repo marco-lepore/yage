@@ -5,7 +5,10 @@ import type { DrawContext } from "./DrawContext.js";
 import { runAttributed } from "./internal/attribution.js";
 import { readPoint, writePoint } from "./internal/point.js";
 import { buildTextOptions } from "./internal/textConstruction.js";
-import { assertFiniteNumber } from "./internal/validate.js";
+import {
+  assertFiniteNumber,
+  assertPositiveNumber,
+} from "./internal/validate.js";
 import { attachMask } from "./masks/attachMask.js";
 import type { MaskFactory } from "./masks/MaskFactory.js";
 import type { MaskHandle } from "./masks/MaskHandle.js";
@@ -165,7 +168,10 @@ export abstract class VisualPart {
     if (options.scale !== undefined) this.scale = options.scale;
     if (options.alpha !== undefined) this.alpha = options.alpha;
     if (options.visible !== undefined) object.visible = options.visible;
-    if (options.tint !== undefined) object.tint = options.tint;
+    if (options.tint !== undefined) {
+      assertTint(where, options.tint);
+      object.tint = options.tint;
+    }
     if (options.zIndex !== undefined) this.zIndex = options.zIndex;
     if (options.blendMode !== undefined) object.blendMode = options.blendMode;
   }
@@ -253,6 +259,7 @@ export abstract class VisualPart {
 
   set tint(value: ColorValue) {
     this.assertLive("tint");
+    assertTint(`${this.constructor.name}.tint`, value);
     this.object.tint = value;
   }
 
@@ -424,6 +431,13 @@ export class TextPart extends VisualPart {
 
   /** @internal Created through {@link PartHost.addText}. */
   constructor(owner: Component, parent: PartList, options: TextPartOptions) {
+    if (options.resolution !== undefined) {
+      assertPositiveNumber(
+        "TextPart.constructor",
+        "resolution",
+        options.resolution,
+      );
+    }
     const { options: textOptions, bitmap } = buildTextOptions(
       options.text,
       options.style,
@@ -636,4 +650,9 @@ export class PartList {
     this.container.addChild(part._object);
     return part;
   }
+}
+
+/** A numeric tint must be a finite colour value of 0 or more. */
+function assertTint(context: string, value: ColorValue): void {
+  if (typeof value === "number") assertFiniteNumber(context, "tint", value, 0);
 }
