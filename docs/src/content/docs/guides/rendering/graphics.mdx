@@ -124,9 +124,41 @@ moves the square first and then turns the moved square about the drawing's
 origin. The offset turns with it, so the squares land on an arc instead of a
 line.
 
-When you port drawing code written for Canvas 2D, write its transform calls in
-reverse order. `transform(matrix)` (or six numbers) is the one exception: it
-applies before the current transform, the same way as Canvas 2D's `transform`.
+When you port drawing code written for Canvas 2D, a group of transform calls
+that starts from identity (at the start of the callback, or after
+`resetTransform()`) can be written in reverse order and draws the same.
+
+That trick fails inside a helper that runs under a transform the caller already
+set. After the caller's `translateTransform(100, 0)`, the helper's
+`rotateTransform(Math.PI / 2)` also turns that offset, so the helper's origin
+moves from `(100, 0)` to `(0, 100)`, and there is nothing to reverse in a single
+call. For Canvas-style steps there, use `transform`. It takes a matrix, or six
+numbers `a, b, c, d, dx, dy`, and applies it before the current transform, the
+same way as Canvas 2D's `transform`, so the helper turns about the point the
+caller moved it to:
+
+```typescript yage-context="entity"
+import { GraphicsComponent } from "@yagejs/renderer";
+import type { DrawContext } from "@yagejs/renderer";
+
+// Draws a blade turned by `angle` about the current origin, whatever
+// transform the caller set.
+function drawBlade(g: DrawContext, angle: number): void {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  g.save();
+  g.transform(cos, sin, -sin, cos, 0, 0);
+  g.rect(0, -2, 20, 4).fill(0xcccccc);
+  g.restore();
+}
+
+entity.add(
+  new GraphicsComponent({ layer: "world" }).draw((g) => {
+    g.translateTransform(100, 0);
+    drawBlade(g, Math.PI / 2); // points down from (100, 0)
+  }),
+);
+```
 
 ## Several parts on one entity
 

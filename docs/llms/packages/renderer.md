@@ -630,13 +630,18 @@ coordinates without the callback computing offsets.
 `translateTransform(x, y?)`, `scaleTransform(x, y?)` and
 `rotateTransform(angle)` compose like Pixi's `Matrix`: each call applies after
 everything before it, in the parent's space. That is the opposite of Canvas 2D,
-where each call applies first, in the shape's own space, so a Canvas-style
-sequence is written in reverse: to turn a shape about its own origin and then
-move it, call `rotateTransform` first. `translateTransform(x, 0)` followed by
-`rotateTransform(a)` turns the offset too, so the shape lands on an arc of
-radius `x` around the drawing's origin. `transform(matrix)` (or six numbers)
-multiplies the other way, applying before the current transform like Canvas
-2D's `transform`. `setTransform(matrix)` (or six numbers) replaces the
+where each call applies first, in the shape's own space. To turn a shape about
+its own origin and then move it, call `rotateTransform` first.
+`translateTransform(x, 0)` followed by `rotateTransform(a)` turns the offset
+too, so the shape lands on an arc of radius `x` around the drawing's origin.
+Writing a Canvas-style sequence in reverse reproduces it only for a group that
+starts from identity (the start of the callback, or after `resetTransform()`).
+`transform(matrix)` (or six numbers `a, b, c, d, dx, dy`) multiplies the other
+way, applying before the current transform like Canvas 2D's `transform`; use it
+for Canvas-style steps under a transform already set, such as a helper called
+after the caller translated: `g.transform(cos, sin, -sin, cos, 0, 0)` turns
+about the current origin, where `rotateTransform` would turn the caller's
+offset too. `setTransform(matrix)` (or six numbers) replaces the
 transform, and `resetTransform()` returns it to identity. `save()` pushes the
 current transform and `restore()` pops it. Every one of them returns the
 context, so calls chain.
