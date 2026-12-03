@@ -162,9 +162,7 @@ export interface WheelInfo {
    * When the browser created the event (`WheelEvent.timeStamp`), in
    * milliseconds on the page's `performance.now()` clock. The gap between
    * events tells a touchpad's dense stream of small deltas from a wheel's
-   * separate notches. A {@link InputManager.fireWheel} call without a
-   * `timeStamp` is stamped with the input clock
-   * ({@link InputManager.getClockTime}) in milliseconds instead.
+   * separate notches.
    */
   readonly timeStamp: number;
 }

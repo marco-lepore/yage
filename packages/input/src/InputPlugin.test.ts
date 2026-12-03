@@ -595,13 +595,13 @@ describe("InputPlugin", () => {
     const seen: Array<[number, number, WheelInfo]> = [];
     manager.onWheel((dx, dy, info) => seen.push([dx, dy, info]));
 
-    const events = [0, 1, 2, 7].map(
+    const events = [0, 1, 2].map(
       (deltaMode) => new WheelEvent("wheel", { deltaY: 3, deltaMode }),
     );
     for (const event of events) document.dispatchEvent(event);
     manager._drainInputQueue();
 
-    expect(seen.map(([, , info]) => info.deltaMode)).toEqual([0, 1, 2, 0]);
+    expect(seen.map(([, , info]) => info.deltaMode)).toEqual([0, 1, 2]);
     expect(seen.map(([, , info]) => info.timeStamp)).toEqual(
       events.map((event) => event.timeStamp),
     );

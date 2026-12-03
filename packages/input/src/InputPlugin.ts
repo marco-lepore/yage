@@ -24,11 +24,6 @@ import { InputDebugContributor } from "./InputDebugContributor.js";
 // can contribute diagnostics without adding a runtime dependency on debug.
 const DebugRegistryKey = new ServiceKey<DebugRegistry>("debugRegistry");
 
-/** `WheelEvent.deltaMode` as a {@link WheelDeltaMode}; browsers only send 0, 1 or 2. */
-function toWheelDeltaMode(mode: number): WheelDeltaMode {
-  return mode === 1 || mode === 2 ? mode : 0;
-}
-
 // An `<input>` of one of these types accepts no typed text, so a key sent to
 // it is game input like any other.
 const NON_TEXT_INPUT_TYPES = new Set([
@@ -235,7 +230,8 @@ export class InputPlugin implements Plugin {
       }
       const mapped = mapPointer(cssX, cssY);
       this.manager._enqueueWheel(we.deltaX, dy, mapped.x, mapped.y, {
-        deltaMode: toWheelDeltaMode(we.deltaMode),
+        // WheelEvent.deltaMode is one of DOM_DELTA_PIXEL/LINE/PAGE (0, 1, 2).
+        deltaMode: we.deltaMode as WheelDeltaMode,
         timeStamp: we.timeStamp,
       });
     };

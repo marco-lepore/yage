@@ -17,6 +17,7 @@ import type {
   PointerEventInfo,
   PointerInfo,
   PointerType,
+  WheelDeltaMode,
   WheelInfo,
   PressRepeatOptions,
   RebindOptions,
@@ -1562,21 +1563,26 @@ export class InputManager {
 
   /** Public wrapper for synthetic wheel input. Applies sync, including
    * action edges and `onWheel` listener notification — matching the DOM path
-   * so tests and inspector probes drive the full surface. `info` defaults to
-   * pixel deltas (`deltaMode: 0`) stamped with the input clock
-   * ({@link getClockTime}) in milliseconds.
+   * so tests and inspector probes drive the full surface. `info.timeStamp`
+   * is required and means what a browser event's does: milliseconds on the
+   * page's `performance.now()` clock. `info.deltaMode` defaults to pixels
+   * (`0`).
    *
    * @throws when `info.deltaMode` is not 0, 1 or 2, or `info.timeStamp` is
    * not finite.
    */
-  fireWheel(dx: number, dy: number, info: Partial<WheelInfo> = {}): void {
+  fireWheel(
+    dx: number,
+    dy: number,
+    info: { deltaMode?: WheelDeltaMode; timeStamp: number },
+  ): void {
     const deltaMode = info.deltaMode ?? 0;
     if (deltaMode !== 0 && deltaMode !== 1 && deltaMode !== 2) {
       throw new Error(
         `InputManager.fireWheel: deltaMode must be 0, 1 or 2, got ${String(deltaMode)}`,
       );
     }
-    const timeStamp = info.timeStamp ?? this.elapsedMs;
+    const timeStamp = info.timeStamp;
     if (!Number.isFinite(timeStamp)) {
       throw new Error(
         `InputManager.fireWheel: timeStamp must be a finite number of milliseconds, got ${timeStamp}`,

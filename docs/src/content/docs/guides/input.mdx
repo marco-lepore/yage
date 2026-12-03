@@ -893,11 +893,14 @@ the event, in milliseconds. A touchpad sends a dense stream of small deltas a
 few milliseconds apart, while a wheel sends separate notches.
 
 Add `ZoomOnWheel` to a scene entity. It keeps a zoom level that a game's
-camera code can read, and treats one line as 16 pixels:
+camera code can read. It treats one line as 16 pixels and one page as 800:
 
 ```typescript
 import { Component } from "@yagejs/core";
 import { InputManagerKey } from "@yagejs/input";
+
+const PIXELS_PER_LINE = 16;
+const PIXELS_PER_PAGE = 800;
 
 class ZoomOnWheel extends Component {
   zoom = 1;
@@ -907,7 +910,11 @@ class ZoomOnWheel extends Component {
     this.addCleanup(
       input.onWheel((_dx, dy, info) => {
         const pixels =
-          info.deltaMode === 0 ? dy : info.deltaMode === 1 ? dy * 16 : dy * 800;
+          info.deltaMode === 0
+            ? dy
+            : info.deltaMode === 1
+              ? dy * PIXELS_PER_LINE
+              : dy * PIXELS_PER_PAGE;
         this.zoom = Math.min(4, Math.max(0.25, this.zoom * 0.999 ** pixels));
       }),
     );
