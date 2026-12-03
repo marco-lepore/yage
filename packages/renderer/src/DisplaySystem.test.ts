@@ -325,6 +325,30 @@ describe("DisplaySystem", () => {
       warn.mockRestore();
     });
 
+    it("warns for a write made during setup, before the first frame", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { sprite } = spriteEntity();
+      sprite.scale.set(2, 2);
+
+      system.update();
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]![0]).toContain(
+        'SpriteComponent on entity "hero": its render object\'s scale',
+      );
+      expect(sprite.scale).toMatchObject({ x: 1, y: 1 });
+      warn.mockRestore();
+    });
+
+    it("stays silent on the first frame without a setup write", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      spriteEntity();
+      system.update();
+      system.update();
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
     it("warns separately for each component", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const { scene, sprite } = spriteEntity();

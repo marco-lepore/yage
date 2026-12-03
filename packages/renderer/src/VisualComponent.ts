@@ -513,6 +513,9 @@ export abstract class VisualComponent extends Component implements SortSource {
     setSortSource(this.renderObject, this);
     this.warnIfZIndexIgnored();
     if (this._renderAboveEffects) tree.renderAboveEffects(this.renderObject);
+    // Start the overwritten-pose check from the pose the object has now, so a
+    // write made during setup, before the first pose write, is caught too.
+    if (isDev() && !this._warnedPoseWrite) this.recordPose();
     // A component is never effectively enabled during `onAdd` — `onEnable`
     // runs right after, and only for an active entity. Start hidden so a
     // component added to a dormant entity doesn't inherit Pixi's
