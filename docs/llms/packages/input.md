@@ -684,6 +684,8 @@ input.isGroupEnabled("gameplay");
 
 Ungrouped actions are always active. An action active in any enabled group remains active.
 
+The `groups` config, `setGroups(groups)` and `setActiveGroups(names)` take readonly arrays, so an `as const` table passes straight in.
+
 A disabled group still holds its keys: `getActionsForKey(code)` lists them, and a key a host delivers for a disabled action is taken and does nothing.
 
 ## The Android Back button

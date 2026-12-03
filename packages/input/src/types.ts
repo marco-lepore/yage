@@ -98,7 +98,7 @@ export interface InputConfig {
   /** Action map: action name -> array of physical key codes. */
   actions?: ActionMapInput;
   /** Input groups: group name -> array of action names belonging to it. */
-  groups?: Record<string, string[]>;
+  groups?: Readonly<Record<string, readonly string[]>>;
   /** Key codes to call preventDefault() on (default: none). */
   preventDefaultKeys?: string[];
   /**
