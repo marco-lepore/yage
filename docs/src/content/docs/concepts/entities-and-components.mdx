@@ -235,6 +235,35 @@ over a query result is not left holding a torn-down entity — while still
 letting other code react to the destruction within the same frame, since the
 entity is already out of every query.
 
+An entity subclass can run cleanup of its own in an `onDestroy()` method. It
+runs once, at the **EndOfFrame** flush (or when the scene exits), before
+its components' `onDestroy`, so `this.scene` and the entity's components can
+still be read:
+
+```typescript
+import { Entity } from "@yagejs/core";
+import type { Scene } from "@yagejs/core";
+
+class Enemy extends Entity {
+  private marker: Entity | null = null;
+
+  setup({ hud }: { hud: Scene }): void {
+    // A child must live in its parent's scene, so the marker is a separate
+    // entity in the HUD scene, and the enemy removes it itself.
+    this.marker = hud.spawn("enemy-marker");
+  }
+
+  onDestroy(): void {
+    this.marker?.destroy();
+  }
+}
+```
+
+The children of a destroyed entity are torn down on their own, so do not
+reach them from its `onDestroy()`. A pooled entity that goes back to its pool
+is not destroyed: release runs `onRelease`, and `onDestroy` runs only when the
+pool itself destroys its members.
+
 One thing the deferral covers that is easy to miss: a destroyed child keeps its
 slot in its parent's child map until the **EndOfFrame** flush, so its name stays
 taken for the rest of the tick. Spawning a replacement under that name in the

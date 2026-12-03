@@ -926,6 +926,12 @@ export class Entity {
     // Clear own children references (they are destroyed separately via cascade)
     this._children?.clear();
 
+    // The entity's own hook runs first, while its components and its scene
+    // are still reachable.
+    const onDestroy = this.onDestroy;
+    if (onDestroy)
+      run(() => this._callHook("Entity onDestroy hook", onDestroy));
+
     for (const [cls, comp] of this.components) {
       run(() => comp._applyEnabled(false));
       comp._runCleanups(onError);
@@ -943,6 +949,38 @@ export class Entity {
     // returns null.
     this._setScene(null, null);
   }
+
+  /**
+   * Internal: run one of the entity's own hooks through the scene's
+   * `ErrorBoundary`, so a throw is attributed to this entity and rethrown.
+   */
+  private _callHook(kind: string, hook: () => void): void {
+    const boundary = this._scene?.context.tryResolve(ErrorBoundaryKey);
+    if (!boundary) {
+      hook.call(this);
+      return;
+    }
+    const sceneName = this._scene?.name;
+    boundary.wrapCallback(() => hook.call(this), {
+      kind,
+      entity: this.name,
+      ...(sceneName !== undefined ? { scene: sceneName } : {}),
+    });
+  }
+
+  /**
+   * Optional teardown hook. Called once when the entity is torn down: at the
+   * end-of-frame flush after `destroy()`, or when its scene exits. It runs
+   * before its components' `onDestroy`, so `this.scene` and the entity's
+   * components are still reachable; `isDestroyed` already reads `true` and
+   * the entity is out of every query. Its children are torn down on their
+   * own, so do not rely on reaching them from here.
+   *
+   * A pooled entity going back to its pool is not destroyed: that runs
+   * {@link Entity.onRelease}. `onDestroy` runs only when the pool destroys
+   * its members (`dispose()`, or the scene exiting).
+   */
+  onDestroy?(): void;
 
   /**
    * Optional setup method. Called by `scene.spawn(Class, params)` after the
