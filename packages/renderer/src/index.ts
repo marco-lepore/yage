@@ -141,8 +141,6 @@ export {
   getDefaultTextStyle,
   setDefaultTextStyle,
 } from "./internal/textConstruction.js";
-/** @internal - lets @yagejs/ui re-run a UIText's layout when its face loads, not for public consumption. */
-export { onTextFontRefresh } from "./internal/fontFaces.js";
 /** @internal - shared empty-string guards for Pixi's split text, not for public consumption. */
 export {
   initialAutoSplit,
@@ -244,6 +242,9 @@ export { SceneRenderTreeProviderImpl } from "./SceneRenderTreeProvider.js";
 
 // Transitions
 export * from "./transitions/index.js";
+
+// Fonts
+export { fontFamilyNames } from "./internal/fontFaces.js";
 
 // Asset factories
 export {

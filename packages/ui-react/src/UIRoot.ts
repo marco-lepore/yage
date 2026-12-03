@@ -196,6 +196,14 @@ export class UIRoot extends Component {
   }
 
   /**
+   * The elements React rendered at the top of this root.
+   * @internal
+   */
+  _rootElements(): readonly UIElement[] {
+    return getRootInstances(this._container) ?? [];
+  }
+
+  /**
    * Hand the tree the entity name that development warnings print, and the
    * scene's focus stack.
    *

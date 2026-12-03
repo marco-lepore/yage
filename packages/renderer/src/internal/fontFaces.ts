@@ -1,6 +1,9 @@
 import { devWarn } from "@yagejs/core";
-import { CanvasTextMetrics, Text } from "pixi.js";
-import type { DisplayContainer, DisplayText } from "../public-types.js";
+import { CanvasTextMetrics, SplitText, Text } from "pixi.js";
+// The live style object a Pixi text holds, not the renderer's `TextStyle`
+// options alias: only the instance has `update()`.
+import type { TextStyle as TextStyleInstance } from "pixi.js";
+import type { DisplayContainer, TextStyle } from "../public-types.js";
 import type { RendererFontFace } from "../types.js";
 
 /**
@@ -31,29 +34,6 @@ export function pageFontFaces(): FontFaceSource | undefined {
   return fonts as FontFaceSource;
 }
 
-/**
- * Pixi event a canvas text emits after the renderer dropped its texture and
- * measurements because a face it names finished loading.
- */
-const FONT_REFRESH_EVENT = "yage:font-refresh";
-
-/**
- * Call `listener` each time the renderer re-measures and redraws `text`
- * because a face its `fontFamily` names finished loading. Returns the call
- * that removes the listener.
- *
- * @internal Used by `@yagejs/ui` to re-run the layout of a `UIText`.
- */
-export function onTextFontRefresh(
-  text: DisplayText,
-  listener: () => void,
-): () => void {
-  text.on(FONT_REFRESH_EVENT, listener);
-  return () => {
-    text.off(FONT_REFRESH_EVENT, listener);
-  };
-}
-
 /** A family name as the browser compares it: unquoted, trimmed, lower case. */
 function normalizeFamily(name: string): string {
   return name
@@ -63,8 +43,14 @@ function normalizeFamily(name: string): string {
     .toLowerCase();
 }
 
-/** Every family a `fontFamily` style value names, normalized. */
-export function familyNames(fontFamily: string | readonly string[]): string[] {
+/**
+ * The family names a `fontFamily` style value lists, unquoted and in lower
+ * case: the form the `fonts:loaded` event reports. Use it to tell whether a
+ * text a game measured itself uses a face that just loaded.
+ */
+export function fontFamilyNames(
+  fontFamily: string | readonly string[],
+): string[] {
   const list = typeof fontFamily === "string" ? [fontFamily] : fontFamily;
   const names: string[] = [];
   for (const entry of list) {
@@ -91,22 +77,26 @@ export function loadedFamilies(event: Event): Set<string> {
 }
 
 /**
- * Collect every canvas `Text` under `root` (the root included) whose
- * `fontFamily` names one of `families`. Bitmap and HTML texts draw from
- * their own font data and are left alone.
+ * Collect the style of every canvas text under `root` (the root included)
+ * whose `fontFamily` names one of `families`: each `Text`, and each canvas
+ * `SplitText`, whose own style its re-split measures with. Bitmap and HTML
+ * texts draw from their own font data and are left alone.
  */
-export function collectTextsUsing(
+export function collectStylesUsing(
   root: DisplayContainer,
   families: ReadonlySet<string>,
-  into: Set<DisplayText>,
+  into: Set<TextStyleInstance>,
 ): void {
   const stack: DisplayContainer[] = [root];
   for (let node = stack.pop(); node; node = stack.pop()) {
     if (node.destroyed) continue;
-    if (node instanceof Text) {
+    if (node instanceof Text || node instanceof SplitText) {
       const style = node.style;
-      if (style && familyNames(style.fontFamily).some((n) => families.has(n))) {
-        into.add(node);
+      if (
+        style &&
+        fontFamilyNames(style.fontFamily).some((n) => families.has(n))
+      ) {
+        into.add(style);
       }
     }
     for (const child of node.children) stack.push(child);
@@ -114,29 +104,14 @@ export function collectTextsUsing(
 }
 
 /**
- * Drop what Pixi measured and drew for `texts` so their next frame measures
- * and draws them again with the faces now loaded. Pixi keeps measurements in
- * caches keyed by the style, which does not change when a face loads, so
- * those caches are cleared too. Each text then emits the refresh event.
+ * Make every text drawn with one of `styles` measure and draw again with the
+ * faces now loaded. Pixi caches font metrics by font string, so those are
+ * cleared; it caches each text's measurements and texture under its style's
+ * key, which `update()` changes, so the next frame measures and draws anew.
  */
-export function refreshTexts(texts: ReadonlySet<DisplayText>): void {
-  if (texts.size === 0) return;
+export function refreshStyles(styles: ReadonlySet<TextStyleInstance>): void {
   CanvasTextMetrics.clearMetrics();
-  // Pixi keeps measured strings in a private cache with no public way to
-  // clear it. Without this, the texts below would keep the fallback face's
-  // width and height, and the new face would be cut off at the old size.
-  (
-    CanvasTextMetrics as unknown as {
-      _measurementCache?: { clear?: () => void };
-    }
-  )._measurementCache?.clear?.();
-  for (const text of texts) {
-    if (text.destroyed) continue;
-    // Releases the texture shared under this text's style key; the next
-    // render draws a new one and the bounds are measured again.
-    text.unload();
-    text.emit(FONT_REFRESH_EVENT);
-  }
+  for (const style of styles) style.update();
 }
 
 /** The CSS `font` shorthand `document.fonts.load` takes for `face`. */
@@ -147,33 +122,36 @@ function fontShorthand(face: RendererFontFace): string {
   return `${style} ${String(weight)} 16px "${family}"`;
 }
 
-const WEIGHT_KEYWORDS = new Set(["normal", "bold", "bolder", "lighter"]);
-const CSS_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+/** The weight strings `TextStyle.fontWeight` takes. */
+const WEIGHTS: ReadonlySet<string> = new Set<
+  NonNullable<TextStyle["fontWeight"]>
+>([
+  "normal",
+  "bold",
+  "bolder",
+  "lighter",
+  "100",
+  "200",
+  "300",
+  "400",
+  "500",
+  "600",
+  "700",
+  "800",
+  "900",
+]);
 
-/** Whether `value` is a font weight the CSS `font` shorthand accepts. */
-function isFontWeight(value: unknown): boolean {
-  if (typeof value === "number") {
-    return Number.isFinite(value) && value >= 1 && value <= 1000;
-  }
-  if (typeof value !== "string") return false;
-  const text = value.trim().toLowerCase();
-  if (WEIGHT_KEYWORDS.has(text)) return true;
-  if (!CSS_NUMBER.test(text)) return false;
-  const number = Number(text);
-  return number >= 1 && number <= 1000;
-}
+/** The styles `TextStyle.fontStyle` takes. */
+const STYLES: ReadonlySet<string> = new Set<
+  NonNullable<TextStyle["fontStyle"]>
+>(["normal", "italic", "oblique"]);
 
-/** Whether `value` is a font style the CSS `font` shorthand accepts. */
-function isFontStyle(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  const text = value.trim().toLowerCase();
-  if (text === "normal" || text === "italic" || text === "oblique") {
-    return true;
-  }
-  const oblique = /^oblique\s+(\S+)deg$/.exec(text);
-  if (!oblique?.[1] || !CSS_NUMBER.test(oblique[1])) return false;
-  const angle = Number(oblique[1]);
-  return angle >= -90 && angle <= 90;
+/** How long the install waits for the listed faces before it carries on. */
+export const FONT_LOAD_TIMEOUT_MS = 3000;
+
+/** Quote a value for an error message. */
+function shown(value: unknown): string {
+  return typeof value === "string" ? JSON.stringify(value) : String(value);
 }
 
 /**
@@ -200,37 +178,59 @@ export function validateFontFaces(fonts: unknown): void {
         `${at}.family must be a non-empty font family name, got ${JSON.stringify(family)}.`,
       );
     }
-    if (weight !== undefined && !isFontWeight(weight)) {
+    const weightValid =
+      typeof weight === "number"
+        ? Number.isFinite(weight) && weight >= 1 && weight <= 1000
+        : typeof weight === "string" && WEIGHTS.has(weight);
+    if (weight !== undefined && !weightValid) {
       throw new Error(
-        `${at}.weight must be a CSS font weight: a number from 1 to 1000, or "normal", "bold", "bolder" or "lighter", got ${typeof weight === "string" ? JSON.stringify(weight) : String(weight)}.`,
+        `${at}.weight must be a number from 1 to 1000 or a TextStyle fontWeight ("normal", "bold", "bolder", "lighter", "100" to "900"), got ${shown(weight)}.`,
       );
     }
-    if (style !== undefined && !isFontStyle(style)) {
+    if (
+      style !== undefined &&
+      !(typeof style === "string" && STYLES.has(style))
+    ) {
       throw new Error(
-        `${at}.style must be a CSS font style: "normal", "italic", "oblique" or "oblique <angle>deg" with an angle from -90 to 90, got ${typeof style === "string" ? JSON.stringify(style) : String(style)}.`,
+        `${at}.style must be "normal", "italic" or "oblique", got ${shown(style)}.`,
       );
     }
   });
 }
 
 /**
- * Load every face in `fonts` through the page's font set and wait for all of
- * them. A face that fails to load, or that no `@font-face` rule declares,
- * logs a warning in development and leaves its texts in a fallback face
- * until it does load; the other faces still load. Without a page font set
- * there is nothing to load, and this resolves at once.
+ * Load every face in `fonts` through the page's font set and wait for them,
+ * for at most `timeoutMs`. A face that fails to load, that no `@font-face`
+ * rule declares, or that is still loading when the time is up logs a warning
+ * in development and leaves its texts in a fallback face until it loads; the
+ * other faces still load. Without a page font set there is nothing to load,
+ * and this resolves at once.
  */
 export async function loadFontFaces(
   source: FontFaceSource | undefined,
   fonts: readonly RendererFontFace[] | undefined,
+  timeoutMs: number = FONT_LOAD_TIMEOUT_MS,
 ): Promise<void> {
   if (!source || !fonts || fonts.length === 0) return;
   await Promise.all(
     fonts.map(async (face) => {
       const font = fontShorthand(face);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<"timeout">((resolve) => {
+        // The install runs before the game loop exists, so there is no
+        // engine time to wait on.
+        // eslint-disable-next-line no-restricted-globals
+        timer = setTimeout(() => resolve("timeout"), timeoutMs);
+      });
       try {
-        const loaded = await source.load(font);
-        if (loaded.length === 0) {
+        const loaded = await Promise.race([source.load(font), timedOut]);
+        if (loaded === "timeout") {
+          devWarn(
+            `RendererPlugin: fonts entry "${font}" did not load within ` +
+              `${timeoutMs} ms; the engine starts without it, and its texts ` +
+              "draw in a fallback until it loads.",
+          );
+        } else if (loaded.length === 0) {
           devWarn(
             `RendererPlugin: fonts entry "${font}" matched no @font-face rule. ` +
               "Import its stylesheet (for example the @fontsource package) " +
@@ -243,6 +243,8 @@ export async function loadFontFaces(
             `(${error instanceof Error ? error.message : String(error)}); ` +
             "texts in this face draw in a fallback until it loads.",
         );
+      } finally {
+        clearTimeout(timer);
       }
     }),
   );

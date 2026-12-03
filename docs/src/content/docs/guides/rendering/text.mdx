@@ -259,23 +259,55 @@ await engine.start();
 ```
 
 Each entry is `{ family, weight?, style? }`, with `weight` and `style`
-defaulting to `"normal"`. A weight is a number from 1 to 1000 (or the same
-number as a string), or `"normal"`, `"bold"`, `"bolder"` or `"lighter"`. A
-style is `"normal"`, `"italic"`, `"oblique"` or an oblique angle such as
-`"oblique 10deg"`. Any other value throws when the plugin is created, and
-the error names the entry. `engine.start()` waits until every listed face
-has loaded. Then set `fontFamily: "Inter"` in a text style as usual.
+defaulting to `"normal"`. A weight is a number from 1 to 1000 or one of the
+`fontWeight` values a text style takes (`"bold"`, `"700"` and so on). A style
+is `"normal"`, `"italic"` or `"oblique"`. Any other value throws when the
+plugin is created, and the error names the entry. Then set
+`fontFamily: "Inter"` in a text style as usual.
 
-If a face fails to load, or no stylesheet declares it, a warning appears
-in the console during development and the game starts anyway. Texts in
-that face draw in a fallback face until it loads.
+`engine.start()` waits for the listed faces for at most 3 seconds. If a face
+fails to load, no stylesheet declares it, or it is still loading after 3
+seconds, a warning appears in the console during development and the game
+starts anyway. Texts in that face draw in a fallback face until it loads.
 
 A face that loads after the game started, for example one you did not
-list, is picked up too. The renderer redraws every canvas text whose
-`fontFamily` names that face, at its new size, and a `UIText` gets a new
-layout. A split text (`SplitTextComponent` or `UISplitText`) redraws its
-characters but keeps their positions, so call its `resplit()` once the
-face has loaded.
+list or a slow one, is picked up too. Every canvas text whose `fontFamily`
+names that face is drawn again at its new size, and UI text gets a new
+layout. A split text (`SplitTextComponent` or `UISplitText`) splits again,
+which replaces its characters, words and lines.
+
+If your own code sizes something from a text measurement, for example a
+panel sized with `measureWrappedText`, measure again when the engine's
+`fonts:loaded` event arrives. Its `families` lists the loaded families
+unquoted and in lower case, and `fontFamilyNames(fontFamily)` gives a
+style's families in the same form:
+
+```typescript
+import { Component } from "@yagejs/core";
+import { fontFamilyNames, measureWrappedText } from "@yagejs/renderer";
+
+class SpeechBubble extends Component {
+  private readonly fontFamily = "Inter";
+  width = 0;
+
+  onAdd(): void {
+    this.measure();
+    this.listenBus("fonts:loaded", ({ families }) => {
+      const names = fontFamilyNames(this.fontFamily);
+      if (names.some((name) => families.includes(name))) this.measure();
+    });
+  }
+
+  private measure(): void {
+    const size = measureWrappedText("Hello there", {
+      fontFamily: this.fontFamily,
+      fontSize: 16,
+      wordWrapWidth: 200,
+    });
+    this.width = size.width;
+  }
+}
+```
 
 ### One font, both canvas and bitmap (`webFont({ bitmap })`)
 

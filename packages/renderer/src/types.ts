@@ -116,12 +116,12 @@ export interface RendererConfig {
   /**
    * Faces declared in CSS (`@font-face`, for example by importing an
    * `@fontsource` package) that the renderer loads before the first frame.
-   * The renderer's install waits for every face, so text drawn in the first
-   * scene is measured and drawn in the right face. A face that fails to load,
-   * or that no `@font-face` rule declares, logs a warning in development and
-   * the engine starts anyway; its texts draw in a fallback face and are
-   * redrawn when the face loads later. Ignored on a page without
-   * `document.fonts`.
+   * The renderer's install waits for them for at most 3 seconds, so text in
+   * the first scene draws in the right face. A face that fails to load, that
+   * no `@font-face` rule declares, or that is still loading after 3 seconds
+   * logs a warning in development and the engine starts anyway; its texts
+   * draw in a fallback face and are redrawn when the face loads. Ignored on a
+   * page without `document.fonts`.
    */
   fonts?: readonly RendererFontFace[];
 }
@@ -131,14 +131,10 @@ export interface RendererFontFace {
   /** The `font-family` name its `@font-face` rule declares, such as `"Inter"`. */
   family: string;
   /**
-   * The weight to load: a number from 1 to 1000 (or the same number as a
-   * string), or `"normal"`, `"bold"`, `"bolder"` or `"lighter"`. Default
-   * `"normal"`.
+   * The weight to load: a number from 1 to 1000, or a `TextStyle`
+   * `fontWeight` such as `"bold"` or `"700"`. Default `"normal"`.
    */
-  weight?: number | string;
-  /**
-   * The style to load: `"normal"`, `"italic"`, `"oblique"` or
-   * `"oblique <angle>deg"` with an angle from -90 to 90. Default `"normal"`.
-   */
-  style?: string;
+  weight?: number | NonNullable<TextStyle["fontWeight"]>;
+  /** The style to load: `"normal"`, `"italic"` or `"oblique"`. Default `"normal"`. */
+  style?: NonNullable<TextStyle["fontStyle"]>;
 }

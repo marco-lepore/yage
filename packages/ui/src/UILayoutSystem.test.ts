@@ -137,7 +137,7 @@ vi.mock("pixi.js", () => ({
 import Yoga from "yoga-layout";
 import { setYoga } from "./yoga-helpers.js";
 import { UISurface } from "./UISurface.js";
-import { Transform, Vec2 } from "@yagejs/core";
+import { EventBusKey, Transform, Vec2 } from "@yagejs/core";
 import { SceneRenderTreeKey } from "@yagejs/renderer";
 import { UIFocusRelayoutSystem, UILayoutSystem } from "./UILayoutSystem.js";
 import { Anchor } from "./types.js";
@@ -162,6 +162,21 @@ describe("UILayoutSystem", () => {
     system.onRegister!(ctx.context);
     return ctx;
   }
+
+  it("tells every surface's elements when faces load", () => {
+    const { scene, context } = setup();
+    const entity = spawnEntityInScene(scene);
+    const surface = entity.add(new UISurface({ anchor: Anchor.TopLeft }));
+    const label = surface.text("Ready", { fontFamily: "Inter" });
+    const fontsLoaded = vi.spyOn(label, "_fontsLoaded");
+
+    context.resolve(EventBusKey).emit("fonts:loaded", { families: ["inter"] });
+    expect(fontsLoaded).toHaveBeenCalledWith(["inter"]);
+
+    system.onUnregister();
+    context.resolve(EventBusKey).emit("fonts:loaded", { families: ["inter"] });
+    expect(fontsLoaded).toHaveBeenCalledTimes(1);
+  });
 
   describe("anchor resolution", () => {
     it("positions panel at TopLeft (0,0)", () => {

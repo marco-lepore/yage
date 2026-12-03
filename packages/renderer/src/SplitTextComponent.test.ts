@@ -171,7 +171,7 @@ vi.mock("pixi.js", () => ({
   Point: mocks.MockPoint,
 }));
 
-import { Transform } from "@yagejs/core";
+import { EventBusKey, Transform } from "@yagejs/core";
 import { SplitTextComponent } from "./SplitTextComponent.js";
 import {
   createRendererTestContext,
@@ -424,6 +424,70 @@ describe("SplitTextComponent", () => {
     const layerContainer = layerManager.defaultLayer
       .container as unknown as InstanceType<typeof mocks.MockContainer>;
     expect(layerContainer.children).toContain(comp.renderObject);
+  });
+
+  describe("when a face it names loads", () => {
+    function mount(
+      options: ConstructorParameters<typeof SplitTextComponent>[0],
+    ): {
+      comp: SplitTextComponent;
+      emit: (families: string[]) => void;
+      entity: ReturnType<typeof spawnEntityInScene>;
+    } {
+      const { scene, context } = createRendererTestContext();
+      const entity = spawnEntityInScene(scene);
+      entity.add(new Transform());
+      const comp = entity.add(new SplitTextComponent(options));
+      const bus = context.resolve(EventBusKey);
+      return {
+        comp,
+        entity,
+        emit: (families) => bus.emit("fonts:loaded", { families }),
+      };
+    }
+
+    it("splits again so the glyphs take the loaded face", () => {
+      const { comp, emit } = mount({
+        text: "ab",
+        style: { fontFamily: ["Inter", "sans-serif"] },
+      });
+      const split = vi.spyOn(
+        comp.renderObject as unknown as { split(): void },
+        "split",
+      );
+      emit(["lora"]);
+      expect(split).not.toHaveBeenCalled();
+      emit(["inter"]);
+      expect(split).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a bitmap split text alone", () => {
+      const { comp, emit } = mount({
+        text: "ab",
+        bitmap: true,
+        style: { fontFamily: "Inter" },
+      });
+      const split = vi.spyOn(
+        comp.renderObject as unknown as { split(): void },
+        "split",
+      );
+      emit(["inter"]);
+      expect(split).not.toHaveBeenCalled();
+    });
+
+    it("stops listening once removed", () => {
+      const { comp, emit, entity } = mount({
+        text: "ab",
+        style: { fontFamily: "Inter" },
+      });
+      const split = vi.spyOn(
+        comp.renderObject as unknown as { split(): void },
+        "split",
+      );
+      entity.remove(SplitTextComponent);
+      emit(["inter"]);
+      expect(split).not.toHaveBeenCalled();
+    });
   });
 
   it("onDestroy removes the split text from its parent and destroys it", () => {

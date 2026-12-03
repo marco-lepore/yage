@@ -1152,18 +1152,14 @@ For custom popovers / menus, use the lower-level pieces directly:
 - `scene.use(FloatingOverlayKey).acquire()` → a
   `FloatingHandle` with `setContent(element)` (shows a `UIElement`, lays it
   out shrink-to-content, destroys a replaced one; `release()` or the scene's
-  exit destroys the current one), `setReference(get)`, `setConfig(FloatConfig)`,
-  `setLayout(fn)`, `invalidateLayout()`, `setActive(bool)`,
-  `bringToFront()` and `release()`. Its `container` is for a renderer that
-  builds content outside `@yagejs/ui` elements (the React layer portals
-  into it).
-  The overlay caches layout while the reference geometry, config, and
-  viewport stay the same, and lays the float out again when an element of
-  its content has a layout change pending (its Yoga node is dirty, as after
-  a `UIText` changes or its font loads). `setLayout(fn, elements?)` takes
-  the elements `fn` lays out so that check covers them; call
-  `invalidateLayout()` after changing content a layout callback lays out
-  without naming its elements.
+  exit destroys the current one), `setElements(get)` (shows the elements
+  `get()` returns, for content built inside `container`, which the React
+  layer portals into), `setReference(get)`, `setConfig(FloatConfig)`,
+  `setActive(bool)`, `bringToFront()` and `release()`.
+  The overlay reuses a float's layout while its trigger, config, viewport
+  and content stay the same. A change to the content (new text, a font
+  that loaded, an element added or hidden) lays it out and positions it
+  again on the next update.
   `FloatingOverlayKey` is a scene-scoped `ServiceKey`; resolve it on the
   scene first, then call `acquire()` on the resulting `FloatingOverlay`.
 - `computePosition(reference, floating, viewport, config)` — the pure
@@ -1171,7 +1167,7 @@ For custom popovers / menus, use the lower-level pieces directly:
   deps. Returns `{ x, y, placement, available }`. `Placement` / `Side` /
   `Align` / `Rect` / `Dimensions` are exported.
 - `layoutFloat(nodes, maxWidth)` — shrink-to-content layout of a UI node
-  stack (what a `setLayout` callback feeds the overlay).
+  stack (how the overlay lays out a float's content).
 
 The React layer (`@yagejs/ui-react`) builds `<Tooltip>` / `useFloating` on
 this exact overlay.

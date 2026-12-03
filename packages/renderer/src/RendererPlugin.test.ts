@@ -330,26 +330,29 @@ vi.mock("pixi.js", () => {
     }
   }
   /** A canvas text: its style, and what the renderer does to redraw it. */
-  class MockText extends mocks.MockContainer {
-    destroyed = false;
-    unloads = 0;
-    readonly emitted: string[] = [];
-    constructor(readonly style: { fontFamily: string | string[] }) {
-      super();
-    }
-    unload(): void {
-      this.unloads++;
-    }
-    emit(event: string): void {
-      this.emitted.push(event);
+  class MockTextStyle {
+    updates = 0;
+    constructor(readonly fontFamily: string | string[]) {}
+    update(): void {
+      this.updates++;
     }
   }
+  class MockText extends mocks.MockContainer {
+    destroyed = false;
+    readonly style: MockTextStyle;
+    constructor(options: { fontFamily: string | string[] }) {
+      super();
+      this.style = new MockTextStyle(options.fontFamily);
+    }
+  }
+  class MockSplitText extends MockText {}
   return {
     extensions: { add: vi.fn() },
     UPDATE_PRIORITY: { LOW: -25 },
     Application: mocks.MockApplication,
     Container: mocks.MockContainer,
     Text: MockText,
+    SplitText: MockSplitText,
     CanvasTextMetrics: { clearMetrics: vi.fn() },
     Graphics: MockGraphics,
     Filter: MockFilter,
@@ -2764,13 +2767,12 @@ describe("RendererPlugin", () => {
     }
 
     async function makeText(fontFamily: string | string[]): Promise<{
-      unloads: number;
-      emitted: string[];
+      style: { updates: number };
     }> {
       const { Text } = await import("pixi.js");
       const Ctor = Text as unknown as new (style: {
         fontFamily: string | string[];
-      }) => { unloads: number; emitted: string[] };
+      }) => { style: { updates: number } };
       return new Ctor({ fontFamily });
     }
 
@@ -2796,6 +2798,34 @@ describe("RendererPlugin", () => {
         'font normal 700 16px "Lora"',
         "application",
       ]);
+    });
+
+    it("installs after the time cap when a listed face never loads", async () => {
+      stubPageFonts(() => new Promise(() => {}));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.useFakeTimers();
+      try {
+        const { context } = createInstallContext();
+        const plugin = new RendererPlugin({
+          ...defaultConfig,
+          fonts: [{ family: "Inter" }],
+        });
+        let installed = false;
+        const install = plugin.install(context).then(() => {
+          installed = true;
+        });
+        await vi.advanceTimersByTimeAsync(2999);
+        expect(installed).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        await install;
+        expect(installed).toBe(true);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining("did not load within 3000 ms"),
+        );
+      } finally {
+        vi.useRealTimers();
+        warn.mockRestore();
+      }
     });
 
     it("warns and installs when a listed face fails to load", async () => {
@@ -2846,11 +2876,16 @@ describe("RendererPlugin", () => {
       stage.addChild(inter);
       stage.addChild(lora);
 
-      loadingDone(fonts, "Inter");
+      const seen: (readonly string[])[] = [];
+      context
+        .resolve(EventBusKey)
+        .on("fonts:loaded", ({ families }) => seen.push(families));
 
-      expect(inter.unloads).toBe(1);
-      expect(inter.emitted).toEqual(["yage:font-refresh"]);
-      expect(lora.unloads).toBe(0);
+      loadingDone(fonts, `"Inter"`);
+
+      expect(inter.style.updates).toBe(1);
+      expect(lora.style.updates).toBe(0);
+      expect(seen).toEqual([["inter"]]);
     });
 
     it("redraws a render target whose source holds such a text", async () => {
@@ -2871,7 +2906,7 @@ describe("RendererPlugin", () => {
 
       loadingDone(fonts, "Inter");
 
-      expect(label.unloads).toBe(1);
+      expect(label.style.updates).toBe(1);
       expect(target.needsRender).toBe(true);
     });
 

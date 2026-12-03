@@ -47,6 +47,10 @@ export interface EngineEvents {
   // Graphics context events. Emitted by RendererPlugin when the graphics
   // context is lost and again when it is restored.
   "graphics:context": { lost: boolean };
+  // Font events. Emitted by RendererPlugin when CSS font faces finish
+  // loading, after it redrew the canvas texts that name them. `families`
+  // holds the loaded families unquoted and in lower case.
+  "fonts:loaded": { families: readonly string[] };
   // Host events. Emitted by `Host` when the application that runs the game
   // changes state: `host:active` when the game goes to or returns from the
   // background, `host:lifecycle` for every change of the three fields.

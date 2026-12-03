@@ -1,5 +1,6 @@
 import type { Vec2Like } from "@yagejs/core";
 import { SplitText, SplitBitmapText } from "pixi.js";
+import { fontFamilyNames } from "./internal/fontFaces.js";
 import { buildTextOptions } from "./internal/textConstruction.js";
 import { assertFiniteNumber } from "./internal/validate.js";
 import {
@@ -168,6 +169,18 @@ export class SplitTextComponent extends VisualComponent {
       this.setBlockAnchor("SplitTextComponent.constructor", options.anchor);
     }
     this.applyVisualOptions(options);
+  }
+
+  override onAdd(): void {
+    super.onAdd();
+    if (this.isBitmap) return;
+    // Pixi places each glyph with the face ready at the split. When a face
+    // the text names loads later, split again so the glyphs sit at the new
+    // face's spacing; the segments are replaced, as on any re-split.
+    this.listenBus("fonts:loaded", ({ families }) => {
+      const names = fontFamilyNames(this._splitText.style.fontFamily);
+      if (names.some((name) => families.includes(name))) this.resplit();
+    });
   }
 
   /**

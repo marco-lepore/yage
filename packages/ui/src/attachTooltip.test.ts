@@ -84,11 +84,7 @@ const { mocks } = vi.hoisted(() => {
 
 vi.mock("pixi.js", () => ({ Container: mocks.MockContainer }));
 
-import {
-  FloatingOverlay,
-  FloatingOverlayKey,
-  layoutFloat,
-} from "./floating.js";
+import { FloatingOverlay, FloatingOverlayKey } from "./floating.js";
 import { attachTooltip } from "./attachTooltip.js";
 import { UISurface } from "./UISurface.js";
 import type { UIElement } from "./types.js";
@@ -123,6 +119,38 @@ function makeContent(width = 80, height = 24): UIElement {
       return destroyed;
     },
   } as unknown as UIElement;
+}
+
+/** Content whose Yoga node reports a pending change until laid out. */
+function makeChangingContent(): {
+  element: UIElement;
+  layouts: () => number;
+  change: () => void;
+  setWidth: (width: number) => void;
+} {
+  const element = makeContent(80, 24);
+  (element.displayObject as unknown as { visible: boolean }).visible = true;
+  let dirty = true;
+  let layouts = 0;
+  let width = 80;
+  Object.assign(element.yogaNode, {
+    isDirty: () => dirty,
+    getComputedWidth: () => width,
+    calculateLayout: () => {
+      dirty = false;
+      layouts++;
+    },
+  });
+  return {
+    element,
+    layouts: () => layouts,
+    change: () => {
+      dirty = true;
+    },
+    setWidth: (next) => {
+      width = next;
+    },
+  };
 }
 
 // A pure-geometry anchor: reports a fixed on-screen rect and counts any
@@ -219,142 +247,75 @@ describe("attachTooltip", () => {
     expect(bubble.visible).toBe(false);
   });
 
-  it("skips stable layout and invalidates for content, trigger, viewport, and reopening", () => {
+  it("skips stable layout and lays out again for content, config, trigger, viewport, and reopening", () => {
     const { layer } = makeScene(overlay);
     const anchor = makeAnchor();
     const handle = overlay.acquire();
-    const layout = vi.fn(() => ({ width: 80, height: 24 }));
-    handle.setReference(() => anchor);
-    handle.setLayout(layout);
-    handle.setConfig({ placement: "bottom" });
-    handle.setActive(true);
-
-    overlay.update(VIEWPORT);
-    overlay.update(VIEWPORT);
-    expect(layout).toHaveBeenCalledTimes(1);
-
-    handle.setConfig({ placement: "bottom" });
-    overlay.update(VIEWPORT);
-    expect(layout).toHaveBeenCalledTimes(2);
-
-    handle.setLayout(layout);
-    overlay.update(VIEWPORT);
-    expect(layout).toHaveBeenCalledTimes(3);
-
-    handle.setReference(() => anchor);
-    overlay.update(VIEWPORT);
-    expect(layout).toHaveBeenCalledTimes(4);
-
-    handle.invalidateLayout();
-    overlay.update(VIEWPORT);
-    expect(layout).toHaveBeenCalledTimes(5);
-
-    const anchorDisplay = anchor.displayObject as unknown as InstanceType<
-      typeof mocks.MockContainer
-    >;
-    anchorDisplay.position.x = 20;
-    overlay.update(VIEWPORT);
-    expect(layout).toHaveBeenCalledTimes(6);
-
-    overlay.update({ width: 640, height: 480 });
-    expect(layout).toHaveBeenCalledTimes(7);
-
-    handle.setActive(false);
-    handle.setActive(true);
-    overlay.update({ width: 640, height: 480 });
-    expect(layout).toHaveBeenCalledTimes(8);
-    expect(layer.children).toContain(handle.container);
-  });
-
-  it("repositions after imperative content invalidates its cached layout", () => {
-    makeScene(overlay);
-    const anchor = makeAnchor();
-    const handle = overlay.acquire();
-    let width = 80;
-    handle.setReference(() => anchor);
-    handle.setLayout(() => ({ width, height: 24 }));
-    handle.setConfig({ placement: "top", shift: false });
-    handle.setActive(true);
-
-    overlay.update(VIEWPORT);
-    const initialX = handle.container.position.x;
-    width = 160;
-    overlay.update(VIEWPORT);
-    expect(handle.container.position.x).toBe(initialX);
-
-    handle.invalidateLayout();
-    overlay.update(VIEWPORT);
-    expect(handle.container.position.x).toBe(initialX - 40);
-  });
-
-  /** Content whose Yoga node reports a pending change until laid out. */
-  function makeChangingContent(): {
-    element: UIElement;
-    layouts: () => number;
-    change: () => void;
-  } {
-    const element = makeContent(80, 24);
-    (element.displayObject as unknown as { visible: boolean }).visible = true;
-    let dirty = true;
-    let layouts = 0;
-    Object.assign(element.yogaNode, {
-      isDirty: () => dirty,
-      calculateLayout: () => {
-        dirty = false;
-        layouts++;
-      },
-    });
-    return {
-      element,
-      layouts: () => layouts,
-      change: () => {
-        dirty = true;
-      },
-    };
-  }
-
-  it("lays content out again when one of its elements has a change pending", () => {
-    makeScene(overlay);
-    const anchor = makeAnchor();
-    const handle = overlay.acquire();
     const content = makeChangingContent();
-    handle.setContent(content.element);
     handle.setReference(() => anchor);
+    handle.setElements(() => [content.element]);
+    handle.setConfig({ placement: "bottom" });
     handle.setActive(true);
 
     overlay.update(VIEWPORT);
     overlay.update(VIEWPORT);
     expect(content.layouts()).toBe(1);
 
-    // A UIText inside measures again (its font loaded): Yoga marks it dirty.
+    handle.setConfig({ placement: "bottom" });
+    overlay.update(VIEWPORT);
+    expect(content.layouts()).toBe(2);
+
+    handle.setElements(() => [content.element]);
+    overlay.update(VIEWPORT);
+    expect(content.layouts()).toBe(3);
+
+    handle.setReference(() => anchor);
+    overlay.update(VIEWPORT);
+    expect(content.layouts()).toBe(4);
+
+    // A text inside changed (new string, or its font loaded).
     content.change();
     overlay.update(VIEWPORT);
-    expect(content.layouts()).toBe(2);
+    expect(content.layouts()).toBe(5);
+
+    const anchorDisplay = anchor.displayObject as unknown as InstanceType<
+      typeof mocks.MockContainer
+    >;
+    anchorDisplay.position.x = 20;
     overlay.update(VIEWPORT);
-    expect(content.layouts()).toBe(2);
+    expect(content.layouts()).toBe(6);
+
+    overlay.update({ width: 640, height: 480 });
+    expect(content.layouts()).toBe(7);
+
+    handle.setActive(false);
+    handle.setActive(true);
+    overlay.update({ width: 640, height: 480 });
+    expect(content.layouts()).toBe(8);
+    expect(layer.children).toContain(handle.container);
   });
 
-  it("reads the elements a layout callback names for a pending change", () => {
+  it("repositions when its content changes size", () => {
     makeScene(overlay);
     const anchor = makeAnchor();
     const handle = overlay.acquire();
     const content = makeChangingContent();
-    const layout = vi.fn(() => layoutFloat([content.element], undefined));
-    handle.setLayout(layout, () => [content.element]);
     handle.setReference(() => anchor);
+    handle.setContent(content.element);
+    handle.setConfig({ placement: "top", shift: false });
     handle.setActive(true);
 
     overlay.update(VIEWPORT);
-    content.change();
+    const initialX = handle.container.position.x;
+    content.setWidth(160);
     overlay.update(VIEWPORT);
-    expect(layout).toHaveBeenCalledTimes(2);
+    expect(handle.container.position.x).toBe(initialX);
 
-    // Without the elements the overlay cannot see the change.
-    handle.setLayout(layout);
-    overlay.update(VIEWPORT);
     content.change();
     overlay.update(VIEWPORT);
-    expect(layout).toHaveBeenCalledTimes(3);
+    expect(handle.container.position.x).toBe(initialX - 40);
+    overlay.update(VIEWPORT);
+    expect(content.layouts()).toBe(2);
   });
 
   it("setContent shows a UI element and destroys it on replace and release", () => {

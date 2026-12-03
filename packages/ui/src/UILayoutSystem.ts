@@ -1,4 +1,5 @@
 import {
+  EventBusKey,
   System,
   Phase,
   QueryCacheKey,
@@ -12,6 +13,7 @@ import { Anchor } from "./types.js";
 import { UISurface } from "./UISurface.js";
 import { setViewport } from "./yoga-helpers.js";
 import { placeElement } from "./internal/element-transform.js";
+import { fontsLoaded } from "./internal/fonts.js";
 
 /**
  * Resolves anchor positions and runs Yoga layout for all UISurface components.
@@ -25,12 +27,21 @@ export class UILayoutSystem extends System {
   protected readonly onlyChanged: boolean = false;
 
   private surfaceQuery!: QueryResult;
+  private stopFontWatch: (() => void) | undefined;
   private virtualWidth = 0;
   private virtualHeight = 0;
 
   onRegister(context: EngineContext): void {
     const queryCache = context.resolve(QueryCacheKey);
     this.surfaceQuery = queryCache.register([UISurface]);
+    // A face that loads changes the size of the texts that name it.
+    this.stopFontWatch = context
+      .resolve(EventBusKey)
+      .on("fonts:loaded", ({ families }) => {
+        for (const entity of this.surfaceQuery) {
+          fontsLoaded(entity.get(UISurface).root, families);
+        }
+      });
 
     const renderer = context.resolve(RendererKey);
     const size = renderer.virtualSize;
@@ -38,6 +49,11 @@ export class UILayoutSystem extends System {
     this.virtualHeight = size.height;
 
     setViewport(this.virtualWidth, this.virtualHeight);
+  }
+
+  onUnregister(): void {
+    this.stopFontWatch?.();
+    this.stopFontWatch = undefined;
   }
 
   update(): void {

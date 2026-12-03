@@ -59,7 +59,6 @@ import {
 import type {
   Application,
   DisplayContainer,
-  DisplayText,
   TextStyle,
   TextureResource,
 } from "./public-types.js";
@@ -69,13 +68,15 @@ import {
 } from "./internal/textConstruction.js";
 import { createBakedTarget, createRenderTarget } from "./RenderTarget.js";
 import {
-  collectTextsUsing,
+  collectStylesUsing,
   loadedFamilies,
   loadFontFaces,
   pageFontFaces,
-  refreshTexts,
+  refreshStyles,
   validateFontFaces,
 } from "./internal/fontFaces.js";
+// The live style object a Pixi text holds; only the instance has `update()`.
+import type { TextStyle as TextStyleInstance } from "pixi.js";
 import type {
   LayerRenderRefresh,
   LiveRenderTarget,
@@ -100,7 +101,12 @@ import {
 import { SceneRenderTreeProviderImpl } from "./SceneRenderTreeProvider.js";
 import { loadDataTexture, unloadDataTexture } from "./dataTexture.js";
 import { installMaterialPipe } from "./materials/MaterialPipe.js";
-import { loadTexture, loadWebFont, unloadWebFont } from "./assets.js";
+import {
+  loadTexture,
+  loadWebFont,
+  refreshMeasureStyle,
+  unloadWebFont,
+} from "./assets.js";
 import { assertPositiveNumber } from "./internal/validate.js";
 import { stringEvaluationAllowed } from "./internal/stringEvaluation.js";
 
@@ -1538,22 +1544,26 @@ export class RendererPlugin implements Plugin, RendererAdapter {
    * Re-measure and redraw every canvas text whose `fontFamily` names a face
    * the `loadingdone` event reports: the texts in the scene trees and in the
    * sources of live render targets, which are invalidated so they draw again.
+   * Then `fonts:loaded` tells whatever laid text out (UI layout, a split
+   * text, a game's own measurements) to measure again.
    */
   private refreshFontFaces(event: Event): void {
     const families = loadedFamilies(event);
     if (families.size === 0) return;
-    const texts = new Set<DisplayText>();
-    collectTextsUsing(this._app.stage, families, texts);
+    const styles = new Set<TextStyleInstance>();
+    collectStylesUsing(this._app.stage, families, styles);
     const stale: LiveRenderTarget[] = [];
     for (const target of this._renderTargets) {
-      const drawn = new Set<DisplayText>();
-      collectTextsUsing(target.source, families, drawn);
+      const drawn = new Set<TextStyleInstance>();
+      collectStylesUsing(target.source, families, drawn);
       if (drawn.size === 0) continue;
       stale.push(target);
-      for (const text of drawn) texts.add(text);
+      for (const style of drawn) styles.add(style);
     }
-    refreshTexts(texts);
+    refreshStyles(styles);
+    refreshMeasureStyle();
     for (const target of stale) target.invalidate();
+    this._bus?.emit("fonts:loaded", { families: [...families] });
   }
 
   private installSceneVisibilityListeners(context: EngineContext): void {

@@ -509,23 +509,24 @@ interface EntityHandle<
 
 `EngineEvents` (the typed map used by `EventBusKey`):
 
-| Event                                                 | Payload                                                                                                                                                      |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `entity:created`                                      | `{ entity }`                                                                                                                                                 |
-| `entity:destroyed`                                    | `{ entity, scene: Scene }` — fires on the end-of-frame flush after `destroy()` and once per entity on scene teardown, before `scene:popped`/`scene:replaced` |
-| `component:added`                                     | `{ entity; component }`                                                                                                                                      |
-| `component:removed`                                   | `{ entity; componentClass }`                                                                                                                                 |
-| `scene:pushed` / `scene:popped`                       | `{ scene }`                                                                                                                                                  |
-| `scene:replaced`                                      | `{ oldScene; newScene }`                                                                                                                                     |
-| `scene:transition:started` / `scene:transition:ended` | `{ kind; fromScene; toScene }`                                                                                                                               |
-| `scene:loading:progress`                              | `{ scene; ratio }`                                                                                                                                           |
-| `scene:loading:done`                                  | `{ scene }`                                                                                                                                                  |
-| `engine:started` / `engine:stopped`                   | `undefined`                                                                                                                                                  |
-| `screen:fullscreen`                                   | `{ active: boolean }` — emitted by `RendererPlugin` when `isFullscreen` changes                                                                              |
-| `screen:orientation`                                  | `{ type: OrientationType }` — emitted by `RendererPlugin` when `orientation` changes to a non-null value                                                     |
-| `graphics:context`                                    | `{ lost: boolean }` — emitted by `RendererPlugin` when the graphics context is lost and when it is restored, at the start of the next frame's `Render` phase |
-| `host:active`                                         | `{ active: boolean }` — emitted by `Host` when the game goes to or returns from the background                                                               |
-| `host:lifecycle`                                      | `{ lifecycle: HostLifecycle; previous: HostLifecycle }` — emitted by `Host` on every change of activity, visibility or focus                                 |
+| Event                                                 | Payload                                                                                                                                                                 |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entity:created`                                      | `{ entity }`                                                                                                                                                            |
+| `entity:destroyed`                                    | `{ entity, scene: Scene }` — fires on the end-of-frame flush after `destroy()` and once per entity on scene teardown, before `scene:popped`/`scene:replaced`            |
+| `component:added`                                     | `{ entity; component }`                                                                                                                                                 |
+| `component:removed`                                   | `{ entity; componentClass }`                                                                                                                                            |
+| `scene:pushed` / `scene:popped`                       | `{ scene }`                                                                                                                                                             |
+| `scene:replaced`                                      | `{ oldScene; newScene }`                                                                                                                                                |
+| `scene:transition:started` / `scene:transition:ended` | `{ kind; fromScene; toScene }`                                                                                                                                          |
+| `scene:loading:progress`                              | `{ scene; ratio }`                                                                                                                                                      |
+| `scene:loading:done`                                  | `{ scene }`                                                                                                                                                             |
+| `engine:started` / `engine:stopped`                   | `undefined`                                                                                                                                                             |
+| `screen:fullscreen`                                   | `{ active: boolean }` — emitted by `RendererPlugin` when `isFullscreen` changes                                                                                         |
+| `screen:orientation`                                  | `{ type: OrientationType }` — emitted by `RendererPlugin` when `orientation` changes to a non-null value                                                                |
+| `graphics:context`                                    | `{ lost: boolean }` — emitted by `RendererPlugin` when the graphics context is lost and when it is restored, at the start of the next frame's `Render` phase            |
+| `fonts:loaded`                                        | `{ families: readonly string[] }` — emitted by `RendererPlugin` when CSS font faces finish loading, after the texts in them were redrawn; families unquoted, lower case |
+| `host:active`                                         | `{ active: boolean }` — emitted by `Host` when the game goes to or returns from the background                                                                          |
+| `host:lifecycle`                                      | `{ lifecycle: HostLifecycle; previous: HostLifecycle }` — emitted by `Host` on every change of activity, visibility or focus                                            |
 
 `entity` in the `entity:*` and `component:*` payloads is the live `Entity` (`entity.tags`, `entity.get(...)` work in the handler). The `scene` fields are `{ name }`, except `scene:loading:*` and `entity:destroyed`, which carry the `Scene`. The destruction payload retains its owning scene after the entity detaches.
 

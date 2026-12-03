@@ -1,7 +1,7 @@
 import { devWarn } from "@yagejs/core";
 import {
   buildTextOptions,
-  onTextFontRefresh,
+  fontFamilyNames,
   resolveTextStyle,
 } from "@yagejs/renderer";
 import type { DisplayContainer, TextStyle } from "@yagejs/renderer";
@@ -54,12 +54,12 @@ export class UIText extends UIElementBase {
   // can detect — and warn about — a change it cannot honor.
   private readonly _bitmap: boolean | undefined;
   private readonly _resolution: number | undefined;
+  /** Whether the text draws from a bitmap font, which no face load changes. */
+  private readonly _drawsBitmap: boolean;
   private readonly pointerEvents: PointerEvents;
   private readonly _focus: FocusState;
   private readonly _focusOutline: FocusOutline;
   private _destroyed = false;
-  /** Removes the font refresh listener of a canvas text. */
-  private readonly _stopFontRefresh: (() => void) | undefined;
 
   constructor(props: UITextProps) {
     super();
@@ -80,17 +80,7 @@ export class UIText extends UIElementBase {
       getUIDefaultTextStyle(),
     );
     this.text = bitmap ? new BitmapText(options) : new Text(options);
-    // The renderer redraws a canvas text when a face it names finishes
-    // loading. Its size changes with the face, so the layout measures it
-    // again, and a truncated string is cut again from the full source.
-    if (!bitmap) {
-      this._stopFontRefresh = onTextFontRefresh(this.text as Text, () => {
-        this.text.text = this._source;
-        this._appliedWidth = Number.NaN;
-        this.applyTruncateStyle();
-        this.yogaNode.markDirty();
-      });
-    }
+    this._drawsBitmap = bitmap;
     this.applyTruncateStyle();
     applyLayoutProps(this.yogaNode, props);
 
@@ -270,22 +260,12 @@ export class UIText extends UIElementBase {
       const next = p.truncateWith ?? DEFAULT_ELLIPSIS;
       if (next !== this._truncateWith) {
         this._truncateWith = next;
-        if (this._truncate === "ellipsis") {
-          this.text.text = this._source;
-          this._appliedWidth = Number.NaN;
-          this.yogaNode.markDirty();
-        }
+        if (this._truncate === "ellipsis") this.relayoutFromSource();
       }
     }
     if ("truncate" in p && p.truncate !== this._truncate) {
       this._truncate = p.truncate;
-      // Restore source so a previous ellipsis pass doesn't bleed through;
-      // the next measure or layout pass re-applies wordWrap / ellipsis based
-      // on the new mode.
-      this.text.text = this._source;
-      this._appliedWidth = Number.NaN;
-      this.applyTruncateStyle();
-      this.yogaNode.markDirty();
+      this.relayoutFromSource();
     }
     // `bitmap` / `resolution` are baked into the Pixi object at construction
     // and cannot be applied in place (Pixi v8 has no Text↔BitmapText morph,
@@ -333,12 +313,36 @@ export class UIText extends UIElementBase {
   destroy(): void {
     if (this._destroyed) return;
     this._destroyed = true;
-    this._stopFontRefresh?.();
     this._focus.destroy();
     this._focusOutline.destroy();
     clearConsumeInput(this.text);
     this.yogaNode.free();
     this.text.destroy();
+  }
+
+  /**
+   * A canvas text whose `fontFamily` names a loaded face measures again: its
+   * size changes with the face.
+   * @internal
+   */
+  _fontsLoaded(families: readonly string[]): void {
+    if (this._destroyed || this._drawsBitmap) return;
+    const names = fontFamilyNames(this.text.style.fontFamily);
+    if (names.some((name) => families.includes(name))) {
+      this.relayoutFromSource();
+    }
+  }
+
+  /**
+   * Put the full source back and lay the text out again. A previous
+   * truncation would otherwise bleed through, so the next measure or layout
+   * pass re-applies wrap or truncation from the source for the current mode.
+   */
+  private relayoutFromSource(): void {
+    this.text.text = this._source;
+    this._appliedWidth = Number.NaN;
+    this.applyTruncateStyle();
+    this.yogaNode.markDirty();
   }
 
   /**

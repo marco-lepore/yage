@@ -382,3 +382,33 @@ describe("UISplitText", () => {
     expect(obj.destroyed).toBe(true);
   });
 });
+
+describe("UISplitText when its face loads", () => {
+  it("splits again and fires onSplit when a face it names loads", () => {
+    const t = new UISplitText({
+      children: "ab",
+      style: { fontFamily: ["Inter", "sans-serif"] },
+    });
+    layout(t, undefined);
+    let fired = 0;
+    t.onSplit(() => fired++);
+    const before = split(t).splitCalls;
+    t._fontsLoaded(["lora"]);
+    expect(split(t).splitCalls).toBe(before);
+    t._fontsLoaded(["inter"]);
+    expect(split(t).splitCalls).toBe(before + 1);
+    expect(fired).toBe(1);
+    expect(t.yogaNode.isDirty()).toBe(true);
+  });
+
+  it("leaves a bitmap split text alone", () => {
+    const t = new UISplitText({
+      children: "ab",
+      bitmap: true,
+      style: { fontFamily: "Inter" },
+    });
+    const before = split(t).splitCalls;
+    t._fontsLoaded(["inter"]);
+    expect(split(t).splitCalls).toBe(before);
+  });
+});

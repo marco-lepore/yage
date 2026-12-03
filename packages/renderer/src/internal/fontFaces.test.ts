@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BitmapText, CanvasTextMetrics, Container, Text } from "pixi.js";
+import { BitmapText, Container, SplitText, Text } from "pixi.js";
+import type { TextStyle } from "pixi.js";
 import {
-  collectTextsUsing,
-  familyNames,
+  collectStylesUsing,
+  FONT_LOAD_TIMEOUT_MS,
+  fontFamilyNames,
   loadedFamilies,
   loadFontFaces,
-  onTextFontRefresh,
   pageFontFaces,
-  refreshTexts,
+  refreshStyles,
   validateFontFaces,
 } from "./fontFaces.js";
 import type { FontFaceSource } from "./fontFaces.js";
-import type { DisplayText } from "../public-types.js";
 
 /** A `loadingdone` event reporting faces of the given families. */
 function loadingDone(...families: string[]): Event {
@@ -61,9 +61,9 @@ describe("pageFontFaces", () => {
   });
 });
 
-describe("familyNames", () => {
+describe("fontFamilyNames", () => {
   it("splits a CSS family list and drops quotes and case", () => {
-    expect(familyNames(`"Press Start 2P", 'Inter',  serif`)).toEqual([
+    expect(fontFamilyNames(`"Press Start 2P", 'Inter',  serif`)).toEqual([
       "press start 2p",
       "inter",
       "serif",
@@ -71,7 +71,7 @@ describe("familyNames", () => {
   });
 
   it("reads an array of families", () => {
-    expect(familyNames(["Inter", "sans-serif"])).toEqual([
+    expect(fontFamilyNames(["Inter", "sans-serif"])).toEqual([
       "inter",
       "sans-serif",
     ]);
@@ -91,8 +91,8 @@ describe("loadedFamilies", () => {
   });
 });
 
-describe("collectTextsUsing", () => {
-  it("finds the canvas texts that name a loaded family, at any depth", () => {
+describe("collectStylesUsing", () => {
+  it("finds the styles of the canvas texts that name a loaded family, at any depth", () => {
     const root = new Container();
     const inner = new Container();
     root.addChild(inner);
@@ -104,9 +104,22 @@ describe("collectTextsUsing", () => {
     inner.addChild(inter);
     root.addChild(lora);
 
-    const found = new Set<DisplayText>();
-    collectTextsUsing(root, new Set(["inter"]), found);
-    expect([...found]).toEqual([inter]);
+    const found = new Set<TextStyle>();
+    collectStylesUsing(root, new Set(["inter"]), found);
+    expect([...found]).toEqual([inter.style]);
+  });
+
+  it("includes a split text's own style", () => {
+    const root = new Container();
+    const split = new SplitText({
+      text: "",
+      style: { fontFamily: "Inter" },
+      autoSplit: false,
+    });
+    root.addChild(split);
+    const found = new Set<TextStyle>();
+    collectStylesUsing(root, new Set(["inter"]), found);
+    expect(found.has(split.style)).toBe(true);
   });
 
   it("leaves bitmap texts alone", () => {
@@ -115,48 +128,22 @@ describe("collectTextsUsing", () => {
     Object.defineProperty(bitmap, "children", { value: [] });
     Object.defineProperty(bitmap, "destroyed", { value: false });
     root.children.push(bitmap);
-    const found = new Set<DisplayText>();
-    collectTextsUsing(root, new Set(["inter"]), found);
+    const found = new Set<TextStyle>();
+    collectStylesUsing(root, new Set(["inter"]), found);
     expect(found.size).toBe(0);
   });
 });
 
-describe("refreshTexts", () => {
-  it("drops each text's drawing and Pixi's measurements, then notifies", () => {
+describe("refreshStyles", () => {
+  it("gives each style a new key, so its texts measure and draw anew", () => {
     const text = new Text({ text: "a", style: { fontFamily: "Inter" } });
-    const unload = vi.spyOn(text, "unload");
-    const clearMetrics = vi.spyOn(CanvasTextMetrics, "clearMetrics");
-    const cache = (
-      CanvasTextMetrics as unknown as { _measurementCache: { clear(): void } }
-    )._measurementCache;
-    const clearMeasurements = vi.spyOn(cache, "clear");
-    const listener = vi.fn();
-    onTextFontRefresh(text, listener);
+    const textKey = text.styleKey;
+    const styleKey = text.style.styleKey;
 
-    refreshTexts(new Set([text]));
+    refreshStyles(new Set([text.style]));
 
-    expect(clearMetrics).toHaveBeenCalled();
-    expect(clearMeasurements).toHaveBeenCalled();
-    expect(unload).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenCalledTimes(1);
-  });
-
-  it("skips a destroyed text", () => {
-    const text = new Text({ text: "a", style: { fontFamily: "Inter" } });
-    const listener = vi.fn();
-    onTextFontRefresh(text, listener);
-    text.destroy();
-    refreshTexts(new Set([text]));
-    expect(listener).not.toHaveBeenCalled();
-  });
-
-  it("stops notifying a removed listener", () => {
-    const text = new Text({ text: "a", style: { fontFamily: "Inter" } });
-    const listener = vi.fn();
-    const stop = onTextFontRefresh(text, listener);
-    stop();
-    refreshTexts(new Set([text]));
-    expect(listener).not.toHaveBeenCalled();
+    expect(text.style.styleKey).not.toBe(styleKey);
+    expect(text.styleKey).not.toBe(textKey);
   });
 });
 
@@ -166,7 +153,8 @@ describe("validateFontFaces", () => {
       validateFontFaces([
         { family: "Inter" },
         { family: "Inter", weight: 700, style: "italic" },
-        { family: "Lora", weight: "bold" },
+        { family: "Lora", weight: "bold", style: "oblique" },
+        { family: "Lora", weight: "300" },
       ]),
     ).not.toThrow();
   });
@@ -185,78 +173,34 @@ describe("validateFontFaces", () => {
     );
   });
 
-  it("rejects a non-finite or out-of-range weight", () => {
+  it("rejects a non-finite or out-of-range numeric weight", () => {
     expect(() => validateFontFaces([{ family: "Inter", weight: NaN }])).toThrow(
-      'RendererPlugin: fonts[0].weight must be a CSS font weight: a number from 1 to 1000, or "normal", "bold", "bolder" or "lighter", got NaN',
+      'RendererPlugin: fonts[0].weight must be a number from 1 to 1000 or a TextStyle fontWeight ("normal", "bold", "bolder", "lighter", "100" to "900"), got NaN',
     );
     expect(() => validateFontFaces([{ family: "Inter", weight: 0 }])).toThrow(
       "fonts[0].weight",
     );
   });
 
-  it("accepts the CSS weight keywords and numeric weight strings", () => {
-    for (const weight of ["normal", "bold", "bolder", "lighter", "BOLD"]) {
+  it("rejects a weight string that is no TextStyle fontWeight, naming the entry", () => {
+    for (const weight of ["1001", "heavy", "", "450"]) {
       expect(() =>
-        validateFontFaces([{ family: "Inter", weight }]),
-      ).not.toThrow();
-    }
-    for (const weight of ["1", "400", "450.5", "1000"]) {
-      expect(() =>
-        validateFontFaces([{ family: "Inter", weight }]),
-      ).not.toThrow();
+        validateFontFaces([{ family: "Inter" }, { family: "Inter", weight }]),
+      ).toThrow(`fonts[1].weight must be a number from 1 to 1000`);
     }
   });
 
-  it("rejects a weight string that is no CSS weight, naming the entry", () => {
-    expect(() =>
-      validateFontFaces([
-        { family: "Inter" },
-        { family: "Inter", weight: "1001" },
-      ]),
-    ).toThrow("RendererPlugin: fonts[1].weight must be a CSS font weight");
-    for (const weight of ["0", "heavy", "", "400px", "4e2"]) {
-      expect(() => validateFontFaces([{ family: "Inter", weight }])).toThrow(
-        `fonts[0].weight must be a CSS font weight: a number from 1 to 1000, or "normal", "bold", "bolder" or "lighter", got ${JSON.stringify(weight)}`,
-      );
-    }
-  });
-
-  it("accepts the CSS styles, oblique with an angle included", () => {
-    for (const style of [
-      "normal",
-      "italic",
-      "oblique",
-      "oblique 10deg",
-      "Oblique -14.5deg",
-    ]) {
-      expect(() =>
-        validateFontFaces([{ family: "Inter", style }]),
-      ).not.toThrow();
-    }
-  });
-
-  it("rejects a style that is no CSS style, naming the entry", () => {
+  it("rejects a style that is no TextStyle fontStyle, naming the entry", () => {
     expect(() =>
       validateFontFaces([
         { family: "Inter" },
         { family: "Inter", style: "banana" },
       ]),
     ).toThrow(
-      'RendererPlugin: fonts[1].style must be a CSS font style: "normal", "italic", "oblique" or "oblique <angle>deg" with an angle from -90 to 90, got "banana"',
+      'RendererPlugin: fonts[1].style must be "normal", "italic" or "oblique", got "banana"',
     );
-    for (const style of [
-      "",
-      "oblique 91deg",
-      "oblique deg",
-      "italic 10deg",
-      "oblique 10",
-    ]) {
-      expect(() => validateFontFaces([{ family: "Inter", style }])).toThrow(
-        "fonts[0].style",
-      );
-    }
     expect(() => validateFontFaces([{ family: "Inter", style: 3 }])).toThrow(
-      "fonts[0].style must be a CSS font style",
+      "fonts[0].style",
     );
   });
 });
@@ -324,5 +268,40 @@ describe("loadFontFaces", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await loadFontFaces(fonts, [{ family: "Missing" }]);
     expect(warn.mock.calls[0]?.[0]).toContain("matched no @font-face rule");
+  });
+
+  it("carries on after the time cap, warning about the face still loading", async () => {
+    vi.useFakeTimers();
+    try {
+      const fonts = fakeFontSet((font) =>
+        font.includes("Slow")
+          ? new Promise(() => {})
+          : Promise.resolve([{ family: "Inter" }]),
+      );
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      let done = false;
+      const loading = loadFontFaces(
+        fonts,
+        [{ family: "Slow" }, { family: "Inter" }],
+        500,
+      ).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(499);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await loading;
+      expect(done).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain(
+        '"normal normal 16px "Slow"" did not load within 500 ms',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("caps the wait at three seconds by default", () => {
+    expect(FONT_LOAD_TIMEOUT_MS).toBe(3000);
   });
 });
