@@ -20,7 +20,7 @@ import type {
 } from "./RenderTarget.js";
 import {
   assertTextureKeyFree,
-  setRegisteredTexture,
+  registerTexture,
   unregisterTexture,
 } from "./assets.js";
 import { assertPositiveNumber } from "./internal/validate.js";
@@ -363,10 +363,8 @@ export class RenderLayerManager {
   ): RenderTargetHandle {
     // `assertCreatable` has checked that the factory exists.
     const target = this.renderTargets!(container, options);
-    // Two live scenes may declare the same key on purpose: the later one
-    // takes it without the replacement warning.
     if (options.texture !== undefined) {
-      setRegisteredTexture(options.texture, target.texture);
+      registerTexture(options.texture, target.texture);
     }
     return target;
   }

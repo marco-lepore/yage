@@ -685,12 +685,13 @@ The rules that make this safe:
   the texture to you as well, and `texture.destroy()` still works after it.
 - Registering a key that collides with a loaded asset's path throws;
   re-registering your own key replaces the entry (components built earlier
-  keep the old texture instance). When the key held a different texture, a
-  development build logs a warning once for that key, because two owners
-  sharing a key usually remove each other's texture.
+  keep the old texture instance).
 - Release a key with the texture you registered under it:
   `unregisterTexture(key, texture)` removes the key only while it still holds
-  that texture, and returns whether it did. The example below shows why.
+  that texture, and returns whether it did. The example below shows why. A
+  development build logs a warning when `unregisterTexture(key)` without a
+  texture removes a key that was registered again with a different texture,
+  because that call removes the newer owner's texture.
 - Never call `update()` on the `source` of a texture from `createTexture`.
   The re-upload writes an empty image over the baked pixels and the texture
   stays blank. The renderer keeps the drawing itself, so the texture does come
