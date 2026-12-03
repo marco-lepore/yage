@@ -84,8 +84,8 @@ position.
 The context carries a transform stack, so a part that repeats draws in its own
 coordinates and the callback works out no per-copy offsets.
 `translateTransform(x, y?)`, `scaleTransform(x, y?)` and
-`rotateTransform(angle)` multiply into the current transform.
-`setTransform(matrix)` — or six numbers — replaces it, and `resetTransform()`
+`rotateTransform(angle)` change the current transform.
+`setTransform(matrix)` (or six numbers) replaces it, and `resetTransform()`
 returns it to identity. `save()` pushes the current transform and `restore()`
 pops it. Each of them returns the context, so calls chain:
 
@@ -96,7 +96,7 @@ entity.add(
   new GraphicsComponent({ layer: "world" }).draw((g) => {
     for (let i = 0; i < 6; i++) {
       g.save();
-      g.translateTransform(i * 24, 0).rotateTransform(i * 0.2);
+      g.rotateTransform(i * 0.2).translateTransform(i * 24, 0);
       g.rect(-6, -6, 12, 12).fill(0xffcc00); // square drawn around its origin
       g.restore();
     }
@@ -108,6 +108,25 @@ Each square is described once, at the origin, and the transform places and
 turns it. The `save()` / `restore()` pair is what keeps the six copies
 independent: without it each transform would build on the one before, so the
 squares would spread further apart and turn further with every step.
+
+### The order of transform calls
+
+The calls compose the way Pixi's `Matrix` does: **each call applies after
+everything before it, in the parent's space.** This is the opposite of the
+Canvas 2D API, where each call applies first, in the shape's own space.
+
+So the example above calls `rotateTransform` first: it turns the square about
+its own centre, and `translateTransform` then moves the turned square along the
+line. The six squares sit in a row, each turned a little more than the last.
+
+Written the other way round, `g.translateTransform(i * 24, 0).rotateTransform(i * 0.2)`
+moves the square first and then turns the moved square about the drawing's
+origin. The offset turns with it, so the squares land on an arc instead of a
+line.
+
+When you port drawing code written for Canvas 2D, write its transform calls in
+reverse order. `transform(matrix)` (or six numbers) is the one exception: it
+applies before the current transform, the same way as Canvas 2D's `transform`.
 
 ## Several parts on one entity
 
