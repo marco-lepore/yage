@@ -874,6 +874,22 @@ export interface MeasuredText {
 let measureStyle: PixiTextStyle | undefined;
 /** Style keys applied by the previous measure (to reset what this one omits). */
 let measureStyleKeys: readonly string[] = [];
+/**
+ * The `fontFamily` array the previous measure applied, as the game wrote it.
+ * `resolveTextStyle` copies the array each call, and Pixi quotes the copy it
+ * keeps, so an equal family is compared against this and not re-applied (a
+ * re-apply would change the style key and miss the metrics cache).
+ */
+let measureFontFamilies: readonly string[] | undefined;
+
+function sameFamilies(
+  a: readonly string[] | undefined,
+  b: readonly string[],
+): boolean {
+  return (
+    a !== undefined && a.length === b.length && a.every((f, i) => f === b[i])
+  );
+}
 
 /** Apply `resolved` onto the shared measurement style, clearing leftovers. */
 function applyMeasureStyle(resolved: TextStyle): PixiTextStyle {
@@ -884,7 +900,18 @@ function applyMeasureStyle(resolved: TextStyle): PixiTextStyle {
   for (const key of measureStyleKeys) {
     if (!(key in next)) target[key] = defaults[key];
   }
-  for (const key in next) target[key] = next[key];
+  for (const key in next) {
+    const value = next[key];
+    if (key === "fontFamily" && Array.isArray(value)) {
+      const families = value as string[];
+      if (sameFamilies(measureFontFamilies, families)) continue;
+      measureFontFamilies = [...families];
+    } else if (key === "fontFamily") {
+      measureFontFamilies = undefined;
+    }
+    target[key] = value;
+  }
+  if (!("fontFamily" in next)) measureFontFamilies = undefined;
   measureStyleKeys = Object.keys(next);
   return style;
 }

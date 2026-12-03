@@ -109,7 +109,11 @@ vi.mock("pixi.js", () => {
   };
 });
 
-import { BitmapFontManager, TextStyle as MockTextStyle } from "pixi.js";
+import {
+  BitmapFontManager,
+  CanvasTextMetrics,
+  TextStyle as MockTextStyle,
+} from "pixi.js";
 import { measureWrappedText } from "./assets.js";
 import {
   registerBitmapFontVariant,
@@ -203,6 +207,34 @@ describe("measureWrappedText", () => {
       expect(last?.fontWeight).toBe("normal"); // pixi default, not "bold"
     } finally {
       unregisterBitmapFontVariants("Pixel");
+    }
+  });
+
+  it("keeps the game's fontFamily array and the cached style across measures", () => {
+    const applied: unknown[] = [];
+    const spy = vi
+      .spyOn(CanvasTextMetrics, "measureText")
+      .mockImplementation((_text, style) => {
+        applied.push((style as unknown as { fontFamily: unknown }).fontFamily);
+        return { width: 0, height: 0, lines: [] } as unknown as ReturnType<
+          typeof CanvasTextMetrics.measureText
+        >;
+      });
+    try {
+      const families = ["Inter", "sans-serif"];
+      setDefaultTextStyle({ fontFamily: families });
+      measureWrappedText("ab", { fontSize: 16 });
+      setDefaultTextStyle({ fontFamily: [...families] });
+      measureWrappedText("ab", { fontSize: 16 });
+      // Pixi got a copy, never the game's array...
+      expect(applied[0]).not.toBe(families);
+      expect(applied[0]).toEqual(families);
+      // ...and an equal family was not re-applied (the style key stays put).
+      expect(applied[1]).toBe(applied[0]);
+      measureWrappedText("ab", { fontSize: 16, fontFamily: "Other" });
+      expect(applied[2]).toBe("Other");
+    } finally {
+      spy.mockRestore();
     }
   });
 
