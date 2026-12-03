@@ -244,8 +244,9 @@ frame calls `update` and every fixed step calls `fixedUpdate`, each with
 `dt = 0`. Only a stack-paused scene stops calling them. Two consequences for
 component code:
 
-- Guard any division by `dt`. A speed computed as `distance / dt` is `NaN` in a
-  frozen frame, and physics writes such as `setVelocity` throw on a `NaN`.
+- Guard any division by `dt`. In a frozen frame a speed computed as
+  `distance / dt` is `Infinity`, or `NaN` when the distance is also `0`.
+  Physics writes such as `setVelocity` throw on either.
 - Input edges belong to the rendered frame (the fixed step, when read from
   `fixedUpdate`), not to scene time. A key pressed during a freeze reads as
   `isJustPressed` in that frame and is gone in the next one. A component that
