@@ -29,6 +29,7 @@ import { parseYarnExpr } from "../../expr-parse.js";
 import type { DialogueText } from "../../i18n.js";
 import type {
   ChoiceOption,
+  ChoiceStep,
   Command,
   DialogueScript,
   Expr,
@@ -808,6 +809,9 @@ class NodeCompiler {
   private readonly segments: Segment[] = [];
   private onceCount = 0;
   private groupCount = 0;
+  /** The ungated line just before an option group, which the group takes as
+   *  its prompt (Yarn's `lastline`). Set by that line, read by the group. */
+  private lastLine: SayStep | undefined;
 
   constructor(
     private readonly c: Compiler,
@@ -853,7 +857,10 @@ class NodeCompiler {
       case "line": {
         const gate = this.gate(stmt);
         if (!gate) {
-          cur.steps.push(this.say(stmt, beforeOptions));
+          const say = this.say(stmt, beforeOptions);
+          // The option group that follows decides where this line goes.
+          if (beforeOptions) this.lastLine = say;
+          else cur.steps.push(say);
           return cur;
         }
         return this.branch(
@@ -985,6 +992,19 @@ class NodeCompiler {
   }
 
   private options(options: readonly YarnOption[], cur: Segment): Segment {
+    const prompt = this.lastLine;
+    this.lastLine = undefined;
+    // The line before the group shows as the prompt above the options. It
+    // also plays as its own line first when it sets how it plays (a choice
+    // prompt has no voice, speed, auto-advance or face), or when every option
+    // is gated, since the choice is skipped when none is available.
+    if (
+      prompt &&
+      (hasPlayback(prompt) ||
+        options.every((o) => o.once || o.condition !== undefined))
+    ) {
+      cur.steps.push(prompt);
+    }
     const join = this.segment();
     const out: ChoiceOption[] = [];
     for (const option of options) {
@@ -1018,7 +1038,11 @@ class NodeCompiler {
         ...(meta ? { meta } : {}),
       });
     }
-    cur.steps.push({ kind: "choice", options: out });
+    cur.steps.push({
+      kind: "choice",
+      ...(prompt ? promptOf(prompt) : {}),
+      options: out,
+    });
     // No option available: carry on after the group.
     cur.steps.push({ kind: "goto", target: join.id });
     return join;
@@ -1323,6 +1347,30 @@ class NodeCompiler {
     }
     return { character: split.character, text, expressions };
   }
+}
+
+/** Whether a line sets how it plays (`#voice:`, `#speed:`, `#auto:`,
+ *  `#expression:`), which a choice prompt can't carry. */
+function hasPlayback(say: SayStep): boolean {
+  return (
+    say.voice !== undefined ||
+    say.speed !== undefined ||
+    say.autoAdvance !== undefined ||
+    say.expression !== undefined
+  );
+}
+
+/** The choice prompt fields taken from the line before an option group. */
+function promptOf(
+  say: SayStep,
+): Pick<ChoiceStep, "text" | "expressions" | "speaker" | "view" | "meta"> {
+  return {
+    text: say.text,
+    ...(say.expressions ? { expressions: say.expressions } : {}),
+    ...(say.speaker !== undefined ? { speaker: say.speaker } : {}),
+    ...(say.view !== undefined ? { view: say.view } : {}),
+    ...(say.meta ? { meta: say.meta } : {}),
+  };
 }
 
 /** Option hashtags: `#line:` is the catalog key, `#disabled` shows the option

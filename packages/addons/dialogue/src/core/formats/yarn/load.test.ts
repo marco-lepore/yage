@@ -666,11 +666,69 @@ describe("loadYarn — tags, markup, and metadata", () => {
     expect(yarn.speakers).toBeUndefined();
   });
 
-  it("the line right before options gets meta.lastline", () => {
-    const yarn = loadYarn(start("Well?\n-> A\n-> B"));
-    expect(yarn.nodes["Start"]!.steps[0]).toMatchObject({
+  it("the line right before options becomes the choice's prompt", () => {
+    const yarn = loadYarn(
+      start(
+        '<<declare $name = "Kit">>\nMae: Well, {$name}? #view:bubble\n-> A\n-> B',
+      ),
+    );
+    const steps = yarn.nodes["Start"]!.steps;
+    expect(steps[0]).toMatchObject({
+      kind: "choice",
+      speaker: "Mae",
+      text: "Well, {0}?",
+      expressions: { "0": { kind: "varRef", name: "$name" } },
+      view: "bubble",
       meta: { lastline: true },
+      options: [{ text: "A" }, { text: "B" }],
     });
+    expect(steps.some((s) => s.kind === "say")).toBe(false);
+  });
+
+  it("the prompt line is shown once, together with the options", async () => {
+    const h = await run(loadYarn(start("Mae: Tea?\n-> Yes\n-> No\nBye.")), [
+      "No",
+    ]);
+    expect(h.transcript).toEqual(["Mae: Tea?", "? Yes | No", "Bye."]);
+  });
+
+  it("a line that sets how it plays runs first, then shows as the prompt", async () => {
+    const yarn = loadYarn(start("Mae: Tea? #voice:vo_1\n-> Yes\n-> No"));
+    const steps = yarn.nodes["Start"]!.steps;
+    expect(steps[0]).toMatchObject({ kind: "say", voice: "vo_1" });
+    expect(steps[1]).toMatchObject({ kind: "choice", text: "Tea?" });
+    expect(steps[1]).not.toHaveProperty("voice");
+    const h = await run(yarn, ["Yes"]);
+    expect(h.transcript).toEqual(["Mae: Tea?", "Mae: Tea?", "? Yes | No"]);
+  });
+
+  it("when every option is gated, the line still plays if none is available", async () => {
+    const yarn = loadYarn(
+      start("Mae: Tea?\n-> Yes <<if false>>\n-> No <<once>>\nBye."),
+    );
+    expect(yarn.nodes["Start"]!.steps[0]).toMatchObject({ kind: "say" });
+    expect((await run(yarn, ["No"])).transcript).toEqual([
+      "Mae: Tea?",
+      "Mae: Tea?",
+      "? No",
+      "Bye.",
+    ]);
+  });
+
+  it("a gated line before options keeps meta.lastline and is not a prompt", async () => {
+    const yarn = loadYarn(
+      start("<<declare $ok = true>>\nMae: Tea? <<if $ok>>\n-> Yes\n-> No"),
+    );
+    const h = await run(yarn, ["Yes"]);
+    expect(h.transcript).toEqual(["Mae: Tea?", "? Yes | No"]);
+    const said = Object.values(yarn.nodes)
+      .flatMap((n) => n.steps)
+      .find((s) => s.kind === "say");
+    expect(said).toMatchObject({ meta: { lastline: true } });
+    const choice = Object.values(yarn.nodes)
+      .flatMap((n) => n.steps)
+      .find((s) => s.kind === "choice");
+    expect(choice).not.toHaveProperty("text");
   });
 
   it("markup follows Yarn's runtime: pauses in ms, one space trimmed after a marker", async () => {
