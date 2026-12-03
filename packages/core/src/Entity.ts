@@ -365,6 +365,7 @@ export class Entity {
       );
     }
     this._children ??= new Map();
+    this._evictDestroyedChild(name);
     if (this._children.has(name)) {
       throw new Error(
         `Entity "${this.name}" already has a child named "${name}".`,
@@ -443,6 +444,7 @@ export class Entity {
         `Entity "${this.name}" is destroyed and cannot spawn a child.`,
       );
     }
+    this._evictDestroyedChild(name);
     if (this._children?.has(name)) {
       throw new Error(
         `Entity "${this.name}" already has a child named "${name}".`,
@@ -483,6 +485,19 @@ export class Entity {
     }
     this.addChild(name, child);
     return child;
+  }
+
+  /**
+   * Free `name` when its holder is already destroyed. Destruction is deferred,
+   * so a destroyed child stays in the map until the end-of-frame flush; a
+   * respawn under the same name in that window takes the name over. The
+   * destroyed child keeps its `parent` link (its world transform still reads
+   * through the parent until it is torn down), and the flush detaches it by
+   * identity, so it never touches the new holder.
+   */
+  private _evictDestroyedChild(name: string): void {
+    const children = this._children;
+    if (children?.get(name)?._destroyed) children.delete(name);
   }
 
   /** Remove a named child. Returns the detached entity. */

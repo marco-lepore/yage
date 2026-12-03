@@ -235,11 +235,10 @@ over a query result is not left holding a torn-down entity — while still
 letting other code react to the destruction within the same frame, since the
 entity is already out of every query.
 
-One thing the deferral covers that is easy to miss: a destroyed child keeps its
-slot in its parent's child map until the **EndOfFrame** flush, so its name stays
-taken for the rest of the tick. Spawning a replacement under that name in the
-same tick throws. `parent.removeChild(name)` detaches the child and frees the
-name straight away, so call it before the replacement spawns:
+A destroyed child stays in its parent's `children` map until the
+**EndOfFrame** flush, but it no longer holds its name. Spawning or adding a
+replacement under that name in the same tick takes the name over, and the
+destroyed child is still torn down at the flush:
 
 ```typescript yage-context="scene"
 import { Entity } from "@yagejs/core";
@@ -248,13 +247,12 @@ class NextView extends Entity {}
 const parent = scene.spawn("panel");
 parent.spawnChild("view");
 
-const old = parent.removeChild("view"); // the name is free from here on
-old.destroy();
-parent.spawnChild("view", NextView);
+parent.getChild("view").destroy();
+parent.spawnChild("view", NextView); // replaces the destroyed child
 ```
 
-A pooled child is the exception: `destroy()` hands it back to its pool, which
-detaches it there and then, so its name is free in the same tick.
+A name held by a live child still throws. Destroy or `removeChild` the old
+child first.
 
 Entities also die when their scene leaves the stack (`pop`, `replace`, or
 engine shutdown). Scene teardown applies the same contract: every entity is

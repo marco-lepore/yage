@@ -108,18 +108,16 @@ that already exists, call `parent.addChild(name, child)`.
 Child transforms are relative to the parent. When the parent moves, children
 follow. Destroying the parent destroys all children.
 
-Child names are unique per parent, and a destroyed child the scene owns holds its
-name until the end-of-frame flush. Swapping one child for another under the same
-name in a single tick therefore starts with `removeChild`, which detaches the
-child and frees the name straight away:
+Child names are unique among a parent's live children. A destroyed child gives
+up its name at once, so swapping one child for another under the same name is a
+destroy followed by a spawn, in the same tick:
 
 ```typescript yage-group="children"
 class Shotgun extends Entity {}
 declare const player: Player; // a spawned Player with a "weapon" child
 
-const old = player.removeChild("weapon"); // the name is free from here on
-old.destroy();
-player.spawnChild("weapon", Shotgun);
+player.getChild("weapon").destroy();
+player.spawnChild("weapon", Shotgun); // replaces the destroyed child
 ```
 
 ## Cooldowns
