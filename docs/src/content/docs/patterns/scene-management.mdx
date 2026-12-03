@@ -244,6 +244,35 @@ A stack-paused scene holds its effects — opening a pause menu does not consume
 a running hitstop. All requests are released when the scene exits. Re-issue
 them if the game rebuilds a scene from saved domain state.
 
+Every handle reports how long its request lasts and how much is left.
+`handle.duration` is the requested time in seconds, and `handle.remaining` is
+the time left, counted the same way the request ages. For a request with no
+`for` duration, `duration` reads `null`, and so does `remaining` while the
+request is active. `remaining` reads `0` once the handle is no longer active. A buff that shows a countdown ring reads them from its
+handle instead of keeping a second timer:
+
+```typescript
+import { Component, SceneTimeKey } from "@yagejs/core";
+import type { TimeEffectHandle } from "@yagejs/core";
+
+class HasteBuff extends Component {
+  private readonly time = this.service(SceneTimeKey);
+  private haste: TimeEffectHandle | null = null;
+  /** Share of the buff left, from 1 down to 0, for the countdown ring. */
+  left = 0;
+
+  activate(): void {
+    this.haste = this.time.scaleBy(2, { for: 5, key: "haste" });
+  }
+
+  update(): void {
+    const remaining = this.haste?.remaining ?? 0;
+    const duration = this.haste?.duration ?? 1;
+    this.left = remaining / duration;
+  }
+}
+```
+
 Entity-scoped requests and `excludeUpdates` entries apply only to the entity's
 current life. Releasing a pooled entity ends that association, so the next
 acquisition does not inherit the previous life's slow, freeze, or exclusion.

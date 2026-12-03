@@ -16,6 +16,19 @@ export interface TimeEffectHandle {
    */
   readonly active: boolean;
   /**
+   * The request's real-time duration in seconds, as passed to `for` or
+   * `freezeFor`; `null` for a request that lasts until `release()`. `0` for
+   * the inactive handle a zero-duration call returns.
+   */
+  readonly duration: number | null;
+  /**
+   * Real-time seconds left before the request auto-releases, aged with the
+   * request (raw frame time, held while the scene is stack-paused); `null`
+   * for an active request that lasts until `release()`. `0` once the handle
+   * is inactive — released, expired, or its entity's life ended.
+   */
+  readonly remaining: number | null;
+  /**
    * Remove the request. Idempotent. Releasing a masked (non-winning) entry
    * removes it silently without changing the effective scale.
    */
@@ -85,6 +98,8 @@ export interface EntityTimeScaleOptions {
 /** One scale request. Owned by exactly one handle. */
 interface TimeRequest {
   factor: number;
+  /** Requested real-time seconds, or `null` for until-released requests. */
+  duration: number | null;
   /** Real-time seconds left, or `null` for until-released requests. */
   remaining: number | null;
   /** Excluded entities and the life generation captured by the request. */
@@ -105,6 +120,8 @@ interface EntityProduct {
 
 const INACTIVE_HANDLE: TimeEffectHandle = Object.freeze({
   active: false,
+  duration: 0,
+  remaining: 0,
   release(): void {},
 });
 
@@ -368,6 +385,7 @@ export class SceneTime {
     if (duration === 0) return INACTIVE_HANDLE;
     const entry: TimeRequest = {
       factor,
+      duration,
       remaining: duration,
       exclude,
       label: options?.label ?? options?.key ?? "anonymous",
@@ -382,9 +400,17 @@ export class SceneTime {
     }
     entries.push(entry);
     this.recompute();
+    const isActive = (): boolean => !entry.released && isCurrent();
     return {
       get active(): boolean {
-        return !entry.released && isCurrent();
+        return isActive();
+      },
+      get duration(): number | null {
+        return entry.duration;
+      },
+      get remaining(): number | null {
+        if (!isActive()) return 0;
+        return entry.remaining === null ? null : Math.max(0, entry.remaining);
       },
       release: () => this.removeRequest(channels, channelKey, entry),
     };
