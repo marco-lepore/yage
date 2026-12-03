@@ -897,15 +897,23 @@ describe("render-target layers", () => {
   });
 
   it("gives the key back to the earlier scene when the later one exits first", () => {
-    const { built, provider } = setup();
-    provider.createForScene(makeFakeScene("first", [RADAR]));
-    const second = makeFakeScene("second", [RADAR]);
-    provider.createForScene(second);
-    expect(Assets.cache.get("radar-feed")).toBe(built[1]!.handle.texture);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const { built, provider } = setup();
+      provider.createForScene(makeFakeScene("first", [RADAR]));
+      const second = makeFakeScene("second", [RADAR]);
+      provider.createForScene(second);
+      expect(Assets.cache.get("radar-feed")).toBe(built[1]!.handle.texture);
 
-    provider.destroyForScene(second);
+      provider.destroyForScene(second);
 
-    expect(Assets.cache.get("radar-feed")).toBe(built[0]!.handle.texture);
+      expect(Assets.cache.get("radar-feed")).toBe(built[0]!.handle.texture);
+      // Sharing a layer key between live scenes is supported, so taking it
+      // over is not reported as a collision.
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("keeps a later scene's texture under the key when the earlier scene exits", () => {

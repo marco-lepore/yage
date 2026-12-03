@@ -668,12 +668,80 @@ describe("registerTexture() / unregisterTexture()", () => {
     expect(resolveTextureInput("boss-idle")).toBe(tex);
   });
 
-  it("re-registering a key replaces the entry", () => {
-    const first = makeTexture();
-    const second = makeTexture();
-    registerTexture("boss-idle", first);
-    registerTexture("boss-idle", second);
-    expect(resolveTextureInput("boss-idle")).toBe(second);
+  it("re-registering a key replaces the entry without a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const first = makeTexture();
+      const second = makeTexture();
+      registerTexture("boss-idle", first);
+      registerTexture("boss-idle", second);
+      expect(resolveTextureInput("boss-idle")).toBe(second);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("warns when unregister without a texture removes a replaced key", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      registerTexture("fight.stroke", makeTexture());
+      registerTexture("fight.stroke", makeTexture());
+      unregisterTexture("fight.stroke");
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(
+        /unregisterTexture\("fight\.stroke"\): the key was registered again with a different texture/,
+      );
+
+      // Unregistering forgets the replacement.
+      registerTexture("fight.stroke", makeTexture());
+      unregisterTexture("fight.stroke");
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("does not warn for a texture passed to unregister, or the same texture registered twice", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const stale = makeTexture();
+      const current = makeTexture();
+      registerTexture("fight.stroke", stale);
+      registerTexture("fight.stroke", current);
+      unregisterTexture("fight.stroke", stale);
+      unregisterTexture("fight.stroke", current);
+
+      const tex = makeTexture();
+      registerTexture("boss-idle", tex);
+      registerTexture("boss-idle", tex);
+      unregisterTexture("boss-idle");
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("unregister with a texture removes the key only while it holds that texture", () => {
+    const stale = makeTexture();
+    const current = makeTexture();
+    registerTexture("fight.stroke", stale);
+    unregisterTexture("fight.stroke");
+    registerTexture("fight.stroke", current);
+
+    // The earlier owner's cleanup leaves the later owner's texture in place.
+    expect(unregisterTexture("fight.stroke", stale)).toBe(false);
+    expect(resolveTextureInput("fight.stroke")).toBe(current);
+
+    expect(unregisterTexture("fight.stroke", current)).toBe(true);
+    expect(mocks.cacheMap.has("fight.stroke")).toBe(false);
+    expect(unregisterTexture("fight.stroke", current)).toBe(false);
+  });
+
+  it("unregister returns whether it removed the key", () => {
+    registerTexture("boss-idle", makeTexture());
+    expect(unregisterTexture("boss-idle")).toBe(true);
+    expect(unregisterTexture("boss-idle")).toBe(false);
   });
 
   it("registering over a cache key it doesn't own throws, naming the key", () => {

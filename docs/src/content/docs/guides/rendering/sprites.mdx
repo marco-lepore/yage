@@ -687,6 +687,12 @@ The rules that make this safe:
 - Registering a key that collides with a loaded asset's path throws;
   re-registering your own key replaces the entry (components built earlier
   keep the old texture instance).
+- Release a key with the texture you registered under it:
+  `unregisterTexture(key, texture)` removes the key only while it still holds
+  that texture, and returns whether it did. The example below shows why. A
+  development build logs a warning when `unregisterTexture(key)` without a
+  texture removes a key that was registered again with a different texture,
+  because that call removes the newer owner's texture.
 - Never call `update()` on the `source` of a texture from `createTexture`.
   The re-upload writes an empty image over the baked pixels and the texture
   stays blank. The renderer keeps the drawing itself, so the texture does come
@@ -696,17 +702,59 @@ The rules that make this safe:
   of the drawing, so the four circles above would bake into a 114 x 24 texture
   whose 32-pixel cells sit 10 pixels off the circles.
 
-### Textures a scene owns
+### Releasing a key another owner may hold
 
-A scene that bakes its art every time it enters would leak one texture per
-bake per visit unless it destroys each one when it exits. Pass the scene as
-`owner` instead, and the renderer destroys the texture when the scene exits:
+When `replace` swaps a scene for a fresh instance of the same scene with a
+transition, such as a fade, both instances stay on the stack while the
+transition runs. The new instance's `onEnter` runs before the old instance's
+`onExit`, so both register the same keys. If the old instance called
+`unregisterTexture(key)`, it would remove the new instance's texture and the
+next sprite built from that key would throw. Passing the texture removes the
+key only while it is still yours:
 
 ```typescript
 import { Scene } from "@yagejs/core";
 import {
   registerTexture,
   RendererKey,
+  unregisterTexture,
+  type TextureResource,
+} from "@yagejs/renderer";
+
+class FightScene extends Scene {
+  readonly name = "fight";
+  private stroke: TextureResource | undefined;
+
+  onEnter() {
+    const renderer = this.context.resolve(RendererKey);
+    this.stroke = renderer.createTexture((g) =>
+      g.rect(0, 0, 64, 4).fill(0xffffff),
+    );
+    registerTexture("fight.stroke", this.stroke);
+  }
+
+  onExit() {
+    if (!this.stroke) return;
+    // Leaves the key alone if the next FightScene already registered its own.
+    unregisterTexture("fight.stroke", this.stroke);
+    this.stroke.destroy();
+  }
+}
+```
+
+### Textures a scene owns
+
+A scene that bakes its art every time it enters would leak one texture per
+bake per visit unless it destroys each one when it exits. Bake through the
+scene's render tree instead: `createTexture` on `SceneRenderTreeKey` takes the
+same arguments as the renderer's, and the scene destroys the texture when it
+exits.
+
+```typescript
+import { Scene } from "@yagejs/core";
+import {
+  registerTexture,
+  SceneRenderTreeKey,
   SpriteComponent,
 } from "@yagejs/renderer";
 
@@ -714,30 +762,25 @@ class StageScene extends Scene {
   readonly name = "stage";
 
   onEnter() {
-    const renderer = this.context.resolve(RendererKey);
-    registerTexture(
-      "stage.lamp",
-      renderer.createTexture((g) => g.circle(8, 8, 8).fill(0xffe9a8), {
-        owner: this,
-      }),
+    const lamp = this.use(SceneRenderTreeKey).createTexture((g) =>
+      g.circle(8, 8, 8).fill(0xffe9a8),
     );
+    registerTexture("stage.lamp", lamp);
     this.spawn("lamp").add(new SpriteComponent({ texture: "stage.lamp" }));
   }
 }
 ```
 
+A component bakes for its own scene the same way, with
+`this.use(SceneRenderTreeKey).createTexture(...)`.
+
 - The texture is destroyed after the scene's render tree is torn down, so
   nothing the scene drew can still draw it.
-- A key that still holds the texture is unregistered with it. A key another
-  owner registered since stays with that owner, so a fresh instance of the
-  same scene that entered first keeps its textures.
-- The owner must be on the scene stack: bake in `onEnter` or later. Passing a
-  scene that has not entered, or has already exited, throws and names it.
 - A scene paused under another keeps its textures until it exits.
-- Only the owning scene may show the texture. Content in another scene that
-  draws it would draw a destroyed texture once the owner exits.
-- Destroying an owned texture yourself before the scene exits is allowed. A
-  key that still holds it is unregistered then too.
+- Only the scene that baked the texture may show it. Content in another scene
+  that draws it would draw a destroyed texture once the first scene exits.
+- Destroying the texture yourself before the scene exits is allowed, and
+  works as it does for a texture from the renderer.
 
 A runtime texture also works as a fill for a procedural shape, where it tiles
 across the shape — see [texture fills](/guides/rendering/graphics/#texture-fills).
