@@ -730,9 +730,17 @@ the line's `meta` (`#portrait:mae_happy` → `meta.portrait`), where the
 The line just before a group of options stays on screen with the options: it
 becomes the choice's prompt, with its speaker, `view` and `meta`, and
 `meta.lastline` is `true`. The line plays on its own first, then shows again
-with the options, in two cases: it has `#voice`, `#speed`, `#auto` or
-`#expression`, which a prompt doesn't use, or every option has a condition or
-`<<once>>`, so the line still shows when no option is available. A line with its own `<<if>>` or
+with the options, in two cases:
+
+- It sets how it plays, which a prompt doesn't do everywhere: `#voice`,
+  `#speed`, `#auto`, `#expression`, an inline pause (`[pause=500/]`) or an
+  inline marker (`[sfx=bell/]`). A bubble presenter draws its prompt as plain
+  words, so a marker in a prompt would never fire.
+- Every option has a condition or `<<once>>`, so the line still shows when no
+  option is available.
+
+The repeated prompt has `promptEffects: false`: it shows the text, and its
+pauses and markers don't fire a second time. A line with its own `<<if>>` or
 `<<once>>` plays as an ordinary line, and the options show without it. Like
 any choice prompt, a prompt line doesn't reach `onLine` or `DialogueLineEvent`.
 

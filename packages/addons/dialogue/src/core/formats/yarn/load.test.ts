@@ -18,6 +18,7 @@ import type {
   ParsedText,
   VariableStorage,
 } from "../../types.js";
+import type { RevealBeat } from "../../LineReveal.js";
 import { loadYarn, type YarnScript } from "./load.js";
 import { DialogueYarnError } from "./parse.js";
 
@@ -60,15 +61,19 @@ interface Harness {
   /** `Speaker: text` lines, `? a | b` menus, and `<<command args>>`. */
   readonly transcript: string[];
   readonly parsed: ParsedText[];
+  /** Names of the inline markers that reached `onRevealMarker`, in order. */
+  readonly markers: string[];
   rows: readonly PresentedChoice[];
 }
 
 function harness(opts: RunOptions = {}): Harness {
   let onReveal: (() => void) | undefined;
+  let onBeat: ((beat: RevealBeat) => void) | undefined;
   const h: Harness = {
     session: undefined!,
     transcript: [],
     parsed: [],
+    markers: [],
     rows: [],
   };
   const text: TextChannel = {
@@ -76,6 +81,11 @@ function harness(opts: RunOptions = {}): Harness {
       h.parsed.push(line.text);
       const body = line.text.runs.map((r) => r.text).join("");
       h.transcript.push(line.speaker ? `${line.speaker.name}: ${body}` : body);
+      // A typewriter reveals the whole line at once: every marker fires.
+      for (const token of line.text.tokens) {
+        if (token.kind === "marker")
+          onBeat?.({ kind: "marker", marker: token, viaSkip: false });
+      }
       onReveal?.();
     },
     replaceVisible() {},
@@ -89,7 +99,9 @@ function harness(opts: RunOptions = {}): Harness {
     setRevealListener(listener) {
       onReveal = listener;
     },
-    setBeatListener() {},
+    setBeatListener(listener) {
+      onBeat = listener;
+    },
   };
   const choices: ChoiceChannel = {
     update() {},
@@ -117,6 +129,7 @@ function harness(opts: RunOptions = {}): Harness {
       commands: { ...handled, ...opts.commands },
       i18n: opts.i18n,
       random: opts.random ?? fixedRandom(0),
+      onRevealMarker: (marker) => h.markers.push(marker.name),
       onCommand: (cmd) =>
         h.transcript.push(`<<${[cmd.type, ...(cmd.args ?? [])].join(" ")}>>`),
     },
@@ -696,10 +709,57 @@ describe("loadYarn — tags, markup, and metadata", () => {
     const yarn = loadYarn(start("Mae: Tea? #voice:vo_1\n-> Yes\n-> No"));
     const steps = yarn.nodes["Start"]!.steps;
     expect(steps[0]).toMatchObject({ kind: "say", voice: "vo_1" });
-    expect(steps[1]).toMatchObject({ kind: "choice", text: "Tea?" });
+    expect(steps[1]).toMatchObject({
+      kind: "choice",
+      text: "Tea?",
+      promptEffects: false,
+    });
     expect(steps[1]).not.toHaveProperty("voice");
     const h = await run(yarn, ["Yes"]);
     expect(h.transcript).toEqual(["Mae: Tea?", "Mae: Tea?", "? Yes | No"]);
+  });
+
+  it("a line with an inline marker plays first; the marker fires once", async () => {
+    const yarn = loadYarn(
+      start("Mae: Wait [sfx=bell/] here. #view:bubble\n-> Yes\n-> No"),
+    );
+    const steps = yarn.nodes["Start"]!.steps;
+    expect(steps[0]).toMatchObject({ kind: "say", view: "bubble" });
+    expect(steps[1]).toMatchObject({
+      kind: "choice",
+      text: "Wait [sfx=bell/]here.",
+      view: "bubble",
+      promptEffects: false,
+    });
+    const h = await run(yarn, ["Yes"]);
+    expect(h.transcript).toEqual([
+      "Mae: Wait here.",
+      "Mae: Wait here.",
+      "? Yes | No",
+    ]);
+    expect(h.markers).toEqual(["sfx"]);
+  });
+
+  it("an inline pause also keeps the line as its own step", () => {
+    const yarn = loadYarn(start("Well [pause=300/] then?\n-> A"));
+    expect(yarn.nodes["Start"]!.steps[0]).toMatchObject({ kind: "say" });
+  });
+
+  it("a folded prompt keeps its effects; replacement markers don't count", async () => {
+    const yarn = loadYarn(
+      start(
+        '<<declare $n = 2>>\nYou have [plural value={$n} one="% coin" other="% coins"/].\n-> Spend',
+      ),
+    );
+    const choice = yarn.nodes["Start"]!.steps.find((s) => s.kind === "choice");
+    expect(choice).not.toHaveProperty("promptEffects");
+    expect(yarn.nodes["Start"]!.steps.some((s) => s.kind === "say")).toBe(
+      false,
+    );
+    expect((await run(yarn)).transcript).toEqual([
+      "You have 2 coins.",
+      "? Spend",
+    ]);
   });
 
   it("when every option is gated, the line still plays if none is available", async () => {

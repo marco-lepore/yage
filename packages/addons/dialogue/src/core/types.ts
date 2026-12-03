@@ -315,6 +315,12 @@ export interface ChoiceStep {
   /** Presentation preset for the prompt/chrome (e.g. "box"/"bubble"), like a
    *  say's `view` — lets a composite chrome route the choice the same way. */
   readonly view?: string;
+  /**
+   * `false` drops the prompt's inline pauses and `[name/]` markers, so the
+   * prompt shows its text without firing them. For a prompt that repeats a line
+   * that just played them (Yarn's line before options). Default `true`.
+   */
+  readonly promptEffects?: boolean;
   readonly meta?: Readonly<Record<string, unknown>>;
 }
 

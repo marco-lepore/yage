@@ -1515,11 +1515,16 @@ export class DialogueSession {
     speaker: LoadedSpeaker | undefined,
     view: VarMap,
   ): PresentedLine {
+    let text = step.text
+      ? this.markup(this.resolveText(step.text, step, view))
+      : EMPTY_PARSED;
+    // A prompt repeating a line that already fired its pauses and markers.
+    if (step.promptEffects === false && text.tokens.length > 0) {
+      text = { ...text, tokens: [] };
+    }
     return {
       speaker: this.speakerView(speaker, view),
-      text: step.text
-        ? this.markup(this.resolveText(step.text, step, view))
-        : EMPTY_PARSED,
+      text,
       speed: 1,
       view: step.view,
       meta: step.meta,

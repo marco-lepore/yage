@@ -51,6 +51,7 @@ import {
   type YarnPos,
   type YarnStmt,
 } from "./parse.js";
+import { parseMarkup } from "../../markup.js";
 import { waitSeconds } from "../../validate.js";
 import { convertSourceText, splitCharacter } from "./text.js";
 
@@ -996,15 +997,16 @@ class NodeCompiler {
     this.lastLine = undefined;
     // The line before the group shows as the prompt above the options. It
     // also plays as its own line first when it sets how it plays (a choice
-    // prompt has no voice, speed, auto-advance or face), or when every option
-    // is gated, since the choice is skipped when none is available.
-    if (
-      prompt &&
+    // prompt has no voice, speed, auto-advance or face, and a presenter that
+    // draws its own prompt fires no inline pause or marker), or when every
+    // option is gated, since the choice is skipped when none is available.
+    // The repeated prompt then drops its pauses and markers, so none fires
+    // twice.
+    const playsFirst =
+      prompt !== undefined &&
       (hasPlayback(prompt) ||
-        options.every((o) => o.once || o.condition !== undefined))
-    ) {
-      cur.steps.push(prompt);
-    }
+        options.every((o) => o.once || o.condition !== undefined));
+    if (prompt && playsFirst) cur.steps.push(prompt);
     const join = this.segment();
     const out: ChoiceOption[] = [];
     for (const option of options) {
@@ -1040,7 +1042,7 @@ class NodeCompiler {
     }
     cur.steps.push({
       kind: "choice",
-      ...(prompt ? promptOf(prompt) : {}),
+      ...(prompt ? promptOf(prompt, playsFirst) : {}),
       options: out,
     });
     // No option available: carry on after the group.
@@ -1350,21 +1352,30 @@ class NodeCompiler {
 }
 
 /** Whether a line sets how it plays (`#voice:`, `#speed:`, `#auto:`,
- *  `#expression:`), which a choice prompt can't carry. */
+ *  `#expression:`, an inline `[pause/]` or `[name/]` marker), which a choice
+ *  prompt doesn't play everywhere. */
 function hasPlayback(say: SayStep): boolean {
+  const source = typeof say.text === "string" ? say.text : say.text.fallback;
   return (
     say.voice !== undefined ||
     say.speed !== undefined ||
     say.autoAdvance !== undefined ||
-    say.expression !== undefined
+    say.expression !== undefined ||
+    parseMarkup(source).tokens.length > 0
   );
 }
 
-/** The choice prompt fields taken from the line before an option group. */
+/** The choice prompt fields taken from the line before an option group;
+ *  `repeated` when the line already played as its own step. */
 function promptOf(
   say: SayStep,
-): Pick<ChoiceStep, "text" | "expressions" | "speaker" | "view" | "meta"> {
+  repeated: boolean,
+): Pick<
+  ChoiceStep,
+  "text" | "expressions" | "speaker" | "view" | "meta" | "promptEffects"
+> {
   return {
+    ...(repeated ? { promptEffects: false } : {}),
     text: say.text,
     ...(say.expressions ? { expressions: say.expressions } : {}),
     ...(say.speaker !== undefined ? { speaker: say.speaker } : {}),
