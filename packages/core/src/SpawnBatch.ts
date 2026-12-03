@@ -80,6 +80,7 @@ export class SpawnBatchRunner implements SpawnBatch {
     this.assertOpen();
     const entity = new Class();
     this.join(entity, options);
+    entity._setupPending = true;
     return entity;
   }
 
@@ -93,6 +94,7 @@ export class SpawnBatchRunner implements SpawnBatch {
   setup<E extends Entity>(entity: E, ...rest: SetupArgs<E>): void {
     this.assertOpen();
     this.assertOwned(entity, "entity");
+    entity._setupPending = false;
     const setup = entity.setup;
     if (!setup) return;
     // The same attribution `Scene.spawn` gives a setup hook: the throw is
@@ -130,6 +132,8 @@ export class SpawnBatchRunner implements SpawnBatch {
   _register(): void {
     this.open = false;
     this.validate();
+    // Committed entities are built, whether or not they declare a setup().
+    for (const entity of this.reserved) entity._setupPending = false;
     this.scene._registerBatchEntities(this.reserved);
   }
 

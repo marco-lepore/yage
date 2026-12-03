@@ -236,9 +236,10 @@ letting other code react to the destruction within the same frame, since the
 entity is already out of every query.
 
 An entity subclass can run cleanup of its own in an `onDestroy()` method. It
-runs once, at the **EndOfFrame** flush (or when the scene exits), before
-its components' `onDestroy`, so `this.scene` and the entity's components can
-still be read:
+runs once, at the **EndOfFrame** flush (or when the scene exits). It runs
+first in the teardown, before the entity leaves its parent and before its
+components' `onDestroy`, so `this.parent`, the world transform, `this.scene`
+and the entity's components can all still be read:
 
 ```typescript
 import { Entity } from "@yagejs/core";
@@ -262,7 +263,9 @@ class Enemy extends Entity {
 The children of a destroyed entity are torn down on their own, so do not
 reach them from its `onDestroy()`. A pooled entity that goes back to its pool
 is not destroyed: release runs `onRelease`, and `onDestroy` runs only when the
-pool itself destroys its members.
+pool itself destroys its members. In a `spawnBatch` that rolls back, an entity
+whose `setup()` ran gets its `onDestroy()`; one that was only reserved does
+not.
 
 One thing the deferral covers that is easy to miss: a destroyed child keeps its
 slot in its parent's child map until the **EndOfFrame** flush, so its name stays

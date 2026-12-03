@@ -6,6 +6,8 @@ import { defineBlueprint } from "./Blueprint.js";
 import { ErrorBoundaryKey, QueryCacheKey } from "./EngineContext.js";
 import type { QueryCache } from "./QueryCache.js";
 import { EntityPool } from "./EntityPool.js";
+import { Transform } from "./Transform.js";
+import { Vec2 } from "./Vec2.js";
 
 class PositionComponent extends Component {
   constructor(
@@ -341,6 +343,61 @@ describe("Entity", () => {
       pool.dispose();
       scene._flushDestroyQueue();
       expect(member.calls).toBe(1);
+    });
+
+    it("runs while the parent link and world transform are intact", () => {
+      class Marker extends Entity {
+        sawParent: Entity | null = null;
+        sawWorldX = Number.NaN;
+        setup(): void {
+          this.add(new Transform({ position: new Vec2(5, 0) }));
+        }
+        onDestroy(): void {
+          this.sawParent = this.parent;
+          this.sawWorldX = this.get(Transform).worldPosition.x;
+        }
+      }
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      parent.add(new Transform({ position: new Vec2(100, 0) }));
+      const marker = parent.spawnChild("marker", Marker);
+
+      marker.destroy();
+      scene._flushDestroyQueue();
+
+      expect(marker.sawParent).toBe(parent);
+      expect(marker.sawWorldX).toBe(105);
+    });
+
+    it("is skipped for a reserved entity whose batch rolled back before its setup() ran", () => {
+      const { scene } = createMockScene();
+      let reserved: Crate | undefined;
+
+      expect(() =>
+        scene.spawnBatch((batch) => {
+          reserved = batch.reserve(Crate);
+          throw new Error("abort");
+        }),
+      ).toThrow("abort");
+
+      expect(reserved?.isDestroyed).toBe(true);
+      expect(reserved?.calls).toBe(0);
+    });
+
+    it("runs for a committed batch entity even if it declares no setup()", () => {
+      class Bare extends Entity {
+        calls = 0;
+        onDestroy(): void {
+          this.calls++;
+        }
+      }
+      const { scene } = createMockScene();
+      const bare = scene.spawnBatch((batch) => batch.reserve(Bare));
+
+      bare.destroy();
+      scene._flushDestroyQueue();
+
+      expect(bare.calls).toBe(1);
     });
 
     it("runs for a reserved entity when its spawn batch rolls back", () => {
