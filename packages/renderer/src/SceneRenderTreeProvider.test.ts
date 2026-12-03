@@ -154,6 +154,8 @@ import type { MaskFactory } from "./masks/MaskFactory.js";
 import { SceneRenderTreeProviderImpl } from "./SceneRenderTreeProvider.js";
 import type { LayerTargetFactory, RenderTargetHandle } from "./RenderTarget.js";
 import { Assets } from "pixi.js";
+import { registerTexture } from "./assets.js";
+import type { TextureResource } from "./public-types.js";
 
 function makeFakeScene(name: string, layers?: LayerDef[]): Scene {
   return { name, layers } as unknown as Scene;
@@ -1118,5 +1120,94 @@ describe("scene alpha, visibility and offset", () => {
 
     expect(canvasRoot.position).toMatchObject({ x: 90, y: -30 });
     expect(tree.offset).toEqual({ x: 30, y: -10 });
+  });
+});
+
+describe("scene-owned textures", () => {
+  /** A texture that records what the scene's root looked like when destroyed. */
+  function bake(label: string, rootOf: () => { destroyed: boolean }) {
+    const handlers: Array<() => void> = [];
+    const record = { label, destroyCalls: [] as unknown[], rootGone: false };
+    const texture = {
+      once(event: string, fn: () => void) {
+        if (event === "destroy") handlers.push(fn);
+      },
+      destroy(options?: unknown) {
+        record.destroyCalls.push(options);
+        record.rootGone = rootOf().destroyed;
+        for (const fn of handlers.splice(0)) fn();
+      },
+    };
+    return { texture: texture as unknown as TextureResource, record };
+  }
+
+  beforeEach(() => {
+    (Assets.cache as unknown as Map<string, unknown>).clear();
+  });
+
+  it("destroys an owned texture when the scene exits, after its render tree", () => {
+    const provider = new SceneRenderTreeProviderImpl(
+      new MockContainer() as never,
+    );
+    const scene = makeFakeScene("fight");
+    const tree = provider.createForScene(scene);
+    const root = tree.root as unknown as { destroyed: boolean };
+    const { texture, record } = bake("stroke", () => root);
+    provider.adoptTexture(scene, texture);
+
+    provider.destroyForScene(scene);
+
+    expect(record.destroyCalls).toEqual([true]);
+    expect(record.rootGone).toBe(true);
+  });
+
+  it("unregisters a key that still holds the texture, and leaves a later owner's key", () => {
+    const provider = new SceneRenderTreeProviderImpl(
+      new MockContainer() as never,
+    );
+    const first = makeFakeScene("fight");
+    const second = makeFakeScene("fight");
+    const firstRoot = provider.createForScene(first).root as never;
+    const secondRoot = provider.createForScene(second).root as never;
+    const old = bake("old", () => firstRoot);
+    const own = bake("own", () => firstRoot);
+    const next = bake("next", () => secondRoot);
+    provider.adoptTexture(first, old.texture);
+    provider.adoptTexture(first, own.texture);
+    provider.adoptTexture(second, next.texture);
+    registerTexture("fight.stroke", old.texture);
+    registerTexture("fight.stroke", next.texture);
+    registerTexture("fight.badge", own.texture);
+
+    provider.destroyForScene(first);
+
+    expect(Assets.cache.get("fight.stroke")).toBe(next.texture);
+    expect(Assets.cache.has("fight.badge")).toBe(false);
+    expect(next.record.destroyCalls).toEqual([]);
+  });
+
+  it("does not destroy a texture the game destroyed first", () => {
+    const provider = new SceneRenderTreeProviderImpl(
+      new MockContainer() as never,
+    );
+    const scene = makeFakeScene("fight");
+    const root = provider.createForScene(scene).root as never;
+    const { texture, record } = bake("stroke", () => root);
+    provider.adoptTexture(scene, texture);
+    texture.destroy();
+
+    provider.destroyForScene(scene);
+
+    expect(record.destroyCalls).toEqual([undefined]);
+  });
+
+  it("refuses an owner without a render tree, naming the scene", () => {
+    const provider = new SceneRenderTreeProviderImpl(
+      new MockContainer() as never,
+    );
+    const scene = makeFakeScene("gone");
+    expect(() => provider.assertCanOwn(scene)).toThrow(
+      'RendererPlugin.createTexture: owner scene "gone" is not on the scene stack',
+    );
   });
 });

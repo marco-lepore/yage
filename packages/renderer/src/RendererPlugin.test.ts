@@ -79,6 +79,10 @@ const { mocks } = vi.hoisted(() => {
       this.children.sort((a, b) => a.zIndex - b.zIndex);
     }
 
+    removeFromParent(): void {
+      this.parent?.removeChild(this);
+    }
+
     destroy(): void {}
   }
 
@@ -2981,6 +2985,76 @@ describe("RendererPlugin", () => {
       expect(() => plugin.createTexture(() => {}, { height: 32 })).toThrow(
         "RendererPlugin.createTexture: width and height must be given together.",
       );
+    });
+
+    describe("owner", () => {
+      class FightScene extends Scene {
+        readonly name = "fight";
+      }
+
+      async function withScenes(): Promise<{
+        plugin: RendererPlugin;
+        scenes: SceneManager;
+      }> {
+        const { context } = createInstallContext();
+        const scenes = new SceneManager();
+        context.register(SceneManagerKey, scenes);
+        scenes._setContext(context);
+        const plugin = new RendererPlugin(defaultConfig);
+        await plugin.install(context);
+        return { plugin, scenes };
+      }
+
+      it("destroys the texture and its drawing when the owning scene exits", async () => {
+        const { plugin, scenes } = await withScenes();
+        const scene = new FightScene();
+        await scenes.push(scene);
+        const owned = plugin.createTexture(() => {}, {
+          owner: scene,
+        }) as unknown as { source: { destroyed: boolean } };
+        const wrapper = drawnWrapper(plugin) as unknown as {
+          destroy(options?: unknown): void;
+        };
+        const destroyWrapper = vi.spyOn(wrapper, "destroy");
+        const unowned = plugin.createTexture(() => {}) as unknown as {
+          source: { destroyed: boolean };
+        };
+
+        await scenes.pop();
+
+        expect(owned.source.destroyed).toBe(true);
+        expect(destroyWrapper).toHaveBeenCalledWith({ children: true });
+        expect(unowned.source.destroyed).toBe(false);
+      });
+
+      it("keeps the texture while the owning scene is paused under another", async () => {
+        const { plugin, scenes } = await withScenes();
+        const scene = new FightScene();
+        await scenes.push(scene);
+        const owned = plugin.createTexture(() => {}, {
+          owner: scene,
+        }) as unknown as { source: { destroyed: boolean } };
+
+        await scenes.push(new FightScene());
+
+        expect(owned.source.destroyed).toBe(false);
+      });
+
+      it("throws before drawing when the owner is not on the scene stack", async () => {
+        const { plugin } = await withScenes();
+        const pixi = plugin.application.renderer as unknown as {
+          render: { mock: { calls: unknown[] } };
+        };
+        const draw = vi.fn();
+
+        expect(() =>
+          plugin.createTexture(draw, { owner: new FightScene() }),
+        ).toThrow(
+          'RendererPlugin.createTexture: owner scene "fight" is not on the scene stack',
+        );
+        expect(draw).not.toHaveBeenCalled();
+        expect(pixi.render.mock.calls).toEqual([]);
+      });
     });
 
     it("throws naming the offending dimension", async () => {

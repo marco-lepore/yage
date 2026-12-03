@@ -21,6 +21,7 @@ import type {
   RendererAdapter,
   RendererPointerEventType,
   RendererUIHit,
+  Scene,
   SystemScheduler,
 } from "@yagejs/core";
 import {
@@ -156,6 +157,17 @@ export interface CreateTextureOptions {
    * height: 1, resolutionScale: 0.5 }` bakes a 2 × 2 texture.
    */
   readonly resolutionScale?: number;
+  /**
+   * The scene that owns the texture. When the scene exits, the texture is
+   * destroyed after the scene's render tree is torn down, so nothing the
+   * scene drew can still draw it, and a key still holding it is
+   * unregistered. The scene must be on the stack: bake in its `onEnter` or
+   * later. Without an owner the game owns the texture and destroys it.
+   *
+   * Only the owning scene's content may show an owned texture. A texture
+   * another scene shows needs that scene as its owner, or no owner.
+   */
+  readonly owner?: Scene;
 }
 
 /**
@@ -1106,9 +1118,10 @@ export class RendererPlugin implements Plugin, RendererAdapter {
    * `update()` on the returned texture's `source` re-uploads it empty and
    * everything drawn from it turns transparent.
    *
-   * The game owns the texture, and `engine.destroy()` leaves it alone:
-   * destroying it frees the drawing with it, before or after the engine is
-   * gone.
+   * With `owner`, the scene destroys the texture when it exits, and with it
+   * any key still holding it. Without one the game owns the texture, and
+   * `engine.destroy()` leaves it alone: destroying it frees the drawing with
+   * it, before or after the engine is gone.
    */
   createTexture(
     draw: (g: DrawContext) => void,
@@ -1121,6 +1134,8 @@ export class RendererPlugin implements Plugin, RendererAdapter {
       "resolutionScale",
       scale,
     );
+    const owner = options?.owner;
+    if (owner !== undefined) this._provider.assertCanOwn(owner);
     const pixi = this._app.renderer;
     const graphics = new Graphics();
     draw(graphics);
@@ -1155,6 +1170,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
       target.release();
       wrapper.destroy({ children: true });
     });
+    if (owner !== undefined) this._provider.adoptTexture(owner, texture);
     return texture;
   }
 

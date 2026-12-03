@@ -600,6 +600,16 @@ export function releaseTexture(key: string, texture: TextureResource): boolean {
   return true;
 }
 
+/**
+ * Unregister every key that still holds `texture`, for an owner destroying
+ * it. A key a later owner took stays with that owner. @internal
+ */
+export function unregisterTextureKeys(texture: TextureResource): void {
+  for (const [key, registered] of [...registeredTextures]) {
+    if (registered === texture) unregisterTexture(key);
+  }
+}
+
 /** Drop every registered texture entry — test isolation only. @internal */
 export function clearRegisteredTextures(): void {
   for (const [key, texture] of registeredTextures) {

@@ -2217,6 +2217,33 @@ Semantics:
 - Registering a key already used by a loaded asset (or any cache entry the API didn't create) throws — shadowing a loaded asset would let that asset's unload destroy the registered texture.
 - A runtime texture also works as a graphics fill — `g.rect(...).fill({ texture, textureSpace: "global" })` tiles it across the shape. See "Texture fills". Do not call `update()` on the `source` of a `createTexture` result: that re-uploads the texture empty and it stays blank.
 - A `createTexture` result keeps the drawing it was baked from and draws it again after a lost graphics context is restored. `texture.destroy()` frees the drawing with it, also after `engine.destroy()`, which leaves the texture to the game.
+- **`createTexture(draw, { owner: scene })`** — the scene owns the texture: when it exits, the texture is destroyed after the scene's render tree is torn down, and a key still holding it is unregistered (a key a later owner took stays with that owner). The owner must be on the scene stack (bake in `onEnter` or later), otherwise it throws naming the scene. A scene paused under another keeps its textures. Only the owner's own content may draw an owned texture. Without `owner` the game owns the texture and destroys it.
+
+```ts
+import { Scene } from "@yagejs/core";
+import {
+  registerTexture,
+  RendererKey,
+  SpriteComponent,
+} from "@yagejs/renderer";
+
+class StageScene extends Scene {
+  readonly name = "stage";
+
+  onEnter() {
+    const renderer = this.context.resolve(RendererKey);
+    // Destroyed (and "stage.lamp" unregistered) when this scene exits.
+    registerTexture(
+      "stage.lamp",
+      renderer.createTexture((g) => g.circle(8, 8, 8).fill(0xffe9a8), {
+        owner: this,
+      }),
+    );
+    this.spawn("lamp").add(new SpriteComponent({ texture: "stage.lamp" }));
+  }
+}
+```
+
 - A frame grid needs the size option on `createTexture`. Without it the texture measures the drawn bounds and its origin is the top-left of the drawing, so `frameWidth` slices land between the shapes rather than on them: four circles of radius 6 to 12 drawn at `x = i * 32 + 16` bake into a 114 x 24 texture whose cells start 10 pixels off. `{ width: 128, height: 32 }` makes the grid line up. A non-finite or zero dimension throws naming the dimension.
 
 **`installBitmapFont(source, opts)`** — bake a bitmap glyph atlas from a `.ttf`/`.woff` at runtime via Pixi v8's `BitmapFont.install`. Returns the registered font name, ready to pass as `style.fontFamily` (with `bitmap: true`):
