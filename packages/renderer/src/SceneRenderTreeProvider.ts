@@ -485,7 +485,11 @@ export class SceneRenderTreeProviderImpl implements SceneRenderTreeProvider {
     const entry = this.entries.get(scene);
     if (!entry) throw new Error(notMountedOwner(scene));
     entry.bakes.add(texture);
-    texture.once("destroy", () => entry.bakes.delete(texture));
+    // A bake the game destroys first takes its keys with it, as at exit.
+    texture.once("destroy", () => {
+      entry.bakes.delete(texture);
+      unregisterTextureKeys(texture);
+    });
   }
 
   /** Throw unless `scene` has a render tree, so it can own a texture. @internal */

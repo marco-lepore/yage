@@ -1201,6 +1201,25 @@ describe("scene-owned textures", () => {
     expect(record.destroyCalls).toEqual([undefined]);
   });
 
+  it("unregisters an owned texture's keys when the game destroys it first", () => {
+    const provider = new SceneRenderTreeProviderImpl(
+      new MockContainer() as never,
+    );
+    const scene = makeFakeScene("fight");
+    const root = provider.createForScene(scene).root as never;
+    const own = bake("own", () => root);
+    const other = bake("other", () => root);
+    provider.adoptTexture(scene, own.texture);
+    registerTexture("fight.badge", own.texture);
+    registerTexture("fight.stroke", own.texture);
+    registerTexture("fight.stroke", other.texture);
+
+    own.texture.destroy();
+
+    expect(Assets.cache.has("fight.badge")).toBe(false);
+    expect(Assets.cache.get("fight.stroke")).toBe(other.texture);
+  });
+
   it("refuses an owner without a render tree, naming the scene", () => {
     const provider = new SceneRenderTreeProviderImpl(
       new MockContainer() as never,

@@ -736,7 +736,8 @@ class StageScene extends Scene {
 - A scene paused under another keeps its textures until it exits.
 - Only the owning scene may show the texture. Content in another scene that
   draws it would draw a destroyed texture once the owner exits.
-- Destroying an owned texture yourself before the scene exits is allowed.
+- Destroying an owned texture yourself before the scene exits is allowed. A
+  key that still holds it is unregistered then too.
 
 A runtime texture also works as a fill for a procedural shape, where it tiles
 across the shape — see [texture fills](/guides/rendering/graphics/#texture-fills).
