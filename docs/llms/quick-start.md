@@ -264,7 +264,7 @@ debug?.getCameraStack();
 debug?.getLayerTransform("game", "world");
 ```
 
-`getEntities()` returns an array of `EntitySnapshot` objects with `id`, `name`, `scene` (the scene's id from `getSceneStack()`), `tags`, `components` (class-name strings), and `position`, so filtering by tag or component name is one line:
+`getEntities()` returns an array of `EntitySnapshot` objects with `id`, `name`, `sceneId` (the scene's id from `getSceneStack()`), `tags`, `components` (class-name strings), and `position`, so filtering by tag or component name is one line:
 
 ```ts yage-context="browser"
 const enemies = window.__yage__.inspector

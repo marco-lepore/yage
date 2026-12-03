@@ -1383,7 +1383,7 @@ not save data. See `debug.md` for event and drive examples.
 `getEntities(options?: InspectorEntitiesOptions)` lists the active (top) scene
 by default; `{ allScenes: true }` lists every scene on the stack, bottom to
 top. Every `EntitySnapshot` (from `getEntities` and `getEntity`) carries
-`scene`, the Inspector scene id that `getSceneStack()[].id` and
+`sceneId`, the Inspector scene id that `getSceneStack()[].id` and
 `snapshot().scenes[].id` use.
 
 ### Logging & Diagnostics

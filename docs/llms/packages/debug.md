@@ -126,7 +126,7 @@ inspector.snapshotScene("level2"); // one scene's snapshot, by name or by id
 inspector.getEntity(42); // one entity, by name or by entity id
 inspector.getComponentData(42, "Health"); // same addressing for the component reads
 inspector.getEntityCount(); // live entities across the scene stack, no snapshot built
-inspector.getEntities({ allScenes: true }); // every scene, bottom to top; e.scene = getSceneStack()[].id
+inspector.getEntities({ allScenes: true }); // every scene, bottom to top; e.sceneId = getSceneStack()[].id
 inspector.time.isAdvancing(); // true if a real frame ticked within the last 250ms
 ```
 

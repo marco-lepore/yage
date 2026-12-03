@@ -762,7 +762,7 @@ describe("Inspector", () => {
 
     const entities = inspector.getEntities({ allScenes: true });
     const [gameId, pauseId] = inspector.getSceneStack().map((s) => s.id);
-    expect(entities.map((e) => [e.name, e.scene])).toEqual([
+    expect(entities.map((e) => [e.name, e.sceneId])).toEqual([
       ["player", gameId],
       ["menu", pauseId],
     ]);
@@ -781,7 +781,7 @@ describe("Inspector", () => {
     await scenes.push(new TestScene("pause"));
 
     const gameId = inspector.getSceneStack()[0]?.id;
-    expect(inspector.getEntity(player.id)?.scene).toBe(gameId);
+    expect(inspector.getEntity(player.id)?.sceneId).toBe(gameId);
   });
 
   it("getSceneStack returns stack info", async () => {

@@ -262,7 +262,7 @@ export interface EntitySnapshot {
    * Inspector-assigned id of the entity's scene — the same value as
    * `getSceneStack()[].id` and `snapshot().scenes[].id`.
    */
-  scene: string;
+  sceneId: string;
   tags: string[];
   components: string[];
   position?: { x: number; y: number };
@@ -1638,7 +1638,7 @@ export class Inspector {
    * Get the entities of the active (top) scene as lightweight snapshots,
    * dormant ones included, destroyed excluded. With `allScenes: true`, list
    * every scene on the stack, bottom to top, so entities of a paused scene
-   * under an overlay are visible too; each snapshot's `scene` tells them
+   * under an overlay are visible too; each snapshot's `sceneId` tells them
    * apart.
    */
   getEntities(options?: InspectorEntitiesOptions): EntitySnapshot[] {
@@ -2457,7 +2457,7 @@ export class Inspector {
     const snapshot: EntitySnapshot = {
       id: entity.id,
       name: entity.name,
-      scene: this.getSceneId(scene),
+      sceneId: this.getSceneId(scene),
       tags: [...entity.tags].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       components: [...entity.getAll()]
         .map((component) => component.constructor.name)
