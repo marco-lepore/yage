@@ -238,6 +238,20 @@ while this reading advances at the slowed scene rate, so a window measured
 against it stays open longer for that entity. Time an entity that runs at its
 own rate against its own `ProcessComponent`, which composes both factors.
 
+A frozen scene still calls `update(dt)` and `fixedUpdate(dt)`. Under a
+freeze request, `scene.timeScale = 0`, or a ×0 entity request, every rendered
+frame calls `update` and every fixed step calls `fixedUpdate`, each with
+`dt = 0`. Only a stack-paused scene stops calling them. Two consequences for
+component code:
+
+- Guard any division by `dt`. A speed computed as `distance / dt` is `NaN` in a
+  frozen frame, and physics writes such as `setVelocity` throw on a `NaN`.
+- Input edges belong to the rendered frame (the fixed step, when read from
+  `fixedUpdate`), not to scene time. A key pressed during a freeze reads as
+  `isJustPressed` in that frame and is gone in the next one. A component that
+  returns early when `dt === 0` before it reads input loses that press. Read
+  input first, then skip only the work that depends on time.
+
 Request durations (`for`, and the `freezeFor` duration) count real seconds:
 they are unaffected by the scaling itself, so a freeze reliably ends on time.
 A stack-paused scene holds its effects — opening a pause menu does not consume

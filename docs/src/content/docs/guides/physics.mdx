@@ -608,6 +608,13 @@ angular inertia scales with `pixelsPerMeter`⁻⁴, so the same torque spins a b
 spring stiffness.
 :::
 
+Every number passed to a velocity, force, torque, or teleport method must be
+finite. A `NaN` or `Infinity` throws at the call, naming the method and the
+argument (`RigidBodyComponent.setVelocity: velocity.x must be finite, got NaN.`),
+and the body is left unchanged. The usual source is a speed divided by `dt` in
+a frozen frame, where `dt` is `0`; see
+[Hitstop, Slow Motion, and Freeze Frames](/patterns/scene-management/#hitstop-slow-motion-and-freeze-frames).
+
 ### Physics steps while the scene is sped up
 
 A scene running above time scale 1 runs about that many physics steps per
