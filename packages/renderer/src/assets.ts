@@ -839,18 +839,24 @@ export function createNineSlice(options: NineSliceOptions): NineSliceSprite {
 
 /** Inputs for {@link measureWrappedText}. */
 export interface MeasureTextOptions {
-  /** Canvas font family (or a baked bitmap-font name when `bitmap`). */
-  readonly fontFamily?: string;
-  /** Font size in px. */
-  readonly fontSize: number;
-  /** Vertical advance per line in px (defaults to the font's natural height). */
-  readonly lineHeight?: number;
-  /** Wrap width in px. Omit or `<= 0` to measure a single unwrapped line. */
+  /**
+   * The style the text is drawn with: the same object a `TextComponent` or
+   * `UIText` takes as `style`. Every field that changes the drawn size counts
+   * (`fontFamily`, `fontSize`, `lineHeight`, `fontWeight`, `fontStyle`,
+   * `letterSpacing`, `stroke`, `breakWords`, `whiteSpace`, ...).
+   */
+  readonly style?: TextStyle;
+  /**
+   * Wrap width in px, overriding the style's; `<= 0` measures a single
+   * unwrapped line. When omitted, the text wraps as the drawn text does: when
+   * the resolved style (engine default, then `style`) has `wordWrap` on, at
+   * its `wordWrapWidth`.
+   */
   readonly wordWrapWidth?: number;
   /**
-   * Measure via the bitmap-font path (`BitmapFontManager`): `fontFamily` names
-   * a baked atlas. Wrap-aware like the canvas path, and returns px (the atlas's
-   * base-unit metrics are scaled to `fontSize`).
+   * Measure via the bitmap-font path (`BitmapFontManager`): `style.fontFamily`
+   * names a baked atlas. Wrap-aware like the canvas path, and returns px (the
+   * atlas's base-unit metrics are scaled to `fontSize`).
    */
   readonly bitmap?: boolean;
 }
@@ -865,54 +871,79 @@ export interface MeasuredText {
 
 /**
  * One reused mutable style for all measurement. Pixi keys its metrics caches on
- * `style.styleKey` = `${uid}-${tick}` (identity-based), so a fresh `TextStyle`
- * per call could never hit and would push a dead entry into the 1000-slot LRU
- * each time. Reusing one instance keeps the key stable across identical
- * consecutive measures (pixi setters no-op on same-value writes). Lazy so
- * importing this module never constructs pixi state.
+ * `style.styleKey` = `${uid}-${tick}`, so a fresh `TextStyle` per call could
+ * never hit and would push a dead entry into the 1000-slot LRU each time.
+ * Reusing one instance keeps the key stable across identical consecutive
+ * measures, as long as an unchanged field is not written again: Pixi's
+ * `stroke`, `fill` and `dropShadow` setters replace the value and bump the key
+ * even for the same input. Lazy so importing this module never constructs
+ * pixi state.
  */
 let measureStyle: PixiTextStyle | undefined;
-/** Style keys applied by the previous measure (to reset what this one omits). */
-let measureStyleKeys: readonly string[] = [];
 /**
- * The `fontFamily` array the previous measure applied, as the game wrote it.
- * `resolveTextStyle` copies the array each call, and Pixi quotes the copy it
- * keeps, so an equal family is compared against this and not re-applied (a
- * re-apply would change the style key and miss the metrics cache).
+ * The input value last written to each field of `measureStyle` (a field the
+ * current measure omits is written back to Pixi's default). Arrays and plain
+ * objects are kept as shallow copies, since Pixi may rewrite the value it was
+ * given (it quotes `fontFamily` entries in place).
  */
-let measureFontFamilies: readonly string[] | undefined;
+const measureStyleApplied: Record<string, unknown> = {};
 
-function sameFamilies(
-  a: readonly string[] | undefined,
-  b: readonly string[],
-): boolean {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
-    a !== undefined && a.length === b.length && a.every((f, i) => f === b[i])
+    typeof value === "object" &&
+    value !== null &&
+    Object.getPrototypeOf(value) === Object.prototype
   );
 }
 
-/** Apply `resolved` onto the shared measurement style, clearing leftovers. */
+/** Shallow equality for the style inputs `applyMeasureStyle` records. */
+function sameStyleInput(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keys = Object.keys(a);
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every((k) => k in b && a[k] === b[k])
+    );
+  }
+  return false;
+}
+
+function snapshotStyleInput(value: unknown): unknown {
+  if (Array.isArray(value)) return [...(value as unknown[])];
+  if (isPlainObject(value)) return { ...value };
+  return value;
+}
+
+/**
+ * Apply `resolved` onto the shared measurement style. Fields the previous
+ * measure set and this one omits go back to Pixi's default; fields whose
+ * input is unchanged are not written, so the style key and the metrics cache
+ * survive.
+ */
 function applyMeasureStyle(resolved: TextStyle): PixiTextStyle {
   const style = (measureStyle ??= new PixiTextStyle());
   const target = style as unknown as Record<string, unknown>;
   const next = resolved as Record<string, unknown>;
   const defaults = PixiTextStyle.defaultTextStyle as Record<string, unknown>;
-  for (const key of measureStyleKeys) {
-    if (!(key in next)) target[key] = defaults[key];
-  }
-  for (const key in next) {
-    const value = next[key];
-    if (key === "fontFamily" && Array.isArray(value)) {
-      const families = value as string[];
-      if (sameFamilies(measureFontFamilies, families)) continue;
-      measureFontFamilies = [...families];
-    } else if (key === "fontFamily") {
-      measureFontFamilies = undefined;
+  const keys = new Set([
+    ...Object.keys(measureStyleApplied),
+    ...Object.keys(next),
+  ]);
+  for (const key of keys) {
+    const value = key in next ? next[key] : defaults[key];
+    if (
+      key in measureStyleApplied &&
+      sameStyleInput(measureStyleApplied[key], value)
+    ) {
+      continue;
     }
     target[key] = value;
+    measureStyleApplied[key] = snapshotStyleInput(value);
   }
-  if (!("fontFamily" in next)) measureFontFamilies = undefined;
-  measureStyleKeys = Object.keys(next);
   return style;
 }
 
@@ -926,29 +957,25 @@ function applyMeasureStyle(resolved: TextStyle): PixiTextStyle {
  * count: canvas via Pixi's `CanvasTextMetrics`, bitmap via `BitmapFontManager`
  * (whose base-unit metrics are scaled to `fontSize`, matching what a
  * `BitmapText` renders at). Measurement resolves the engine-level
- * `defaultTextStyle` under the given options — the same merge the render path
- * applies — so the measured box matches the drawn text.
+ * `defaultTextStyle` under `style` — the same merge the render path applies —
+ * so, given the drawn text's `style`, the measured box matches the drawn text.
  *
- * Requires a DOM/canvas at runtime (the browser) for the canvas path; unit tests
- * mock `CanvasTextMetrics` (there is no canvas under the node test env).
+ * Requires a DOM/canvas at runtime (the browser) for the canvas path.
  */
 export function measureWrappedText(
   text: string,
   options: MeasureTextOptions,
 ): MeasuredText {
-  const wrap = options.wordWrapWidth !== undefined && options.wordWrapWidth > 0;
-  const resolved =
-    resolveTextStyle({
-      fontSize: options.fontSize,
-      ...(options.fontFamily !== undefined
-        ? { fontFamily: options.fontFamily }
-        : {}),
-      ...(options.lineHeight !== undefined
-        ? { lineHeight: options.lineHeight }
-        : {}),
-      wordWrap: wrap,
-      ...(wrap ? { wordWrapWidth: options.wordWrapWidth } : {}),
-    }) ?? {};
+  // Resolve the style exactly as the drawn text does (engine default, then
+  // `style`). Wrapping is decided on the result, so a wrap width inherited
+  // from the default counts too.
+  const resolved: TextStyle = { ...resolveTextStyle(options.style) };
+  if (options.wordWrapWidth !== undefined) {
+    const wrap = options.wordWrapWidth > 0;
+    resolved.wordWrap = wrap;
+    if (wrap) resolved.wordWrapWidth = options.wordWrapWidth;
+    else delete resolved.wordWrapWidth;
+  }
   // Bitmap text redirects `fontFamily` to a registered emphasis-variant atlas
   // (e.g. a defaultTextStyle `fontWeight` selecting the bold bake) — measure
   // through the same atlas the render path draws from.
