@@ -343,10 +343,9 @@ entity.add(new TextComponent({ text: "GAME OVER", style }));
 
 The text wraps as it draws: when `wordWrap` is on, at `wordWrapWidth`, from
 the style or the default text style. To try another width without changing
-the style, pass `wordWrapWidth` next to `style`. `fontFamily`, `fontSize` and `lineHeight` can be passed the same way.
-For Japanese or other text without spaces, set `breakWords: true` in the
-style, as the drawn text needs: without it the whole run is one word and
-measures as one line.
+the style, pass `wordWrapWidth` next to `style`. For Japanese or other text
+without spaces, set `breakWords: true` in the style, as the drawn text needs:
+without it the whole run is one word and measures as one line.
 
 The `RendererPlugin` default text style applies, as it does when drawing. The
 `UIPlugin` default does not: when measuring a `UIText` that relies on it, put

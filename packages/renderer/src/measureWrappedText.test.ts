@@ -45,6 +45,31 @@ vi.mock("pixi.js", () => {
     constructor(o: Record<string, unknown> = {}) {
       TextStyle.instances += 1;
       Object.assign(this, TextStyle.defaultTextStyle, o);
+      // Pixi's metrics caches key on `styleKey` = `${uid}-${tick}`. Its
+      // setters bump the tick on a changed value, and the `stroke`, `fill`
+      // and `dropShadow` setters bump it on every write, since they replace
+      // the value they are given.
+      const uid = TextStyle.instances;
+      let tick = 0;
+      return new Proxy(this, {
+        get(target, key) {
+          if (key === "styleKey") return `${uid}-${tick}`;
+          return target[key as string];
+        },
+        set(target, key, value) {
+          const k = key as string;
+          if (
+            k === "stroke" ||
+            k === "fill" ||
+            k === "dropShadow" ||
+            target[k] !== value
+          ) {
+            tick += 1;
+          }
+          target[k] = value;
+          return true;
+        },
+      });
     }
   }
   type StyleBag = InstanceType<typeof TextStyle>;
@@ -170,8 +195,7 @@ afterEach(() => setDefaultTextStyle(undefined));
 describe("measureWrappedText", () => {
   it("measures a single unwrapped line", () => {
     const m = measureWrappedText("hello world", {
-      fontSize: 16,
-      lineHeight: 20,
+      style: { fontSize: 16, lineHeight: 20 },
     });
     expect(m.lineCount).toBe(1);
     expect(m.height).toBe(20);
@@ -180,13 +204,11 @@ describe("measureWrappedText", () => {
   it("wraps to more lines (and a taller box) as the width shrinks", () => {
     const text = "aaaa ".repeat(8).trim();
     const narrow = measureWrappedText(text, {
-      fontSize: 16,
-      lineHeight: 20,
+      style: { fontSize: 16, lineHeight: 20 },
       wordWrapWidth: 80,
     });
     const wide = measureWrappedText(text, {
-      fontSize: 16,
-      lineHeight: 20,
+      style: { fontSize: 16, lineHeight: 20 },
       wordWrapWidth: 800,
     });
     expect(narrow.lineCount).toBeGreaterThan(1);
@@ -196,7 +218,10 @@ describe("measureWrappedText", () => {
 
   it("bitmap path scales base-unit metrics to fontSize px", () => {
     // fontSize 20 on a base-100 atlas → scale 0.2: 4 glyphs × 50 units × 0.2
-    const m = measureWrappedText("abcd", { fontSize: 20, bitmap: true });
+    const m = measureWrappedText("abcd", {
+      style: { fontSize: 20 },
+      bitmap: true,
+    });
     expect(m.width).toBe(40);
     expect(m.height).toBe(24); // 120-unit natural line height × 0.2
     expect(m.lineCount).toBe(1);
@@ -205,8 +230,7 @@ describe("measureWrappedText", () => {
   it("bitmap path wraps and reports the wrapped lineCount", () => {
     // 10 glyphs × 10px each; wrap at 40px → 4 per line → 3 lines
     const m = measureWrappedText("a".repeat(10), {
-      fontSize: 20,
-      lineHeight: 12,
+      style: { fontSize: 20, lineHeight: 12 },
       wordWrapWidth: 40,
       bitmap: true,
     });
@@ -217,14 +241,16 @@ describe("measureWrappedText", () => {
 
   it("measures through the engine defaultTextStyle merge (render parity)", () => {
     const text = "hello";
-    const bare = measureWrappedText(text, { fontSize: 16 });
+    const bare = measureWrappedText(text, { style: { fontSize: 16 } });
     setDefaultTextStyle({ letterSpacing: 4 });
-    const spaced = measureWrappedText(text, { fontSize: 16 });
+    const spaced = measureWrappedText(text, { style: { fontSize: 16 } });
     expect(spaced.width).toBe(bare.width + text.length * 4);
 
-    // Per-call options still win over the default, like the render path.
+    // The per-call style still wins over the default, like the render path.
     setDefaultTextStyle({ lineHeight: 99 });
-    const m = measureWrappedText(text, { fontSize: 16, lineHeight: 20 });
+    const m = measureWrappedText(text, {
+      style: { fontSize: 16, lineHeight: 20 },
+    });
     expect(m.height).toBe(20);
   });
 
@@ -234,8 +260,7 @@ describe("measureWrappedText", () => {
     try {
       setDefaultTextStyle({ fontWeight: "bold" });
       measureWrappedText("ab", {
-        fontSize: 20,
-        fontFamily: "Pixel",
+        style: { fontSize: 20, fontFamily: "Pixel" },
         bitmap: true,
       });
       const last = layoutFonts.at(-1);
@@ -251,22 +276,21 @@ describe("measureWrappedText", () => {
   it("reuses one style without leaking fields across different calls", () => {
     const text = "aaaa ".repeat(8).trim();
     const wrapped = measureWrappedText(text, {
-      fontSize: 16,
-      lineHeight: 20,
+      style: { fontSize: 16, lineHeight: 20 },
       wordWrapWidth: 80,
     });
     expect(wrapped.lineCount).toBeGreaterThan(1);
 
     // Same text, no wrap width: the previous call's wordWrap must not stick.
-    const unwrapped = measureWrappedText(text, { fontSize: 16 });
+    const unwrapped = measureWrappedText(text, { style: { fontSize: 16 } });
     expect(unwrapped.lineCount).toBe(1);
     expect(unwrapped.height).toBe(16); // previous lineHeight 20 reset too
 
     setDefaultTextStyle({ letterSpacing: 4 });
-    measureWrappedText(text, { fontSize: 16 });
+    measureWrappedText(text, { style: { fontSize: 16 } });
     setDefaultTextStyle(undefined);
     // Default gone again → letterSpacing back to 0.
-    const plain = measureWrappedText("ab", { fontSize: 16 });
+    const plain = measureWrappedText("ab", { style: { fontSize: 16 } });
     expect(plain.width).toBe(16);
 
     // All of the above shared one TextStyle instance.
@@ -288,18 +312,22 @@ function drawn(text: string, style: TextStyle) {
   );
 }
 
+// Each test below checks that `measureWrappedText` hands the canvas metrics the
+// same style the render path builds for that `style`, by comparing it with
+// `drawn()` under the mock metrics (which model weight, letter spacing, stroke
+// and word breaking).
 describe("measureWrappedText with the drawn style", () => {
-  it("measures bold text as wide as it draws", () => {
+  it("uses the render path's style for bold text", () => {
     const style: TextStyle = { fontSize: 16, fontWeight: "bold" };
     const m = measureWrappedText("Treasure", { style });
     expect(m.width).toBe(drawn("Treasure", style).width);
     // Wider than the regular weight, which is what the measure used to return.
     expect(m.width).toBeGreaterThan(
-      measureWrappedText("Treasure", { fontSize: 16 }).width,
+      measureWrappedText("Treasure", { style: { fontSize: 16 } }).width,
     );
   });
 
-  it("measures letter-spaced text with a stroke as wide as it draws", () => {
+  it("uses the render path's style for letter-spaced text with a stroke", () => {
     const style: TextStyle = {
       fontSize: 16,
       letterSpacing: 3,
@@ -310,7 +338,7 @@ describe("measureWrappedText with the drawn style", () => {
     expect(m.width).toBe(5 * (8 + 3) + 4);
   });
 
-  it("wraps an unbroken run with breakWords, like the drawn text", () => {
+  it("uses the render path's style for an unbroken run with breakWords", () => {
     const text = "あいうえおかきくけこさしすせそ";
     const style: TextStyle = {
       fontSize: 16,
@@ -332,7 +360,7 @@ describe("measureWrappedText with the drawn style", () => {
     expect(unbroken.lineCount).toBe(1);
   });
 
-  it("lets the measure-only fields override the style", () => {
+  it("lets the wordWrapWidth option override the style's", () => {
     const style: TextStyle = {
       fontSize: 16,
       lineHeight: 30,
@@ -341,11 +369,10 @@ describe("measureWrappedText with the drawn style", () => {
     };
     const m = measureWrappedText("aaaa ".repeat(8).trim(), {
       style,
-      lineHeight: 20,
       wordWrapWidth: 80,
     });
     expect(m.lineCount).toBeGreaterThan(1);
-    expect(m.height).toBe(m.lineCount * 20);
+    expect(m.height).toBe(m.lineCount * 30);
   });
 
   it("does not wrap on a style wrap width unless the style turns wordWrap on", () => {
@@ -356,7 +383,7 @@ describe("measureWrappedText with the drawn style", () => {
     expect(m.lineCount).toBe(1);
   });
 
-  it("wraps at a wrap width inherited from the engine default, like the drawn text", () => {
+  it("uses a wrap width inherited from the engine default, as the render path does", () => {
     const text = "aaaa ".repeat(8).trim();
     setDefaultTextStyle({ wordWrapWidth: 80 });
     const style: TextStyle = { fontSize: 16, lineHeight: 20, wordWrap: true };
@@ -368,7 +395,7 @@ describe("measureWrappedText with the drawn style", () => {
     expect(m.height).toBe(d.height);
   });
 
-  it("wraps when the engine default turns wordWrap on, like the drawn text", () => {
+  it("wraps when the engine default turns wordWrap on, as the render path does", () => {
     const text = "aaaa ".repeat(8).trim();
     setDefaultTextStyle({ wordWrap: true, wordWrapWidth: 80 });
     const style: TextStyle = { fontSize: 16 };
@@ -384,5 +411,53 @@ describe("measureWrappedText with the drawn style", () => {
       wordWrapWidth: 0,
     });
     expect(m.lineCount).toBe(1);
+  });
+});
+
+describe("measureWrappedText metrics cache key", () => {
+  const styleKey = () => {
+    let key: unknown;
+    const spy = vi
+      .spyOn(CanvasTextMetrics, "measureText")
+      .mockImplementation((_text, style) => {
+        key = (style as unknown as { styleKey: unknown }).styleKey;
+        return { width: 0, height: 0, lines: [] } as unknown as ReturnType<
+          typeof CanvasTextMetrics.measureText
+        >;
+      });
+    return {
+      read: () => key,
+      restore: () => spy.mockRestore(),
+    };
+  };
+
+  it("keeps the style key when the same style is measured again", () => {
+    const probe = styleKey();
+    try {
+      // A fresh stroke object, as an inline style literal makes on each call.
+      const style = (): TextStyle => ({
+        fontSize: 16,
+        fontFamily: ["Inter", "sans-serif"],
+        stroke: { color: 0x000000, width: 2 },
+      });
+      measureWrappedText("ab", { style: style() });
+      const first = probe.read();
+      measureWrappedText("cd", { style: style() });
+      expect(probe.read()).toBe(first);
+    } finally {
+      probe.restore();
+    }
+  });
+
+  it("changes the style key when a field changes", () => {
+    const probe = styleKey();
+    try {
+      measureWrappedText("ab", { style: { fontSize: 16, letterSpacing: 1 } });
+      const first = probe.read();
+      measureWrappedText("ab", { style: { fontSize: 16, letterSpacing: 2 } });
+      expect(probe.read()).not.toBe(first);
+    } finally {
+      probe.restore();
+    }
   });
 });
