@@ -219,6 +219,83 @@ describe("hold-to-repeat on isJustPressed", () => {
   });
 });
 
+describe("rearm", () => {
+  it("restarts the repeat delay of a key that is still held", () => {
+    const input = menuInput();
+    input._onKeyDown("ArrowDown");
+    expect(frames(input, 6, 50, REPEAT)).toBe("x..x.x");
+
+    input.rearm(DOWN);
+    expect(frames(input, 6, 50, REPEAT)).toBe("...x.x");
+  });
+
+  it("keeps a key held into a new context from repeating at once", () => {
+    const input = menuInput();
+    input._onKeyDown("ArrowDown");
+    // Held for a second before the menu starts reading it.
+    frames(input, 20, 50);
+
+    input.rearm(DOWN);
+    expect(frames(input, 6, 50, REPEAT)).toBe("...x.x");
+  });
+
+  it("leaves the hold duration and the press edge alone", () => {
+    const input = menuInput();
+    input._onKeyDown("ArrowDown");
+    input._advanceTime(50);
+    input.rearm(DOWN);
+    expect(input.isJustPressed(DOWN, REPEAT)).toBe(true);
+    expect(input.getHoldDuration(DOWN)).toBeCloseTo(0.05);
+    input._clearFrameState();
+    frames(input, 3, 50, REPEAT);
+    expect(input.getHoldDuration(DOWN)).toBeCloseTo(0.2);
+  });
+
+  it("does not change the next press when called with nothing held", () => {
+    const input = menuInput();
+    input.rearm(DOWN);
+    frames(input, 4, 50);
+
+    input._onKeyDown("ArrowDown");
+    expect(frames(input, 6, 50, REPEAT)).toBe("x..x.x");
+  });
+
+  it("applies to repeats counted on a scene clock", () => {
+    const input = menuInput();
+    const clock = { elapsed: 0 };
+    input._registerClock(clock);
+    // Sixteenths of a second, so the scene clock adds up exactly.
+    const onScene: PressRepeatOptions = {
+      repeat: true,
+      repeatDelay: 0.25,
+      repeatInterval: 0.125,
+      clock,
+    };
+    input._onKeyDown("ArrowDown");
+
+    let frameCount = 0;
+    const sceneFrames = (count: number): string => {
+      let pattern = "";
+      for (let i = 0; i < count; i++) {
+        input._advanceTime(62.5);
+        clock.elapsed = ++frameCount * 0.0625;
+        pattern += input.isJustPressed(DOWN, onScene) ? "x" : ".";
+        input._clearFrameState();
+      }
+      return pattern;
+    };
+    expect(sceneFrames(6)).toBe("x..x.x");
+    input.rearm(DOWN);
+    expect(sceneFrames(6)).toBe("...x.x");
+  });
+
+  it("throws for an action that is not in the action map", () => {
+    expect(() => menuInput().rearm("jump")).toThrow(
+      'InputManager.rearm(): unknown action "jump".',
+    );
+  });
+});
+
 describe("repeat timing validation", () => {
   const interval = "repeatInterval must be a finite number of seconds above 0";
   const delay = "repeatDelay must be a finite number of seconds at or above 0";

@@ -156,6 +156,8 @@ interface ClockState {
   stepHoldSnapshot: Map<string, number>;
   /** Last press time per action, for {@link InputManager.consumeBufferedPress}. */
   pressStamp: Map<string, number>;
+  /** Time of the latest {@link InputManager.rearm} per action; repeats of a hold that began earlier count from here. */
+  repeatFrom: Map<string, number>;
 }
 
 /**
@@ -209,6 +211,7 @@ function createClockState(
     stepPrevHold: new Map(),
     stepHoldSnapshot: new Map(),
     pressStamp: new Map(),
+    repeatFrom: new Map(),
   };
 }
 
@@ -429,12 +432,44 @@ export class InputManager {
       this.rotateStepHolds(window + 1);
       baseline = state.stepPrevHold.get(action) ?? 0;
     }
+    // After a rearm during this hold, the schedule counts from the rearm. A
+    // stamp older than the hold's start belongs to an earlier hold and has
+    // no effect.
+    const rearmedAt = state.repeatFrom.get(action);
+    const offset =
+      rearmedAt === undefined
+        ? 0
+        : Math.max(0, hold - (this.stateNow(state) - rearmedAt));
     const delay = delaySeconds * state.perSecond;
     const interval = intervalSeconds * state.perSecond;
     return (
-      repeatCount(hold, delay, interval) >
-      repeatCount(baseline, delay, interval)
+      repeatCount(hold - offset, delay, interval) >
+      repeatCount(Math.max(0, baseline - offset), delay, interval)
     );
+  }
+
+  /**
+   * Restart the action's hold-to-repeat schedule from now. A key that is
+   * still held reports its next repeat edge from {@link isJustPressed} with
+   * `{ repeat: true }` only after `repeatDelay` again, as if it had just been
+   * pressed. Use it when a held key carries into a new context: the key that
+   * opened a menu would otherwise repeat in the menu at once, because repeats
+   * count from the start of the hold.
+   *
+   * Applies on every clock. Only the repeat schedule changes: no press edge
+   * is produced or removed, and {@link getHoldDuration} and
+   * {@link isJustHeldFor} still count from the start of the hold. Calling it
+   * while the action is not held has no effect on the next press.
+   *
+   * @throws when `action` is not in the action map.
+   */
+  rearm(action: string): void {
+    if (!this.actionMap.has(action)) {
+      throw new Error(`InputManager.rearm(): unknown action "${action}".`);
+    }
+    for (const state of this.allStates()) {
+      state.repeatFrom.set(action, this.stateNow(state));
+    }
   }
 
   private hasPressEdge(action: string): boolean {
@@ -2255,6 +2290,7 @@ export class InputManager {
       state.stepPrevHold.clear();
       state.stepHoldSnapshot.clear();
       state.pressStamp.clear();
+      state.repeatFrom.clear();
     }
     this.stepPressTags.clear();
     this.stepReleaseTags.clear();
