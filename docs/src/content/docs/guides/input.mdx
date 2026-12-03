@@ -440,7 +440,7 @@ class AimAtPointer extends Component {
     if (!target) return;
     const transform = this.entity.get(Transform);
     const from = transform.worldPosition;
-    transform.setRotation(Math.atan2(target.y - from.y, target.x - from.x));
+    transform.worldRotation = Math.atan2(target.y - from.y, target.x - from.x);
   }
 }
 ```
