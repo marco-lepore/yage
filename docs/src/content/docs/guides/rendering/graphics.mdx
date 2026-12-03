@@ -128,8 +128,8 @@ When you port drawing code written for Canvas 2D, a group of transform calls
 that starts from identity (at the start of the callback, or after
 `resetTransform()`) can be written in reverse order and draws the same.
 
-That trick fails inside a helper that runs under a transform the caller already
-set. After the caller's `translateTransform(100, 0)`, the helper's
+Reversing the calls does not work inside a helper that runs under a transform
+the caller already set. After the caller's `translateTransform(100, 0)`, the helper's
 `rotateTransform(Math.PI / 2)` also turns that offset, so the helper's origin
 moves from `(100, 0)` to `(0, 100)`, and there is nothing to reverse in a single
 call. For Canvas-style steps there, use `transform`. It takes a matrix, or six
