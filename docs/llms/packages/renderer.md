@@ -2169,7 +2169,7 @@ class MyScene extends Scene {
 
 ### Runtime textures
 
-**`registerTexture(key, texture)` / `unregisterTexture(key)`** — register a runtime-created texture under an asset key so every key-based surface resolves it exactly like a preloaded asset: `texture: key` on `SpriteComponent` and on a particle emitter, `{ sheet: key, frameWidth }` on any `FrameSource`.
+**`registerTexture(key, texture)` / `unregisterTexture(key, texture?): boolean`** — register a runtime-created texture under an asset key so every key-based surface resolves it exactly like a preloaded asset: `texture: key` on `SpriteComponent` and on a particle emitter, `{ sheet: key, frameWidth }` on any `FrameSource`.
 
 ```ts yage-context="entity,scene-enter"
 import { Transform } from "@yagejs/core";
@@ -2212,8 +2212,9 @@ Semantics:
 
 - Register runtime textures before constructing components that reference their keys. Every key-based lookup — sprite, animation, particle emitter — throws and names the missing key.
 - Registered keys are engine-global, outside the asset manager's ref counts, and live until `unregisterTexture(key)`.
-- `unregisterTexture` never destroys the texture — the creator owns the GPU resource; call `texture.destroy()` once nothing draws it. No-op for keys it never registered.
-- Re-registering a key replaces the entry; components constructed before the replacement keep the old texture instance (resolution happens at construction).
+- `unregisterTexture` never destroys the texture — the creator owns the GPU resource; call `texture.destroy()` once nothing draws it. No-op for keys it never registered. Returns whether it removed the key.
+- **Release a shared key with its texture: `unregisterTexture(key, texture)`.** With a texture, the key is removed only while it still holds that texture. A scene replaced by a fresh instance of itself with a transition (`replace(next, { transition })`) enters before the old instance exits, so both register the same key; the old instance's `unregisterTexture(key)` without a texture would remove the new instance's texture, and the next lookup throws `Texture "<key>" is not loaded`.
+- Re-registering a key replaces the entry; components constructed before the replacement keep the old texture instance (resolution happens at construction). Replacing a key that holds a different texture logs a development warning, once per key: it usually means two owners share the key. Release the key with `unregisterTexture(key, texture)` first, or give each owner its own key.
 - Registering a key already used by a loaded asset (or any cache entry the API didn't create) throws — shadowing a loaded asset would let that asset's unload destroy the registered texture.
 - A runtime texture also works as a graphics fill — `g.rect(...).fill({ texture, textureSpace: "global" })` tiles it across the shape. See "Texture fills". Do not call `update()` on the `source` of a `createTexture` result: that re-uploads the texture empty and it stays blank.
 - A `createTexture` result keeps the drawing it was baked from and draws it again after a lost graphics context is restored. `texture.destroy()` frees the drawing with it, also after `engine.destroy()`, which leaves the texture to the game.

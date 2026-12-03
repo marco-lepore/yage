@@ -20,8 +20,8 @@ import type {
 } from "./RenderTarget.js";
 import {
   assertTextureKeyFree,
-  registerTexture,
-  releaseTexture,
+  setRegisteredTexture,
+  unregisterTexture,
 } from "./assets.js";
 import { assertPositiveNumber } from "./internal/validate.js";
 import { restoreZIndex } from "./SortGroupComponent.js";
@@ -363,8 +363,10 @@ export class RenderLayerManager {
   ): RenderTargetHandle {
     // `assertCreatable` has checked that the factory exists.
     const target = this.renderTargets!(container, options);
+    // Two live scenes may declare the same key on purpose: the later one
+    // takes it without the replacement warning.
     if (options.texture !== undefined) {
-      registerTexture(options.texture, target.texture);
+      setRegisteredTexture(options.texture, target.texture);
     }
     return target;
   }
@@ -461,7 +463,7 @@ export class RenderLayerManager {
   destroyRenderTargets(): string[] {
     const released: string[] = [];
     for (const [layer, { handle, key }] of this.targets) {
-      if (key !== undefined && releaseTexture(key, handle.texture)) {
+      if (key !== undefined && unregisterTexture(key, handle.texture)) {
         released.push(key);
       }
       handle.destroy();

@@ -1,5 +1,5 @@
 import { dataTextureKey } from "./dataTexture.js";
-import { AssetHandle } from "@yagejs/core";
+import { AssetHandle, devWarn } from "@yagejs/core";
 import {
   Assets,
   BitmapFont,
@@ -542,11 +542,36 @@ const registeredTextures = new Map<string, TextureResource>();
  */
 export function registerTexture(key: string, texture: TextureResource): void {
   assertTextureKeyFree(`registerTexture("${key}")`, key);
+  const held = holdsRegistration(key) ? registeredTextures.get(key) : undefined;
+  if (held !== undefined && held !== texture && !warnedReplacedKeys.has(key)) {
+    warnedReplacedKeys.add(key);
+    devWarn(
+      `registerTexture("${key}"): the key already holds a different ` +
+        `texture, which this registration replaces. If two owners share the ` +
+        `key, release it with unregisterTexture("${key}", texture) so an ` +
+        `owner only removes its own texture, or give each owner its own key.`,
+    );
+  }
+  setRegisteredTexture(key, texture);
+}
+
+/**
+ * Point `key` at `texture`, replacing a registration this API holds, with no
+ * warning. For engine code that hands a shared key between owners on
+ * purpose, as render-target layers do. @internal
+ */
+export function setRegisteredTexture(
+  key: string,
+  texture: TextureResource,
+): void {
   // Replacing our own prior registration.
   if (holdsRegistration(key)) Assets.cache.remove(key);
   Assets.cache.set(key, texture);
   registeredTextures.set(key, texture);
 }
+
+/** Keys {@link registerTexture} already warned about replacing. */
+const warnedReplacedKeys = new Set<string>();
 
 /** Whether the asset cache entry for `key` is a texture this API registered. */
 function holdsRegistration(key: string): boolean {
@@ -578,25 +603,32 @@ export function registeredTexture(key: string): TextureResource | undefined {
  * this API never registered. Never destroys the texture — the creator owns
  * the GPU resource; call `texture.destroy()` once nothing draws it anymore.
  *
+ * With `texture`, the key is removed only while it still holds that texture,
+ * so an owner that releases its key leaves a later owner's registration in
+ * place: a scene that replaces itself registers the same key before the old
+ * scene's cleanup runs. Returns whether it removed the key.
+ *
  * Only evicts the cache entry while it still holds the registered texture: if
  * an asset preloaded under the same key overwrote it after registration, that
  * entry belongs to the asset pipeline and is left in place.
+ *
+ * ```ts
+ * const texture = renderer.createTexture((g) => g.circle(8, 8, 8).fill(0xffffff));
+ * registerTexture("spark", texture);
+ * // …when this owner is done with it:
+ * unregisterTexture("spark", texture);
+ * texture.destroy();
+ * ```
  */
-export function unregisterTexture(key: string): void {
+export function unregisterTexture(
+  key: string,
+  texture?: TextureResource,
+): boolean {
   const registered = registeredTextures.get(key);
-  if (registered === undefined) return;
+  if (registered === undefined) return false;
+  if (texture !== undefined && registered !== texture) return false;
   if (Assets.cache.get(key) === registered) Assets.cache.remove(key);
   registeredTextures.delete(key);
-}
-
-/**
- * Unregister `key` only while it still holds `texture`, so an owner that
- * releases its key leaves a later owner's registration in place. Returns
- * whether it unregistered the key. @internal
- */
-export function releaseTexture(key: string, texture: TextureResource): boolean {
-  if (registeredTextures.get(key) !== texture) return false;
-  unregisterTexture(key);
   return true;
 }
 
@@ -606,6 +638,7 @@ export function clearRegisteredTextures(): void {
     if (Assets.cache.get(key) === texture) Assets.cache.remove(key);
   }
   registeredTextures.clear();
+  warnedReplacedKeys.clear();
 }
 
 /**
