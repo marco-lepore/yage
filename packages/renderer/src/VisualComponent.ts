@@ -2,6 +2,7 @@ import {
   Component,
   Transform,
   devWarn,
+  isDev,
   makeEntityScopedQueue,
   markPointerConsumeContainer,
   unmarkPointerConsumeContainer,
@@ -130,7 +131,10 @@ export abstract class VisualComponent extends Component implements SortSource {
    * it: `DisplaySystem` writes its position, rotation and scale from the
    * entity's `Transform` every frame, and the component re-applies `visible`
    * and `alpha`. Change the visual through this component; a task that needs
-   * this object is a missing component API.
+   * this object is a missing component API. A development build warns once
+   * per component when the object's position, rotation or scale was changed
+   * by something other than the `Transform`; use `modifiers.addTransform()`
+   * for a render-only offset.
    */
   abstract readonly renderObject: DisplayContainer;
   private _layerName: string;
@@ -163,6 +167,14 @@ export abstract class VisualComponent extends Component implements SortSource {
   private _sortOffset = 0;
   /** Whether the ignored-`zIndex` development warning has fired. */
   private _warnedZIndex = false;
+  /**
+   * Development builds only: the pose (x, y, rotation, scaleX, scaleY) the
+   * render object held after the last pose write, compared on the next one
+   * to catch a write that bypassed the Transform.
+   */
+  private _lastPose: number[] | undefined;
+  /** Whether the overwritten-pose development warning has fired. */
+  private _warnedPoseWrite = false;
 
   constructor(layer: string | undefined) {
     super();
@@ -457,9 +469,12 @@ export abstract class VisualComponent extends Component implements SortSource {
     scaleY: number,
   ): void {
     const object = this.renderObject;
+    const watch = isDev() && !this._warnedPoseWrite;
+    if (watch) this.warnIfPoseChangedOutside();
     object.position.set(x, y);
     object.rotation = rotation;
     object.scale.set(scaleX, scaleY);
+    if (watch) this.recordPose();
   }
 
   /**
@@ -477,6 +492,7 @@ export abstract class VisualComponent extends Component implements SortSource {
     object.rotation += modifiers.rotationOffset;
     object.scale.x *= modifiers.scaleFactor.x;
     object.scale.y *= modifiers.scaleFactor.y;
+    if (isDev() && !this._warnedPoseWrite) this.recordPose();
   }
 
   /**
@@ -559,6 +575,48 @@ export abstract class VisualComponent extends Component implements SortSource {
         `${this._zIndex} has no effect inside ${where}, because the depth ` +
         `key orders the children every frame. Shift the key with ` +
         `sortOffset, or draw on a layer without sort.`,
+    );
+  }
+
+  /** Development builds: remember the pose the render object now holds. */
+  private recordPose(): void {
+    const object = this.renderObject;
+    const pose = (this._lastPose ??= [0, 0, 0, 1, 1]);
+    pose[0] = object.position.x;
+    pose[1] = object.position.y;
+    pose[2] = object.rotation;
+    pose[3] = object.scale.x;
+    pose[4] = object.scale.y;
+  }
+
+  /**
+   * Development builds: warn once when the render object's pose differs from
+   * the one the last pose write left, because something outside the Transform
+   * wrote it and this write is about to discard that change.
+   */
+  private warnIfPoseChangedOutside(): void {
+    const pose = this._lastPose;
+    if (!pose) return;
+    const object = this.renderObject;
+    const changed: string[] = [];
+    if (object.position.x !== pose[0] || object.position.y !== pose[1]) {
+      changed.push("position");
+    }
+    if (object.rotation !== pose[2]) changed.push("rotation");
+    if (object.scale.x !== pose[3] || object.scale.y !== pose[4]) {
+      changed.push("scale");
+    }
+    if (changed.length === 0) return;
+    this._warnedPoseWrite = true;
+    this._lastPose = undefined;
+    devWarn(
+      `${this.constructor.name} on entity "${this.entity.name}": its render ` +
+        `object's ${changed.join(", ")} changed outside the entity's ` +
+        `Transform, and DisplaySystem overwrites the render object's pose ` +
+        `from the Transform every frame, so the change is lost. Move, rotate ` +
+        `or scale the entity's Transform, or add a render-only offset with ` +
+        `modifiers.addTransform(). Setting width or height on the render ` +
+        `object changes its scale too.`,
     );
   }
 

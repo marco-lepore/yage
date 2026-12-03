@@ -179,7 +179,12 @@ object:
   position, rotation and scale from the entity's `Transform` every frame. The
   component writes its own `visible` and `alpha` onto it whenever either
   changes, when the entity activates, and when a modifier changes. A value
-  written on the Pixi object directly is lost at the next of those.
+  written on the Pixi object directly is lost at the next of those. Setting
+  the Pixi object's `width` or `height` changes its scale, so it is lost too.
+  In a development build, the engine warns once per visual when its position,
+  rotation or scale was changed outside the `Transform`. For a render-only
+  offset, such as a squash or a shake, use `visual.modifiers.addTransform()`
+  (see [Temporary visual modifiers](/guides/rendering/sprites/#temporary-visual-modifiers)).
 - **A task that needs the Pixi object is a missing component API.** Open an
   issue for it rather than writing to the object.
 - **Options forward to PixiJS.** `TextComponent`'s `style` is a pixi

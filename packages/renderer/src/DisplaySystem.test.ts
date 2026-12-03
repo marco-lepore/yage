@@ -286,6 +286,104 @@ describe("DisplaySystem", () => {
     expect(sprite.scale).toMatchObject({ x: 4, y: 5 });
   });
 
+  describe("pose written outside the Transform", () => {
+    function spriteEntity(name = "hero") {
+      const { scene } = setup();
+      const entity = spawnEntityInScene(scene, name);
+      const transform = entity.add(
+        new Transform({ position: new Vec2(10, 20) }),
+      );
+      const visual = entity.add(new SpriteComponent({ texture: {} as never }));
+      const sprite = visual.renderObject as unknown as InstanceType<
+        typeof mocks.MockContainer
+      >;
+      return { scene, transform, visual, sprite };
+    }
+
+    it("warns once per component, naming what changed and the remedy", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { sprite } = spriteEntity();
+      system.update();
+
+      sprite.scale.set(2, 2);
+      sprite.rotation = 0.3;
+      system.update();
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = warn.mock.calls[0]![0] as string;
+      expect(message).toContain('SpriteComponent on entity "hero"');
+      expect(message).toContain("rotation, scale");
+      expect(message).not.toContain("position");
+      expect(message).toContain("modifiers.addTransform()");
+      // The Transform still wins.
+      expect(sprite.scale).toMatchObject({ x: 1, y: 1 });
+      expect(sprite.rotation).toBe(0);
+
+      sprite.position.set(99, 99);
+      system.update();
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
+    });
+
+    it("warns separately for each component", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { scene, sprite } = spriteEntity();
+      const other = spawnEntityInScene(scene, "other");
+      other.add(new Transform());
+      const gfx = other.add(new GraphicsComponent())
+        .renderObject as unknown as InstanceType<typeof mocks.MockContainer>;
+      system.update();
+
+      sprite.position.set(1, 1);
+      gfx.position.set(1, 1);
+      system.update();
+
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls[1]![0]).toContain(
+        'GraphicsComponent on entity "other": its render object\'s position',
+      );
+      warn.mockRestore();
+    });
+
+    it("stays silent for Transform changes and transform modifiers", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { transform, visual } = spriteEntity();
+      const shake = visual.modifiers.addTransform({
+        position: { x: 3, y: -3 },
+        rotation: 0.2,
+        scale: 1.5,
+      });
+      system.update();
+      transform.setPosition(50, 60);
+      transform.setRotation(1);
+      transform.setScale(2, 2);
+      system.update();
+      shake.setPosition({ x: -5, y: 5 });
+      system.update();
+      shake.remove();
+      system.update();
+      system.update();
+
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("stays silent in a production build", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.stubEnv("NODE_ENV", "production");
+      try {
+        const { sprite } = spriteEntity();
+        system.update();
+        sprite.scale.set(2, 2);
+        system.update();
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+        warn.mockRestore();
+      }
+    });
+  });
+
   it("syncs Transform to graphics display object", () => {
     const { scene } = setup();
     const entity = spawnEntityInScene(scene);
