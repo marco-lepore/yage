@@ -26,6 +26,7 @@ export type {
   PointerInfo,
   PointerPressInfo,
   PointerPressOptions,
+  PointerPositionOptions,
   PointerType,
   InputActionSource,
 } from "./types.js";

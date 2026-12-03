@@ -415,6 +415,36 @@ class PlayerWeapon extends Component {
 `input.setCamera(camera)`. If no camera is set, screen coordinates are
 returned.
 
+`getPointerPosition()` and `getPointerScreenPosition()` return `Vec2.ZERO`
+when no pointer is tracked. That happens for a keyboard or gamepad player who
+never moved the mouse, and on a touch screen whenever no finger is down. It
+reads like a cursor in the top-left corner. `tryGetPointerPosition()` and
+`tryGetPointerScreenPosition()` return `undefined` instead.
+
+Pass `{ consumed: "exclude" }` to leave out a pointer that UI or a virtual
+control claimed (see [UI vs gameplay clicks](#ui-vs-gameplay-clicks)). A
+finger holding an on-screen button then does not move the aim, and a second
+finger aiming is read instead.
+
+Add `AimAtPointer` to an entity with a `Transform`. It turns the entity toward
+the pointer and keeps its last heading while there is none:
+
+```typescript
+import { Component, Transform } from "@yagejs/core";
+import { InputManagerKey } from "@yagejs/input";
+
+class AimAtPointer extends Component {
+  update() {
+    const input = this.use(InputManagerKey);
+    const target = input.tryGetPointerPosition({ consumed: "exclude" });
+    if (!target) return;
+    const transform = this.entity.get(Transform);
+    const from = transform.worldPosition;
+    transform.setRotation(Math.atan2(target.y - from.y, target.x - from.x));
+  }
+}
+```
+
 The singular getters above always report the **primary** pointer — whichever
 contact the browser flagged `isPrimary` (the mouse cursor or the first finger
 to touch). For multi-touch UIs, iterate every active pointer:
@@ -430,7 +460,8 @@ for (const p of input.getPointers()) {
 ```
 
 For tap-driven components, read down edges retained for the current rendered
-frame. A quick down/up pair remains visible even when both browser events arrive
+frame. Don't read taps from the primary pointer: a touch is tracked only while
+the finger is down, so a quick tap is often gone before the frame reads it. A quick down/up pair remains visible even when both browser events arrive
 before the frame runs:
 
 Add `TapToMove` to an entity with a `Transform` to move it to each tap.

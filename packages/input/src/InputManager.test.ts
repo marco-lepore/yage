@@ -587,6 +587,74 @@ describe("InputManager", () => {
     expect(pos.y).toBe(50);
   });
 
+  describe("tryGetPointerPosition / tryGetPointerScreenPosition", () => {
+    it("return undefined when no pointer is tracked", () => {
+      expect(input.tryGetPointerPosition()).toBeUndefined();
+      expect(input.tryGetPointerScreenPosition()).toBeUndefined();
+      expect(input.getPointerScreenPosition()).toBe(Vec2.ZERO);
+    });
+
+    it("return the primary pointer's position, world through the camera", () => {
+      input.setCamera({
+        screenToWorld: (sx: number, sy: number) => new Vec2(sx * 2, sy * 2),
+      });
+      input.firePointerMove(100, 50);
+      expect(input.tryGetPointerScreenPosition()).toEqual(new Vec2(100, 50));
+      expect(input.tryGetPointerPosition()).toEqual(new Vec2(200, 100));
+    });
+
+    it("return undefined again once a touch lifts", () => {
+      input.firePointerMove(30, 40, { id: 9, type: "touch" });
+      input.firePointerDown(0, { id: 9, type: "touch" });
+      expect(input.tryGetPointerScreenPosition()).toEqual(new Vec2(30, 40));
+      input.firePointerUp(0, { id: 9 });
+      expect(input.tryGetPointerScreenPosition()).toBeUndefined();
+    });
+
+    it("read a claimed primary pointer by default", () => {
+      input.firePointerMove(10, 10, { id: 9, type: "touch" });
+      input.firePointerDown(0, { id: 9, type: "touch" });
+      input.consumePointer(9);
+      expect(input.tryGetPointerScreenPosition()).toEqual(new Vec2(10, 10));
+    });
+
+    it("leave claimed pointers out with consumed: exclude", () => {
+      input.firePointerMove(10, 10, { id: 9, type: "touch" });
+      input.firePointerDown(0, { id: 9, type: "touch" });
+      input.consumePointer(9);
+      const exclude = { consumed: "exclude" } as const;
+      expect(input.tryGetPointerScreenPosition(exclude)).toBeUndefined();
+      expect(input.tryGetPointerPosition(exclude)).toBeUndefined();
+
+      input.firePointerMove(300, 200, {
+        id: 10,
+        type: "touch",
+        isPrimary: false,
+      });
+      input.firePointerDown(0, { id: 10, type: "touch", isPrimary: false });
+      expect(input.tryGetPointerScreenPosition(exclude)).toEqual(
+        new Vec2(300, 200),
+      );
+      expect(input.getPointerScreenPosition()).toEqual(new Vec2(10, 10));
+
+      input.firePointerUp(0, { id: 9 });
+      input.firePointerDown(0, { id: 11, type: "touch", isPrimary: false });
+      expect(input.tryGetPointerScreenPosition(exclude)).toEqual(
+        new Vec2(300, 200),
+      );
+    });
+
+    it("throw on an unknown consumed option", () => {
+      expect(() =>
+        input.tryGetPointerScreenPosition({
+          consumed: "only" as unknown as "include",
+        }),
+      ).toThrow(
+        'InputManager.tryGetPointerScreenPosition: consumed must be "include" or "exclude", got only',
+      );
+    });
+  });
+
   it("isPointerDown tracks pointer state", () => {
     expect(input.isPointerDown()).toBe(false);
     input.firePointerDown(0);

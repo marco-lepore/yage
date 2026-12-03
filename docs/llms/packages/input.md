@@ -286,7 +286,15 @@ class PauseMenu extends Scene {
 input.getPointerPosition(); // Vec2 in world coords (if camera set)
 input.getPointerScreenPosition(); // Vec2 in virtual-space coords
 input.isPointerDown(); // primary pointer has any of buttons 0/1/2 held
+
+// Vec2 | undefined: undefined when no pointer is tracked
+input.tryGetPointerPosition();
+input.tryGetPointerScreenPosition({ consumed: "exclude" }); // skip claimed pointers
 ```
+
+`getPointerPosition()` / `getPointerScreenPosition()` return `Vec2.ZERO` when no pointer is tracked (keyboard or gamepad play, touch with no finger down), which reads as a cursor at the top-left corner. Use the `tryGet*` pair when there may be no pointer. `PointerPositionOptions.consumed` defaults to `"include"`; `"exclude"` reads the pointer that would be primary if claimed pointers (`consumePointer`, UI, virtual controls) were not tracked, so a finger on an on-screen button does not move the aim. Any other value throws.
+
+A touch is tracked only while the finger is down, so read taps from `getPointerPresses()`, not the primary pointer.
 
 Mouse buttons map to actions: `MouseLeft`, `MouseMiddle`, `MouseRight`. Touch / pen primary contacts fire `MouseLeft` (matches `PointerEvent.button === 0`), so existing click-handler bindings work for taps unchanged.
 
