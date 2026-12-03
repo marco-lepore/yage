@@ -3,7 +3,6 @@ import { devWarn } from "./internal/dev.js";
 import { Vec2 } from "./Vec2.js";
 import type { Vec2Like } from "./Vec2.js";
 import type { Vec2Buffer } from "./Vec2Buffer.js";
-import type { Entity } from "./Entity.js";
 
 /** Mutable transform component for entity positioning. */
 export class Transform extends Component {
@@ -113,7 +112,7 @@ export class Transform extends Component {
 
   /** Computed world position. Recomputed lazily when dirty. */
   get worldPosition(): Vec2 {
-    if (this._stale) this._recompute();
+    if (this._dirty) this._recompute();
     if (this._worldIsLocal) return this.position;
     return (this._worldPosition ??= new Vec2(
       this._worldPositionX,
@@ -150,7 +149,7 @@ export class Transform extends Component {
       this._positionX = worldX;
       this._positionY = worldY;
     } else {
-      if (pt._stale) pt._recompute();
+      if (pt._dirty) pt._recompute();
       const dx = worldX - pt._worldPositionX;
       const dy = worldY - pt._worldPositionY;
       const cos = Math.cos(-pt._worldRotation);
@@ -181,7 +180,7 @@ export class Transform extends Component {
 
   /** Computed world rotation. Recomputed lazily when dirty. */
   get worldRotation(): number {
-    if (this._stale) this._recompute();
+    if (this._dirty) this._recompute();
     return this._worldRotation;
   }
 
@@ -203,7 +202,7 @@ export class Transform extends Component {
 
   /** Computed world scale. Recomputed lazily when dirty. */
   get worldScale(): Vec2 {
-    if (this._stale) this._recompute();
+    if (this._dirty) this._recompute();
     if (this._worldIsLocal) return this.scale;
     return (this._worldScale ??= new Vec2(
       this._worldScaleX,
@@ -218,7 +217,7 @@ export class Transform extends Component {
 
   /** Copy world coordinates into caller-owned scratch. */
   getWorldPositionInto(out: Vec2Buffer): Vec2Buffer {
-    if (this._stale) this._recompute();
+    if (this._dirty) this._recompute();
     return out.set(this._worldPositionX, this._worldPositionY);
   }
 
@@ -229,7 +228,7 @@ export class Transform extends Component {
 
   /** Copy composed world scale into caller-owned scratch. */
   getWorldScaleInto(out: Vec2Buffer): Vec2Buffer {
-    if (this._stale) this._recompute();
+    if (this._dirty) this._recompute();
     return out.set(this._worldScaleX, this._worldScaleY);
   }
 
@@ -296,7 +295,7 @@ export class Transform extends Component {
    * ```
    */
   localToWorld(point: Vec2Like): Vec2 {
-    if (this._stale) this._recompute();
+    if (this._dirty) this._recompute();
     const x = point.x * this._worldScaleX;
     const y = point.y * this._worldScaleY;
     const cos = Math.cos(this._worldRotation);
@@ -318,7 +317,7 @@ export class Transform extends Component {
    * that can be handed such a transform checks `Number.isFinite`.
    */
   worldToLocal(point: Vec2Like): Vec2 {
-    if (this._stale) this._recompute();
+    if (this._dirty) this._recompute();
     const dx = point.x - this._worldPositionX;
     const dy = point.y - this._worldPositionY;
     const cos = Math.cos(-this._worldRotation);
@@ -326,20 +325,6 @@ export class Transform extends Component {
     return new Vec2(
       (dx * cos - dy * sin) / this._worldScaleX,
       (dx * sin + dy * cos) / this._worldScaleY,
-    );
-  }
-
-  /**
-   * Whether the cached world values must be recomputed before a read. A
-   * destroyed entity never trusts its cache: until the end-of-frame flush it
-   * keeps its parent link, but a respawn under its name can take its slot in
-   * the parent's `children`, and dirty marking only walks that map. Always
-   * recomputing keeps its world values in step with the parent until it is
-   * torn down.
-   */
-  private get _stale(): boolean {
-    return (
-      this._dirty || ((this.entity as Entity | undefined)?.isDestroyed ?? false)
     );
   }
 
@@ -380,7 +365,7 @@ export class Transform extends Component {
       return;
     }
     // Compose with parent world (triggers parent recompute if needed)
-    if (pt._stale) pt._recompute();
+    if (pt._dirty) pt._recompute();
     const x = this._positionX * pt._worldScaleX;
     const y = this._positionY * pt._worldScaleY;
     const cos = Math.cos(pt._worldRotation);

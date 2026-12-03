@@ -236,9 +236,10 @@ letting other code react to the destruction within the same frame, since the
 entity is already out of every query.
 
 A destroyed child stays in its parent's `children` map until the
-**EndOfFrame** flush, but it no longer holds its name. Spawning or adding a
-replacement under that name in the same tick takes the name over, and the
-destroyed child is still torn down at the flush:
+**EndOfFrame** flush. `spawnChild` or `addChild` under the name of a destroyed
+child replaces it in the same tick. The replaced child is detached from the
+parent, so for the rest of the tick its world transform reads as its local
+one, and it is still torn down at the flush:
 
 ```typescript yage-context="scene"
 import { Entity } from "@yagejs/core";

@@ -108,9 +108,10 @@ that already exists, call `parent.addChild(name, child)`.
 Child transforms are relative to the parent. When the parent moves, children
 follow. Destroying the parent destroys all children.
 
-Child names are unique among a parent's live children. A destroyed child gives
-up its name at once, so swapping one child for another under the same name is a
-destroy followed by a spawn, in the same tick:
+Child names are unique among a parent's live children. `spawnChild` or
+`addChild` under the name of a destroyed child replaces it, so swapping one
+child for another under the same name is a destroy followed by a spawn, in the
+same tick:
 
 ```typescript yage-group="children"
 class Shotgun extends Entity {}

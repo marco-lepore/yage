@@ -490,14 +490,13 @@ export class Entity {
   /**
    * Free `name` when its holder is already destroyed. Destruction is deferred,
    * so a destroyed child stays in the map until the end-of-frame flush; a
-   * respawn under the same name in that window takes the name over. The
-   * destroyed child keeps its `parent` link (its world transform still reads
-   * through the parent until it is torn down), and the flush detaches it by
-   * identity, so it never touches the new holder.
+   * spawn or add under the same name in that window replaces it. The
+   * destroyed child is detached here, so its world transform reads as local
+   * until the flush tears it down.
    */
   private _evictDestroyedChild(name: string): void {
-    const children = this._children;
-    if (children?.get(name)?._destroyed) children.delete(name);
+    const holder = this._children?.get(name);
+    if (holder?._destroyed) holder._detachFromParent();
   }
 
   /** Remove a named child. Returns the detached entity. */
@@ -906,7 +905,8 @@ export class Entity {
   /**
    * Internal: detach from whatever parent this entity has, without touching
    * children or activeness. Shared by `_performDestroy`, the pooled-child
-   * branch of `_destroyOwned`'s cascade, and `EntityPool.stow`, which parks a
+   * branch of `_destroyOwned`'s cascade, `_evictDestroyedChild` (a respawn
+   * replacing a destroyed child), and `EntityPool.stow`, which parks a
    * released member that picked up a parent mid-lease. Unlike `removeChild`,
    * this does not resync activeness — callers that need `activeSelf`
    * honoured against no parent still call `setActive`/`_resyncActive`
