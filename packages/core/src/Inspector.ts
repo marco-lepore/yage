@@ -258,6 +258,11 @@ interface UIElementLike {
 export interface EntitySnapshot {
   id: number;
   name: string;
+  /**
+   * Inspector-assigned id of the entity's scene — the same value as
+   * `getSceneStack()[].id` and `snapshot().scenes[].id`.
+   */
+  scene: string;
   tags: string[];
   components: string[];
   position?: { x: number; y: number };
@@ -268,6 +273,15 @@ export interface EntitySnapshot {
    * from "gone".
    */
   active: boolean;
+}
+
+/** Options for {@link Inspector.getEntities}. */
+export interface InspectorEntitiesOptions {
+  /**
+   * List the entities of every scene on the stack, bottom to top, instead of
+   * only the active (top) scene. Default `false`.
+   */
+  allScenes?: boolean;
 }
 
 /** Backward-compatible scene stack summary. */
@@ -1584,7 +1598,7 @@ export class Inspector {
   getEntity(nameOrId: string | number): EntitySnapshot | undefined {
     const entity = this.resolveEntity(nameOrId);
     if (!entity) return undefined;
-    return this.entityToQuerySnapshot(entity);
+    return this.entityToQuerySnapshot(entity, entity.scene);
   }
 
   /**
@@ -1620,14 +1634,26 @@ export class Inspector {
     return this.reflectComponentState(comp);
   }
 
-  /** Get all entities in the active scene as lightweight snapshots. */
-  getEntities(): EntitySnapshot[] {
-    const scene = this.engine.scenes.active;
-    if (!scene) return [];
+  /**
+   * Get the entities of the active (top) scene as lightweight snapshots,
+   * dormant ones included, destroyed excluded. With `allScenes: true`, list
+   * every scene on the stack, bottom to top, so entities of a paused scene
+   * under an overlay are visible too; each snapshot's `scene` tells them
+   * apart.
+   */
+  getEntities(options?: InspectorEntitiesOptions): EntitySnapshot[] {
+    const active = this.engine.scenes.active;
+    const scenes = options?.allScenes
+      ? this.engine.scenes.all
+      : active
+        ? [active]
+        : [];
     const result: EntitySnapshot[] = [];
-    for (const entity of scene.getEntities()) {
-      if (!entity.isDestroyed) {
-        result.push(this.entityToQuerySnapshot(entity));
+    for (const scene of scenes) {
+      for (const entity of scene.getEntities()) {
+        if (!entity.isDestroyed) {
+          result.push(this.entityToQuerySnapshot(entity, scene));
+        }
       }
     }
     return result;
@@ -2426,11 +2452,12 @@ export class Inspector {
     return undefined;
   }
 
-  private entityToQuerySnapshot(entity: Entity): EntitySnapshot {
+  private entityToQuerySnapshot(entity: Entity, scene: Scene): EntitySnapshot {
     const transform = this.getTransform(entity);
     const snapshot: EntitySnapshot = {
       id: entity.id,
       name: entity.name,
+      scene: this.getSceneId(scene),
       tags: [...entity.tags].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       components: [...entity.getAll()]
         .map((component) => component.constructor.name)

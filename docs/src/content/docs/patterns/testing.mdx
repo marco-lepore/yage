@@ -422,7 +422,7 @@ if (lantern) {
 | `snapshot()` | Full engine snapshot — frame, scene stack, entity/system counts, errors, plus per-scene entity detail under `scenes`, camera, and input state |
 | `getSceneStack()` | All scenes with their pause state and entity counts |
 | `getEntityCount()` | Total entities across the stack, excluding destroyed entities and including inactive ones |
-| `getEntities()` | Every entity in the active scene — `id`, `name`, `tags`, `components`, `position` |
+| `getEntities(options?)` | Every entity in the active scene — `id`, `name`, `scene`, `tags`, `components`, `position`. Pass `{ allScenes: true }` for every scene on the stack |
 | `getEntity(nameOrId)` | One entity, addressed by name or by entity id |
 | `getEntityPosition(nameOrId)` | Shortcut: `Transform` position for that entity |
 | `hasComponent(nameOrId, componentName)` | Boolean: does that entity have this component? |
@@ -445,6 +445,20 @@ strings in `components` (not class references), so filtering by component
 type is a client-side `.filter()` on `e.components.includes("Health")`. The
 same applies to `tags` — filter client-side rather than expecting a built-in
 `getEntitiesByTag`.
+
+By default `getEntities()` lists only the active scene, the one on top of the
+stack. While a pause menu or dialog scene sits on top, the gameplay entities
+under it are left out. Pass `{ allScenes: true }` to list every scene on the
+stack, bottom to top. Each snapshot's `scene` is the id of the scene it
+belongs to, the same id `getSceneStack()` reports:
+
+```typescript yage-context="browser"
+const inspector = window.__yage__.inspector;
+const [game] = inspector.getSceneStack();
+const gameEntities = inspector
+  .getEntities({ allScenes: true })
+  .filter((e) => e.scene === game?.id);
+```
 
 To assert what is actually *rendered* — not just the entity origin or the
 component's reflected state — read the **render facet** off a world-scene

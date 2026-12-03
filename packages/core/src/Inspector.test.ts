@@ -737,6 +737,53 @@ describe("Inspector", () => {
     expect(inspector.getEntities()).toEqual([]);
   });
 
+  it("getEntities lists only the active scene by default", async () => {
+    const { inspector, scenes } = setup();
+    const game = new TestScene("game");
+    const pause = new TestScene("pause");
+    await scenes.push(game);
+    game.spawn("player");
+    await scenes.push(pause);
+    pause.spawn("menu");
+
+    expect(inspector.getEntities().map((e) => e.name)).toEqual(["menu"]);
+  });
+
+  it("getEntities with allScenes lists every scene bottom to top", async () => {
+    const { inspector, scenes } = setup();
+    const game = new TestScene("game");
+    const pause = new TestScene("pause");
+    await scenes.push(game);
+    game.spawn("player");
+    const doomed = game.spawn("doomed");
+    await scenes.push(pause);
+    pause.spawn("menu");
+    doomed.destroy();
+
+    const entities = inspector.getEntities({ allScenes: true });
+    const [gameId, pauseId] = inspector.getSceneStack().map((s) => s.id);
+    expect(entities.map((e) => [e.name, e.scene])).toEqual([
+      ["player", gameId],
+      ["menu", pauseId],
+    ]);
+  });
+
+  it("getEntities with allScenes returns empty when no scene", () => {
+    const { inspector } = setup();
+    expect(inspector.getEntities({ allScenes: true })).toEqual([]);
+  });
+
+  it("getEntity reports the scene of an entity found by id", async () => {
+    const { inspector, scenes } = setup();
+    const game = new TestScene("game");
+    await scenes.push(game);
+    const player = game.spawn("player");
+    await scenes.push(new TestScene("pause"));
+
+    const gameId = inspector.getSceneStack()[0]?.id;
+    expect(inspector.getEntity(player.id)?.scene).toBe(gameId);
+  });
+
   it("getSceneStack returns stack info", async () => {
     const { inspector, scenes } = setup();
     const game = new TestScene("game");
