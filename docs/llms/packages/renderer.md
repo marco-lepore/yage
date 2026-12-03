@@ -116,7 +116,7 @@ await engine.start();
 ```
 
 - A face that fails to load, or that no `@font-face` rule declares, logs a dev warning and the engine starts anyway; texts in it draw in a fallback until it loads.
-- An entry with an empty `family`, a weight outside 1–1000 or non-finite, or an empty `style` throws when the plugin is constructed, naming `fonts[i]`.
+- `weight` is a number or numeric string from 1 to 1000, or `"normal"`, `"bold"`, `"bolder"`, `"lighter"`. `style` is `"normal"`, `"italic"`, `"oblique"` or `"oblique <angle>deg"` (angle from -90 to 90). An empty `family` or any other weight or style throws when the plugin is constructed, naming `fonts[i].family`, `.weight` or `.style`.
 - Ignored on a page without `document.fonts`.
 - **A face that loads later is picked up.** The renderer listens for `document.fonts` `loadingdone` and re-measures and redraws every canvas `Text` (a `TextComponent`, a `UIText`, the texts in a render target's source) whose `fontFamily` names the loaded face. A `UIText`'s layout runs again with the new size, and a truncated string is cut again. Bitmap texts are not affected. A split text (`SplitTextComponent`, `UISplitText`) redraws its glyphs but keeps their positions; call `resplit()` after the face loads.
 

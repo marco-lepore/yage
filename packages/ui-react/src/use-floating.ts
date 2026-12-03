@@ -46,7 +46,10 @@ export function useFloating(opts: UseFloatingOptions): UseFloatingResult {
     h.setReference(() => triggerRef.current);
     // Lay out the reconciler roots portaled into the float container. Kept
     // reconciler-specific here so the shared overlay stays framework-agnostic.
-    h.setLayout((mw) => layoutFloat(getRootInstances(h.container) ?? [], mw));
+    // Passing the roots lets the overlay lay them out again when one has a
+    // layout change pending that no render caused (a font that loaded).
+    const roots = () => getRootInstances(h.container) ?? [];
+    h.setLayout((mw) => layoutFloat(roots(), mw), roots);
     setHandle(h);
     return () => {
       h.release();

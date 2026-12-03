@@ -130,8 +130,15 @@ export interface RendererConfig {
 export interface RendererFontFace {
   /** The `font-family` name its `@font-face` rule declares, such as `"Inter"`. */
   family: string;
-  /** The weight to load, `400` or `"bold"` for example. Default `"normal"`. */
+  /**
+   * The weight to load: a number from 1 to 1000 (or the same number as a
+   * string), or `"normal"`, `"bold"`, `"bolder"` or `"lighter"`. Default
+   * `"normal"`.
+   */
   weight?: number | string;
-  /** The style to load, `"normal"` or `"italic"`. Default `"normal"`. */
+  /**
+   * The style to load: `"normal"`, `"italic"`, `"oblique"` or
+   * `"oblique <angle>deg"` with an angle from -90 to 90. Default `"normal"`.
+   */
   style?: string;
 }

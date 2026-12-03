@@ -84,7 +84,11 @@ const { mocks } = vi.hoisted(() => {
 
 vi.mock("pixi.js", () => ({ Container: mocks.MockContainer }));
 
-import { FloatingOverlay, FloatingOverlayKey } from "./floating.js";
+import {
+  FloatingOverlay,
+  FloatingOverlayKey,
+  layoutFloat,
+} from "./floating.js";
 import { attachTooltip } from "./attachTooltip.js";
 import { UISurface } from "./UISurface.js";
 import type { UIElement } from "./types.js";
@@ -281,6 +285,76 @@ describe("attachTooltip", () => {
     handle.invalidateLayout();
     overlay.update(VIEWPORT);
     expect(handle.container.position.x).toBe(initialX - 40);
+  });
+
+  /** Content whose Yoga node reports a pending change until laid out. */
+  function makeChangingContent(): {
+    element: UIElement;
+    layouts: () => number;
+    change: () => void;
+  } {
+    const element = makeContent(80, 24);
+    (element.displayObject as unknown as { visible: boolean }).visible = true;
+    let dirty = true;
+    let layouts = 0;
+    Object.assign(element.yogaNode, {
+      isDirty: () => dirty,
+      calculateLayout: () => {
+        dirty = false;
+        layouts++;
+      },
+    });
+    return {
+      element,
+      layouts: () => layouts,
+      change: () => {
+        dirty = true;
+      },
+    };
+  }
+
+  it("lays content out again when one of its elements has a change pending", () => {
+    makeScene(overlay);
+    const anchor = makeAnchor();
+    const handle = overlay.acquire();
+    const content = makeChangingContent();
+    handle.setContent(content.element);
+    handle.setReference(() => anchor);
+    handle.setActive(true);
+
+    overlay.update(VIEWPORT);
+    overlay.update(VIEWPORT);
+    expect(content.layouts()).toBe(1);
+
+    // A UIText inside measures again (its font loaded): Yoga marks it dirty.
+    content.change();
+    overlay.update(VIEWPORT);
+    expect(content.layouts()).toBe(2);
+    overlay.update(VIEWPORT);
+    expect(content.layouts()).toBe(2);
+  });
+
+  it("reads the elements a layout callback names for a pending change", () => {
+    makeScene(overlay);
+    const anchor = makeAnchor();
+    const handle = overlay.acquire();
+    const content = makeChangingContent();
+    const layout = vi.fn(() => layoutFloat([content.element], undefined));
+    handle.setLayout(layout, () => [content.element]);
+    handle.setReference(() => anchor);
+    handle.setActive(true);
+
+    overlay.update(VIEWPORT);
+    content.change();
+    overlay.update(VIEWPORT);
+    expect(layout).toHaveBeenCalledTimes(2);
+
+    // Without the elements the overlay cannot see the change.
+    handle.setLayout(layout);
+    overlay.update(VIEWPORT);
+    content.change();
+    overlay.update(VIEWPORT);
+    expect(layout).toHaveBeenCalledTimes(3);
   });
 
   it("setContent shows a UI element and destroys it on replace and release", () => {

@@ -147,6 +147,35 @@ function fontShorthand(face: RendererFontFace): string {
   return `${style} ${String(weight)} 16px "${family}"`;
 }
 
+const WEIGHT_KEYWORDS = new Set(["normal", "bold", "bolder", "lighter"]);
+const CSS_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+
+/** Whether `value` is a font weight the CSS `font` shorthand accepts. */
+function isFontWeight(value: unknown): boolean {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 1 && value <= 1000;
+  }
+  if (typeof value !== "string") return false;
+  const text = value.trim().toLowerCase();
+  if (WEIGHT_KEYWORDS.has(text)) return true;
+  if (!CSS_NUMBER.test(text)) return false;
+  const number = Number(text);
+  return number >= 1 && number <= 1000;
+}
+
+/** Whether `value` is a font style the CSS `font` shorthand accepts. */
+function isFontStyle(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const text = value.trim().toLowerCase();
+  if (text === "normal" || text === "italic" || text === "oblique") {
+    return true;
+  }
+  const oblique = /^oblique\s+(\S+)deg$/.exec(text);
+  if (!oblique?.[1] || !CSS_NUMBER.test(oblique[1])) return false;
+  const angle = Number(oblique[1]);
+  return angle >= -90 && angle <= 90;
+}
+
 /**
  * Validate `RendererConfig.fonts` before anything is created, so a bad entry
  * throws naming the entry instead of failing later in the browser.
@@ -171,23 +200,14 @@ export function validateFontFaces(fonts: unknown): void {
         `${at}.family must be a non-empty font family name, got ${JSON.stringify(family)}.`,
       );
     }
-    if (weight !== undefined) {
-      const valid =
-        typeof weight === "number"
-          ? Number.isFinite(weight) && weight >= 1 && weight <= 1000
-          : typeof weight === "string" && weight.trim() !== "";
-      if (!valid) {
-        throw new Error(
-          `${at}.weight must be a CSS font weight (1 to 1000, "normal" or "bold"), got ${typeof weight === "string" ? JSON.stringify(weight) : String(weight)}.`,
-        );
-      }
-    }
-    if (
-      style !== undefined &&
-      (typeof style !== "string" || style.trim() === "")
-    ) {
+    if (weight !== undefined && !isFontWeight(weight)) {
       throw new Error(
-        `${at}.style must be a CSS font style ("normal" or "italic"), got ${JSON.stringify(style)}.`,
+        `${at}.weight must be a CSS font weight: a number from 1 to 1000, or "normal", "bold", "bolder" or "lighter", got ${typeof weight === "string" ? JSON.stringify(weight) : String(weight)}.`,
+      );
+    }
+    if (style !== undefined && !isFontStyle(style)) {
+      throw new Error(
+        `${at}.style must be a CSS font style: "normal", "italic", "oblique" or "oblique <angle>deg" with an angle from -90 to 90, got ${typeof style === "string" ? JSON.stringify(style) : String(style)}.`,
       );
     }
   });

@@ -356,10 +356,12 @@ build on this exact overlay — see the
 [React UI guide](/guides/ui-react/).
 
 The overlay reuses a floating element's layout while its trigger, config,
-and viewport stay the same. If you change the content element's children or
-text, call `handle.invalidateLayout()` so the next overlay update measures
-and positions it again. React floating content does
-this automatically through its normal render update.
+and viewport stay the same. A change inside the content element, such as
+new text or a font that finished loading, makes the next overlay update
+measure and position it again. If you lay content out with your own
+`setLayout` callback, pass the elements it lays out as the second argument
+so the overlay sees their changes too, or call `handle.invalidateLayout()`
+after changing them. React floating content does this automatically.
 
 ## Text
 

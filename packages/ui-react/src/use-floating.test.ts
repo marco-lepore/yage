@@ -82,4 +82,37 @@ describe("useFloating", () => {
 
     act(() => root.unmount());
   });
+
+  it("hands the overlay the portaled roots so it sees their pending layout", async () => {
+    const { getRootInstances } = await import("./reconciler.js");
+    const overlay = {
+      acquire: () => mocks.handle,
+    };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    function Probe() {
+      useFloating({ open: true });
+      return null;
+    }
+
+    act(() => {
+      root.render(
+        createElement(
+          FloatingOverlayCtx.Provider,
+          { value: overlay as never },
+          createElement(Probe),
+        ),
+      );
+    });
+    const call = mocks.handle.setLayout.mock.calls[0] as unknown[];
+    const elements = call[1] as () => unknown[];
+    const portaled = [{}];
+    vi.mocked(getRootInstances).mockReturnValueOnce(portaled as never);
+    expect(elements()).toBe(portaled);
+    expect(getRootInstances).toHaveBeenLastCalledWith(mocks.handle.container);
+
+    act(() => root.unmount());
+  });
 });

@@ -259,7 +259,11 @@ await engine.start();
 ```
 
 Each entry is `{ family, weight?, style? }`, with `weight` and `style`
-defaulting to `"normal"`. `engine.start()` waits until every listed face
+defaulting to `"normal"`. A weight is a number from 1 to 1000 (or the same
+number as a string), or `"normal"`, `"bold"`, `"bolder"` or `"lighter"`. A
+style is `"normal"`, `"italic"`, `"oblique"` or an oblique angle such as
+`"oblique 10deg"`. Any other value throws when the plugin is created, and
+the error names the entry. `engine.start()` waits until every listed face
 has loaded. Then set `fontFamily: "Inter"` in a text style as usual.
 
 If a face fails to load, or no stylesheet declares it, a warning appears

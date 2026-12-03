@@ -187,16 +187,76 @@ describe("validateFontFaces", () => {
 
   it("rejects a non-finite or out-of-range weight", () => {
     expect(() => validateFontFaces([{ family: "Inter", weight: NaN }])).toThrow(
-      'RendererPlugin: fonts[0].weight must be a CSS font weight (1 to 1000, "normal" or "bold"), got NaN',
+      'RendererPlugin: fonts[0].weight must be a CSS font weight: a number from 1 to 1000, or "normal", "bold", "bolder" or "lighter", got NaN',
     );
     expect(() => validateFontFaces([{ family: "Inter", weight: 0 }])).toThrow(
       "fonts[0].weight",
     );
   });
 
-  it("rejects an empty style", () => {
-    expect(() => validateFontFaces([{ family: "Inter", style: "" }])).toThrow(
-      "fonts[0].style",
+  it("accepts the CSS weight keywords and numeric weight strings", () => {
+    for (const weight of ["normal", "bold", "bolder", "lighter", "BOLD"]) {
+      expect(() =>
+        validateFontFaces([{ family: "Inter", weight }]),
+      ).not.toThrow();
+    }
+    for (const weight of ["1", "400", "450.5", "1000"]) {
+      expect(() =>
+        validateFontFaces([{ family: "Inter", weight }]),
+      ).not.toThrow();
+    }
+  });
+
+  it("rejects a weight string that is no CSS weight, naming the entry", () => {
+    expect(() =>
+      validateFontFaces([
+        { family: "Inter" },
+        { family: "Inter", weight: "1001" },
+      ]),
+    ).toThrow("RendererPlugin: fonts[1].weight must be a CSS font weight");
+    for (const weight of ["0", "heavy", "", "400px", "4e2"]) {
+      expect(() => validateFontFaces([{ family: "Inter", weight }])).toThrow(
+        `fonts[0].weight must be a CSS font weight: a number from 1 to 1000, or "normal", "bold", "bolder" or "lighter", got ${JSON.stringify(weight)}`,
+      );
+    }
+  });
+
+  it("accepts the CSS styles, oblique with an angle included", () => {
+    for (const style of [
+      "normal",
+      "italic",
+      "oblique",
+      "oblique 10deg",
+      "Oblique -14.5deg",
+    ]) {
+      expect(() =>
+        validateFontFaces([{ family: "Inter", style }]),
+      ).not.toThrow();
+    }
+  });
+
+  it("rejects a style that is no CSS style, naming the entry", () => {
+    expect(() =>
+      validateFontFaces([
+        { family: "Inter" },
+        { family: "Inter", style: "banana" },
+      ]),
+    ).toThrow(
+      'RendererPlugin: fonts[1].style must be a CSS font style: "normal", "italic", "oblique" or "oblique <angle>deg" with an angle from -90 to 90, got "banana"',
+    );
+    for (const style of [
+      "",
+      "oblique 91deg",
+      "oblique deg",
+      "italic 10deg",
+      "oblique 10",
+    ]) {
+      expect(() => validateFontFaces([{ family: "Inter", style }])).toThrow(
+        "fonts[0].style",
+      );
+    }
+    expect(() => validateFontFaces([{ family: "Inter", style: 3 }])).toThrow(
+      "fonts[0].style must be a CSS font style",
     );
   });
 });

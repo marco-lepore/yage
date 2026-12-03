@@ -1158,8 +1158,12 @@ For custom popovers / menus, use the lower-level pieces directly:
   builds content outside `@yagejs/ui` elements (the React layer portals
   into it).
   The overlay caches layout while the reference geometry, config, and
-  viewport stay the same. Call `invalidateLayout()` after changing the
-  content element's children or text.
+  viewport stay the same, and lays the float out again when an element of
+  its content has a layout change pending (its Yoga node is dirty, as after
+  a `UIText` changes or its font loads). `setLayout(fn, elements?)` takes
+  the elements `fn` lays out so that check covers them; call
+  `invalidateLayout()` after changing content a layout callback lays out
+  without naming its elements.
   `FloatingOverlayKey` is a scene-scoped `ServiceKey`; resolve it on the
   scene first, then call `acquire()` on the resulting `FloatingOverlay`.
 - `computePosition(reference, floating, viewport, config)` — the pure

@@ -49,14 +49,23 @@ export interface FloatingHandle {
    * `maxWidth` (`undefined` → natural width). Returns the stacked size. The
    * React side feeds reconciler roots through `layoutFloat`; the imperative
    * side lays out the node it parented in.
+   *
+   * `elements` returns the UI elements `fn` lays out. When one of them
+   * reports a pending layout change (its Yoga node is dirty, as after a
+   * `UIText` measures again because its font loaded), the next overlay update
+   * lays the float out again without an {@link invalidateLayout} call.
    */
-  setLayout(fn: (maxWidth: number | undefined) => Dimensions): void;
+  setLayout(
+    fn: (maxWidth: number | undefined) => Dimensions,
+    elements?: () => readonly UIElement[],
+  ): void;
   /**
    * Re-run content layout on the next overlay update.
    *
-   * Call this after changing content without replacing the layout callback.
-   * Trigger movement, viewport changes, config changes, and reopening are
-   * detected automatically.
+   * Call this after changing content the overlay cannot see change: a layout
+   * callback whose elements were not passed to {@link setLayout}. Trigger
+   * movement, viewport changes, config changes, reopening and a pending
+   * layout change in the content's elements are detected automatically.
    */
   invalidateLayout(): void;
   /** Show/position (`true`) or hide (`false`) without releasing. */
@@ -73,6 +82,8 @@ interface Entry {
   getReference: () => UIElement | null;
   config: FloatConfig;
   layout: (maxWidth: number | undefined) => Dimensions;
+  /** The elements `layout` lays out, read for a pending layout change. */
+  elements: () => readonly UIElement[];
   active: boolean;
   z: number;
   dirty: boolean;
@@ -84,6 +95,22 @@ interface Entry {
 const OVERLAY_LAYER = "ui-overlay";
 const OVERLAY_LAYER_ORDER = 1_000_000;
 const EMPTY_SIZE: Dimensions = { width: 0, height: 0 };
+const NO_ELEMENTS = (): readonly UIElement[] => [];
+
+/**
+ * Whether a shown element of the float has a layout change pending. Yoga
+ * marks a node and its ancestors dirty when the node's content changes, and
+ * `layoutFloat` clears the flag; hidden elements are skipped there, so they
+ * are skipped here too.
+ */
+function contentNeedsLayout(elements: readonly UIElement[]): boolean {
+  for (const element of elements) {
+    if (element.displayObject.visible && element.yogaNode.isDirty()) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** Destroy an entry's content element, then its container. */
 function disposeEntry(entry: Entry): void {
@@ -152,6 +179,7 @@ export class FloatingOverlay {
       getReference: () => null,
       config: {},
       layout: () => EMPTY_SIZE,
+      elements: NO_ELEMENTS,
       active: false,
       z: 0,
       dirty: true,
@@ -169,6 +197,7 @@ export class FloatingOverlay {
         entry.content = element;
         container.addChild(element.displayObject);
         entry.layout = (mw) => layoutFloat([element], mw);
+        entry.elements = () => [element];
         entry.dirty = true;
       },
       setReference: (get) => {
@@ -179,8 +208,9 @@ export class FloatingOverlay {
         entry.config = { ...cfg };
         entry.dirty = true;
       },
-      setLayout: (fn) => {
+      setLayout: (fn, elements) => {
         entry.layout = fn;
+        entry.elements = elements ?? NO_ELEMENTS;
         entry.dirty = true;
       },
       invalidateLayout: () => {
@@ -223,6 +253,7 @@ export class FloatingOverlay {
       const triggerRect = this.currentReferenceRect;
       const inputsChanged =
         e.dirty ||
+        contentNeedsLayout(e.elements()) ||
         !sameRect(e.referenceRect, triggerRect) ||
         e.viewportWidth !== viewport.width ||
         e.viewportHeight !== viewport.height;
