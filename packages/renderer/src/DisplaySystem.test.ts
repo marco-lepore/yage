@@ -392,6 +392,22 @@ describe("DisplaySystem", () => {
       warn.mockRestore();
     });
 
+    it("reads the build mode once, when the component is built", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.stubEnv("NODE_ENV", "production");
+      let sprite: InstanceType<typeof mocks.MockContainer>;
+      try {
+        sprite = spriteEntity().sprite;
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      system.update();
+      sprite.scale.set(2, 2);
+      system.update();
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
     it("stays silent in a production build", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       vi.stubEnv("NODE_ENV", "production");

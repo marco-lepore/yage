@@ -173,8 +173,11 @@ export abstract class VisualComponent extends Component implements SortSource {
    * to catch a write that bypassed the Transform.
    */
   private _lastPose: number[] | undefined;
-  /** Whether the overwritten-pose development warning has fired. */
-  private _warnedPoseWrite = false;
+  /**
+   * Whether pose writes check for a change made outside the Transform: set in
+   * development builds, cleared once the warning has fired.
+   */
+  private _watchPose = isDev();
 
   constructor(layer: string | undefined) {
     super();
@@ -469,12 +472,11 @@ export abstract class VisualComponent extends Component implements SortSource {
     scaleY: number,
   ): void {
     const object = this.renderObject;
-    const watch = isDev() && !this._warnedPoseWrite;
-    if (watch) this.warnIfPoseChangedOutside();
+    if (this._watchPose) this.warnIfPoseChangedOutside();
     object.position.set(x, y);
     object.rotation = rotation;
     object.scale.set(scaleX, scaleY);
-    if (watch) this.recordPose();
+    if (this._watchPose) this.recordPose();
   }
 
   /**
@@ -492,7 +494,7 @@ export abstract class VisualComponent extends Component implements SortSource {
     object.rotation += modifiers.rotationOffset;
     object.scale.x *= modifiers.scaleFactor.x;
     object.scale.y *= modifiers.scaleFactor.y;
-    if (isDev() && !this._warnedPoseWrite) this.recordPose();
+    if (this._watchPose) this.recordPose();
   }
 
   /**
@@ -515,7 +517,7 @@ export abstract class VisualComponent extends Component implements SortSource {
     if (this._renderAboveEffects) tree.renderAboveEffects(this.renderObject);
     // Start the overwritten-pose check from the pose the object has now, so a
     // write made during setup, before the first pose write, is caught too.
-    if (isDev() && !this._warnedPoseWrite) this.recordPose();
+    if (this._watchPose) this.recordPose();
     // A component is never effectively enabled during `onAdd` — `onEnable`
     // runs right after, and only for an active entity. Start hidden so a
     // component added to a dormant entity doesn't inherit Pixi's
@@ -610,7 +612,7 @@ export abstract class VisualComponent extends Component implements SortSource {
       changed.push("scale");
     }
     if (changed.length === 0) return;
-    this._warnedPoseWrite = true;
+    this._watchPose = false;
     this._lastPose = undefined;
     devWarn(
       `${this.constructor.name} on entity "${this.entity.name}": its render ` +
