@@ -41,7 +41,8 @@ gamepad codes (see [Gamepad](#gamepad) below).
 The map is read, never kept: `actions`, `setActionMap` and `loadBindings` copy
 every key list. They accept a readonly map (`ActionMapInput`), so a catalog
 declared once and shared across scenes can be `as const`. The `groups` table,
-`setGroups` and `setActiveGroups` take readonly arrays too:
+`setGroups`, `setActiveGroups` and `preventDefaultKeys` take readonly arrays
+too:
 
 ```typescript yage-context="engine"
 import { InputPlugin } from "@yagejs/input";

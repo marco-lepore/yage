@@ -28,7 +28,7 @@ Registers `InputManagerKey` in `EngineContext`.
 
 `actions`, `setActionMap(map)` and `loadBindings(map)` take `ActionMapInput`, a
 readonly map of action name to key codes, so a shared catalog declared `as
-const` or frozen passes straight in:
+const` or frozen is accepted without a copy:
 
 ```ts yage-context="engine"
 import { InputPlugin } from "@yagejs/input";
@@ -684,7 +684,7 @@ input.isGroupEnabled("gameplay");
 
 Ungrouped actions are always active. An action active in any enabled group remains active.
 
-The `groups` config, `setGroups(groups)` and `setActiveGroups(names)` take readonly arrays, so an `as const` table passes straight in.
+The `groups` config, `setGroups(groups)`, `setActiveGroups(names)` and the `preventDefaultKeys` config take readonly arrays, so a table declared `as const` is accepted without a copy.
 
 A disabled group still holds its keys: `getActionsForKey(code)` lists them, and a key a host delivers for a disabled action is taken and does nothing.
 

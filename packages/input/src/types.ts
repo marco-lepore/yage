@@ -100,7 +100,7 @@ export interface InputConfig {
   /** Input groups: group name -> array of action names belonging to it. */
   groups?: Readonly<Record<string, readonly string[]>>;
   /** Key codes to call preventDefault() on (default: none). */
-  preventDefaultKeys?: string[];
+  preventDefaultKeys?: readonly string[];
   /**
    * Optional override for the renderer service key. When omitted, InputPlugin
    * auto-resolves `RendererAdapterKey` — the canonical `@yagejs/renderer`
