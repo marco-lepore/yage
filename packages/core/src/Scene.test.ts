@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Scene } from "./Scene.js";
 import { Component } from "./Component.js";
 import {
@@ -539,6 +539,88 @@ describe("Scene", () => {
       const e = scene.spawn(DefaultedSetup, {}, { key: "defaulted" });
       expect(e.key).toBe("defaulted");
       expect(e.received).toEqual({});
+    });
+
+    describe("an options-shaped second argument for a setup that takes params", () => {
+      class Stamp extends Entity {
+        received: unknown = "unset";
+        override setup(params: { key: string }): void {
+          this.received = params;
+        }
+      }
+
+      let warn: ReturnType<typeof vi.spyOn>;
+      beforeEach(() => {
+        warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      });
+      afterEach(() => {
+        warn.mockRestore();
+      });
+
+      it("still routes it to options, and warns once per class in dev", () => {
+        const { scene } = createMockScene();
+
+        const first = scene.spawn(Stamp, { key: "stamp-1" });
+        scene.spawn(Stamp, { key: "stamp-2" });
+
+        expect(first.key).toBe("stamp-1");
+        expect(first.received).toBeUndefined();
+        expect(warn).toHaveBeenCalledTimes(1);
+        const message = String(warn.mock.calls[0]?.[0]);
+        expect(message).toContain("spawn(Stamp, { key })");
+        expect(message).toContain("Stamp.setup() receives undefined");
+      });
+
+      it("warns through spawnChild too", () => {
+        class ChildStamp extends Stamp {}
+        const { scene } = createMockScene();
+        const parent = scene.spawn("parent");
+
+        parent.spawnChild("stamp", ChildStamp, { key: "child-stamp" });
+
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0]?.[0])).toContain("spawn(ChildStamp");
+      });
+
+      it("does not warn for the 3-arg form", () => {
+        class ThreeArgStamp extends Stamp {}
+        const { scene } = createMockScene();
+
+        const e = scene.spawn(
+          ThreeArgStamp,
+          { key: "setup-key" },
+          { key: "entity-key" },
+        );
+
+        expect(e.received).toEqual({ key: "setup-key" });
+        expect(e.key).toBe("entity-key");
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it("does not warn when setup() declares no parameter, or a defaulted one", () => {
+        class NoParam extends Entity {
+          override setup(): void {}
+        }
+        const { scene } = createMockScene();
+
+        scene.spawn(NoParam, { key: "no-param" });
+        scene.spawn(DefaultedSetup, { key: "defaulted-only" } as never);
+        scene.spawn(Plain, { key: "plain" });
+
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it("does not warn in a production build", () => {
+        vi.stubEnv("NODE_ENV", "production");
+        try {
+          class ProdStamp extends Stamp {}
+          const { scene } = createMockScene();
+          scene.spawn(ProdStamp, { key: "prod" });
+          expect(warn).not.toHaveBeenCalled();
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
     });
 
     it("duplicate key throws and leaves no orphan entity in the scene", () => {

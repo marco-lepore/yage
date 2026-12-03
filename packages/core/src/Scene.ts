@@ -26,6 +26,7 @@ import type { ComponentClass } from "./types.js";
 import type { SpawnBatch } from "./SpawnBatch.js";
 import { SpawnBatchRunner } from "./SpawnBatch.js";
 import { isolate } from "./internal/isolate.js";
+import { devWarn } from "./internal/dev.js";
 import { lazyRefPrototype } from "./internal/lazyRef.js";
 
 /**
@@ -45,8 +46,10 @@ export interface SpawnOptions {
    * Heads-up: don't name a top-level setup-params field `key`. The 2-arg
    * `spawn(Class, X)` form looks at `X`'s shape to disambiguate params from
    * options — an `X` whose only own keys are SpawnOptions fields routes
-   * to options. If your params shape clashes (e.g. `setup(p: { key: number })`),
-   * use the explicit 3-arg form `spawn(Class, params, options)`.
+   * to options. If your params shape clashes (e.g. `setup(p: { key: string })`),
+   * use the explicit 3-arg form `spawn(Class, params, options)`. In dev
+   * builds, routing such an `X` past a `setup()` that declares a parameter
+   * without a default logs a warning once per class.
    */
   key?: string;
 
@@ -158,6 +161,34 @@ function _looksLikeSpawnOptions(v: unknown): v is SpawnOptions {
     if (!_SPAWN_OPTION_KEYS.has(k)) return false;
   }
   return true;
+}
+
+/** Classes already warned about by {@link _warnOptionsForSetupParam}. */
+const _optionsRoutedPastSetupWarned = new WeakSet<object>();
+
+/**
+ * Dev warning for the one case the shape check and the types disagree on: a
+ * 2-arg `spawn(Class, X)` whose `X` has only SpawnOptions fields, for a class
+ * whose `setup()` declares a parameter without a default (`setup.length >=
+ * 1`). The type accepts `X` as params when the params type has those fields,
+ * but the runtime routes it to options and `setup()` receives `undefined`.
+ * Once per class.
+ */
+function _warnOptionsForSetupParam(
+  Ctor: new () => Entity,
+  setupArity: number,
+  value: SpawnOptions,
+): void {
+  if (setupArity < 1 || _optionsRoutedPastSetupWarned.has(Ctor)) return;
+  _optionsRoutedPastSetupWarned.add(Ctor);
+  const fields = Object.keys(value).join(", ");
+  devWarn(
+    `spawn(${Ctor.name}, { ${fields} }): an object with only SpawnOptions ` +
+      `fields is used as options, so ${Ctor.name}.setup() receives undefined, ` +
+      `although setup() declares a parameter. Pass params and options separately: ` +
+      `spawn(${Ctor.name}, params, { ${fields} }), or ` +
+      `spawn(${Ctor.name}, undefined, { ${fields} }) when no params are meant.`,
+  );
 }
 
 /**
@@ -427,7 +458,9 @@ export abstract class Scene {
    * entity stays in the scene with whatever setup had added so far.
    *
    * Don't name a top-level setup-params field `key` — the shape check would
-   * misroute it. If you must, use the 3-arg form.
+   * misroute it. If you must, use the 3-arg form. In dev builds, an
+   * options-shaped `X` routed past a `setup()` that declares a parameter
+   * without a default logs a warning, once per class.
    */
   spawn(name?: string, options?: SpawnOptions): Entity;
   /**
@@ -460,8 +493,8 @@ export abstract class Scene {
     // Class-based spawn: argument is a constructor function for an Entity subclass
     if (typeof nameOrBlueprintOrClass === "function") {
       const Ctor = nameOrBlueprintOrClass;
-      const hasSetup =
-        typeof (Ctor.prototype as { setup?: unknown }).setup === "function";
+      const setupFn = (Ctor.prototype as { setup?: unknown }).setup;
+      const hasSetup = typeof setupFn === "function";
 
       let params: unknown;
       let options: SpawnOptions | undefined;
@@ -480,7 +513,13 @@ export abstract class Scene {
         //   - setup(params = {}) with `spawn(Class, { key })` → options ✓
         //   - setup() with `spawn(Class, { key })` → options ✓
         // For setup-bearing classes whose params type happens to have ONLY
-        // a top-level `key` field, the user must use the 3-arg form.
+        // a top-level `key` field, the user must use the 3-arg form; a setup
+        // that declares a parameter without a default gets a dev warning.
+        _warnOptionsForSetupParam(
+          Ctor,
+          (setupFn as (...args: unknown[]) => unknown).length,
+          paramsOrOptions,
+        );
         options = paramsOrOptions;
       } else {
         // Setup exists and 2nd arg has params-shaped content (e.g.

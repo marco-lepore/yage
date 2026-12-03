@@ -52,6 +52,16 @@ the third argument is whatever the entity's `setup(params)` accepts (here,
 `Chest.setup({ content })` defined further down on this page), and the fourth
 is the spawn options object.
 
+With two arguments, `spawn(Class, X)` reads `X` by its shape: an object whose
+only fields are `key` or `active` is the spawn options object, whatever the
+class's `setup()` accepts. So a setup params type with its own top-level `key`
+field never reaches `setup()` through the two-argument form, and `setup()`
+receives `undefined`. Pass it with the three-argument form,
+`scene.spawn(Stamp, { key: "seal" }, { key: "stamps/seal" })`, or rename the
+field. In development builds YAGE logs a warning, once per class, when an
+object of that shape is used as options for a `setup()` that declares a
+parameter without a default.
+
 Look it up later, anywhere in the scene:
 
 ```typescript yage-group="world" yage-file="lookup.ts" yage-context="scene"
