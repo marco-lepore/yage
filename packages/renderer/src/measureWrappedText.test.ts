@@ -355,4 +355,34 @@ describe("measureWrappedText with the drawn style", () => {
     });
     expect(m.lineCount).toBe(1);
   });
+
+  it("wraps at a wrap width inherited from the engine default, like the drawn text", () => {
+    const text = "aaaa ".repeat(8).trim();
+    setDefaultTextStyle({ wordWrapWidth: 80 });
+    const style: TextStyle = { fontSize: 16, lineHeight: 20, wordWrap: true };
+    const m = measureWrappedText(text, { style });
+    const d = drawn(text, style);
+    expect(d.lines.length).toBeGreaterThan(1);
+    expect(m.lineCount).toBe(d.lines.length);
+    expect(m.width).toBe(d.width);
+    expect(m.height).toBe(d.height);
+  });
+
+  it("wraps when the engine default turns wordWrap on, like the drawn text", () => {
+    const text = "aaaa ".repeat(8).trim();
+    setDefaultTextStyle({ wordWrap: true, wordWrapWidth: 80 });
+    const style: TextStyle = { fontSize: 16 };
+    const m = measureWrappedText(text, { style });
+    expect(m.lineCount).toBe(drawn(text, style).lines.length);
+    expect(m.lineCount).toBeGreaterThan(1);
+  });
+
+  it("measures one line when the wordWrapWidth option is <= 0", () => {
+    const text = "aaaa ".repeat(8).trim();
+    const m = measureWrappedText(text, {
+      style: { fontSize: 16, wordWrap: true, wordWrapWidth: 40 },
+      wordWrapWidth: 0,
+    });
+    expect(m.lineCount).toBe(1);
+  });
 });

@@ -862,10 +862,10 @@ entity.add(new TextComponent({ text: "GAME OVER", style }));
 
 - `style?: TextStyle` — the same object the `TextComponent` / `UIText` `style` takes. Pass it whole: `fontWeight`, `fontStyle`, `letterSpacing`, `stroke`, `breakWords`, `whiteSpace` and `align` all change the drawn size.
 - `fontFamily?`, `fontSize?`, `lineHeight?` — override the matching `style` fields.
-- `wordWrapWidth?: number` — wrap width in px; overrides `style`. Omitted, the text wraps only when `style.wordWrap` is `true`, at `style.wordWrapWidth`. `<= 0` measures one unwrapped line.
+- `wordWrapWidth?: number` — wrap width in px; overrides `style`. Omitted, the text wraps as it draws: when `wordWrap` is on in `style` or the `defaultTextStyle`, at the `wordWrapWidth` either one sets. `<= 0` measures one unwrapped line.
 - `bitmap?: boolean` — measure through the baked bitmap atlas named by `fontFamily` (emphasis variants included).
 
-The `RendererPlugin` `defaultTextStyle` applies under the options, as it does when drawing. The `UIPlugin` `defaultTextStyle` does not: to measure a `UIText` that relies on it, include those fields in `style`. Canvas measuring needs a DOM canvas (the browser); unit tests mock `CanvasTextMetrics`.
+The `RendererPlugin` `defaultTextStyle` applies under the options, as it does when drawing. The `UIPlugin` `defaultTextStyle` does not: to measure a `UIText` that relies on it, include those fields in `style`. Canvas measuring needs a DOM canvas (the browser).
 
 ### SplitTextComponent
 

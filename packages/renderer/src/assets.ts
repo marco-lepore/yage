@@ -853,9 +853,9 @@ export interface MeasureTextOptions {
   /** Vertical advance per line in px (defaults to the font's natural height). */
   readonly lineHeight?: number;
   /**
-   * Wrap width in px. Omit or `<= 0` to measure a single unwrapped line. When
-   * omitted, `style.wordWrap` with `style.wordWrapWidth` wraps the text the
-   * way the drawn text wraps.
+   * Wrap width in px; `<= 0` measures a single unwrapped line. When omitted,
+   * the text wraps as the drawn text does: when the resolved style (engine
+   * default, then `style`) has `wordWrap` on, at its `wordWrapWidth`.
    */
   readonly wordWrapWidth?: number;
   /**
@@ -922,25 +922,25 @@ export function measureWrappedText(
   text: string,
   options: MeasureTextOptions,
 ): MeasuredText {
-  const wrapWidth =
-    options.wordWrapWidth ??
-    (options.style?.wordWrap === true
-      ? options.style.wordWrapWidth
-      : undefined);
-  const wrap = wrapWidth !== undefined && wrapWidth > 0;
-  const resolved =
-    resolveTextStyle({
-      ...options.style,
-      ...(options.fontSize !== undefined ? { fontSize: options.fontSize } : {}),
-      ...(options.fontFamily !== undefined
-        ? { fontFamily: options.fontFamily }
-        : {}),
-      ...(options.lineHeight !== undefined
-        ? { lineHeight: options.lineHeight }
-        : {}),
-      wordWrap: wrap,
-      ...(wrap ? { wordWrapWidth: wrapWidth } : {}),
-    }) ?? {};
+  // Resolve the style exactly as the drawn text does (engine default, then
+  // `style`), then apply the measure-only overrides. Wrapping is decided on
+  // the result, so a wrap width inherited from the default counts too.
+  const resolved: TextStyle = {
+    ...resolveTextStyle(options.style),
+    ...(options.fontSize !== undefined ? { fontSize: options.fontSize } : {}),
+    ...(options.fontFamily !== undefined
+      ? { fontFamily: options.fontFamily }
+      : {}),
+    ...(options.lineHeight !== undefined
+      ? { lineHeight: options.lineHeight }
+      : {}),
+  };
+  if (options.wordWrapWidth !== undefined) {
+    const wrap = options.wordWrapWidth > 0;
+    resolved.wordWrap = wrap;
+    if (wrap) resolved.wordWrapWidth = options.wordWrapWidth;
+    else delete resolved.wordWrapWidth;
+  }
   // Bitmap text redirects `fontFamily` to a registered emphasis-variant atlas
   // (e.g. a defaultTextStyle `fontWeight` selecting the bold bake) — measure
   // through the same atlas the render path draws from.
