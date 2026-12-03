@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Vec2, ErrorBoundary, Logger, LogLevel } from "@yagejs/core";
 import { InputManager } from "./InputManager.js";
-import type { PointerInfo } from "./types.js";
+import type { PointerInfo, WheelInfo } from "./types.js";
 import { setTestActionHeld } from "./test-action-source.js";
 
 describe("InputManager", () => {
@@ -1257,6 +1257,30 @@ describe("InputManager", () => {
       stop();
       input.fireWheel(0, 10);
       expect(input.isJustPressed("scroll")).toBe(true);
+    });
+
+    it("passes fireWheel's info to listeners, defaulting to pixels now", () => {
+      input._advanceTime(1234);
+      const seen: WheelInfo[] = [];
+      input.onWheel((_dx, _dy, info) => seen.push(info));
+
+      input.fireWheel(0, 10);
+      input.fireWheel(0, 3, { deltaMode: 1, timeStamp: 50 });
+
+      expect(seen).toEqual([
+        { deltaMode: 0, timeStamp: 1234 },
+        { deltaMode: 1, timeStamp: 50 },
+      ]);
+    });
+
+    it("throws for a bad fireWheel deltaMode or timeStamp", () => {
+      expect(() =>
+        input.fireWheel(0, 1, { deltaMode: 3 as unknown as 0 }),
+      ).toThrow("InputManager.fireWheel: deltaMode must be 0, 1 or 2, got 3");
+      expect(() => input.fireWheel(0, 1, { timeStamp: NaN })).toThrow(
+        "InputManager.fireWheel: timeStamp must be a finite number of milliseconds, got NaN",
+      );
+      expect(input.isJustPressed("scroll")).toBe(false);
     });
 
     it("throws when consumeWheel is called outside a wheel listener", () => {

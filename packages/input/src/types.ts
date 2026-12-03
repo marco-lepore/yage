@@ -145,6 +145,30 @@ export interface InputConfig {
   preventDefaultWheel?: boolean;
 }
 
+/**
+ * Unit of a wheel delta, as `WheelEvent.deltaMode`: `0` pixels, `1` lines,
+ * `2` pages.
+ */
+export type WheelDeltaMode = 0 | 1 | 2;
+
+/** Details of a wheel event, passed to {@link InputManager.onWheel} listeners. */
+export interface WheelInfo {
+  /**
+   * Unit of `dx` / `dy` (`WheelEvent.deltaMode`): `0` pixels, `1` lines,
+   * `2` pages. Scale line and page deltas before comparing them with pixels.
+   */
+  readonly deltaMode: WheelDeltaMode;
+  /**
+   * When the browser created the event (`WheelEvent.timeStamp`), in
+   * milliseconds on the page's `performance.now()` clock. The gap between
+   * events tells a touchpad's dense stream of small deltas from a wheel's
+   * separate notches. A {@link InputManager.fireWheel} call without a
+   * `timeStamp` is stamped with the input clock
+   * ({@link InputManager.getClockTime}) in milliseconds instead.
+   */
+  readonly timeStamp: number;
+}
+
 /** Information about a connected gamepad. */
 export interface GamepadInfo {
   /** Index in `navigator.getGamepads()`. May change if pads are hot-swapped. */

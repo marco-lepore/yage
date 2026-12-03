@@ -458,6 +458,15 @@ class ScrollOffset extends Component {
 }
 ```
 
+`onWheel` listeners get a third argument, `info: WheelInfo` =
+`{ deltaMode: 0 | 1 | 2; timeStamp: number }`: the unit of `dx`/`dy` from
+`WheelEvent.deltaMode` (pixels, lines, pages; some browsers report a mouse
+wheel in lines and a touchpad in pixels) and `WheelEvent.timeStamp` in ms (a
+touchpad sends dense small deltas, a wheel separate notches).
+`fireWheel(dx, dy, info?: Partial<WheelInfo>)` defaults to `deltaMode: 0` and
+the input clock in ms; a `deltaMode` other than 0/1/2 or a non-finite
+`timeStamp` throws.
+
 `consumeWheel()` is valid only while an `onWheel` callback is running. It
 throws outside that callback. Each wheel event has its own claim, including
 when several wheel events drain in one frame. Wheel-bound actions also enter

@@ -28,4 +28,6 @@ export type {
   PointerPressOptions,
   PointerType,
   InputActionSource,
+  WheelDeltaMode,
+  WheelInfo,
 } from "./types.js";

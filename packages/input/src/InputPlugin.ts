@@ -14,6 +14,7 @@ import {
   type InputConfig,
   type PointerEventInfo,
   type PointerType,
+  type WheelDeltaMode,
 } from "./types.js";
 import { InputPollSystem } from "./InputPollSystem.js";
 import { InputClearSystem } from "./InputClearSystem.js";
@@ -22,6 +23,11 @@ import { InputDebugContributor } from "./InputDebugContributor.js";
 // @yagejs/debug owns this well-known service id. Re-declare it here so input
 // can contribute diagnostics without adding a runtime dependency on debug.
 const DebugRegistryKey = new ServiceKey<DebugRegistry>("debugRegistry");
+
+/** `WheelEvent.deltaMode` as a {@link WheelDeltaMode}; browsers only send 0, 1 or 2. */
+function toWheelDeltaMode(mode: number): WheelDeltaMode {
+  return mode === 1 || mode === 2 ? mode : 0;
+}
 
 // An `<input>` of one of these types accepts no typed text, so a key sent to
 // it is game input like any other.
@@ -228,7 +234,10 @@ export class InputPlugin implements Plugin {
         cssY -= rect.top;
       }
       const mapped = mapPointer(cssX, cssY);
-      this.manager._enqueueWheel(we.deltaX, dy, mapped.x, mapped.y);
+      this.manager._enqueueWheel(we.deltaX, dy, mapped.x, mapped.y, {
+        deltaMode: toWheelDeltaMode(we.deltaMode),
+        timeStamp: we.timeStamp,
+      });
     };
     pointerTarget.addEventListener(
       "wheel",
