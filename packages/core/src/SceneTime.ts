@@ -98,8 +98,6 @@ export interface EntityTimeScaleOptions {
 /** One scale request. Owned by exactly one handle. */
 interface TimeRequest {
   factor: number;
-  /** Requested real-time seconds, or `null` for until-released requests. */
-  duration: number | null;
   /** Real-time seconds left, or `null` for until-released requests. */
   remaining: number | null;
   /** Excluded entities and the life generation captured by the request. */
@@ -385,7 +383,6 @@ export class SceneTime {
     if (duration === 0) return INACTIVE_HANDLE;
     const entry: TimeRequest = {
       factor,
-      duration,
       remaining: duration,
       exclude,
       label: options?.label ?? options?.key ?? "anonymous",
@@ -406,11 +403,12 @@ export class SceneTime {
         return isActive();
       },
       get duration(): number | null {
-        return entry.duration;
+        return duration;
       },
       get remaining(): number | null {
         if (!isActive()) return 0;
-        return entry.remaining === null ? null : Math.max(0, entry.remaining);
+        // An active timed entry has time left: `_tick` releases it at 0.
+        return entry.remaining;
       },
       release: () => this.removeRequest(channels, channelKey, entry),
     };

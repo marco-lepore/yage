@@ -267,8 +267,8 @@ class HasteBuff extends Component {
 
   update(): void {
     const remaining = this.haste?.remaining ?? 0;
-    const duration = this.haste?.duration ?? 1;
-    this.left = remaining / duration;
+    const duration = this.haste?.duration ?? 0;
+    this.left = duration > 0 ? remaining / duration : 0;
   }
 }
 ```
