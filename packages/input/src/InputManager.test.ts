@@ -692,9 +692,27 @@ describe("InputManager", () => {
           consumed: "only" as unknown as "include",
         }),
       ).toThrow(
-        'InputManager.tryGetPointerScreenPosition: consumed must be "include" or "exclude", got only',
+        'InputManager.tryGetPointerScreenPosition: consumed must be one of "include", "exclude", got only',
       );
     });
+
+    it("read a claimed mouse as absent with consumed: exclude", () => {
+      input.firePointerMove(40, 50);
+      input.firePointerDown(0);
+      input.consumePointer(1);
+      expect(
+        input.tryGetPointerScreenPosition({ consumed: "exclude" }),
+      ).toBeUndefined();
+      expect(input.getPointerScreenPosition()).toEqual(new Vec2(40, 50));
+    });
+  });
+
+  it("getPointerPresses throws on an unknown consumed option", () => {
+    expect(() =>
+      input.getPointerPresses({ consumed: "all" as unknown as "include" }),
+    ).toThrow(
+      'InputManager.getPointerPresses: consumed must be one of "exclude", "include", "only", got all',
+    );
   });
 
   it("isPointerDown tracks pointer state", () => {

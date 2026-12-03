@@ -167,6 +167,26 @@ function repeatCount(held: number, delay: number, interval: number): number {
   return held < delay ? 0 : 1 + Math.floor((held - delay) / interval);
 }
 
+/**
+ * A `consumed` option checked against the values the calling query accepts.
+ * Omitted, it is `fallback`; anything else throws, naming the query.
+ */
+function consumedOption<T extends string>(
+  value: T | undefined,
+  fallback: T,
+  allowed: readonly T[],
+  method: string,
+): T {
+  if (value === undefined) return fallback;
+  if (!allowed.includes(value)) {
+    const names = allowed.map((v) => `"${v}"`).join(", ");
+    throw new Error(
+      `InputManager.${method}: consumed must be one of ${names}, got ${String(value)}`,
+    );
+  }
+  return value;
+}
+
 function assertRepeatTiming(delay: number, interval: number): void {
   if (!Number.isFinite(delay) || delay < 0) {
     throw new Error(
@@ -1009,34 +1029,49 @@ export class InputManager {
 
   /**
    * The primary pointer, or with `consumed: "exclude"` the pointer that would
-   * be primary if claimed pointers were not tracked: an unclaimed pointer the
-   * browser flagged primary, otherwise the first unclaimed one.
+   * be primary if claimed pointers were not tracked.
    */
   private readablePrimaryPointer(
     options: PointerPositionOptions,
     method: string,
   ): MutablePointerInfo | null {
-    const consumed = options.consumed ?? "include";
-    if (consumed !== "include" && consumed !== "exclude") {
-      throw new Error(
-        `InputManager.${method}: consumed must be "include" or "exclude", got ${String(consumed)}`,
-      );
-    }
+    const consumed = consumedOption(
+      options.consumed,
+      "include",
+      ["include", "exclude"],
+      method,
+    );
     const primary = this.getPrimaryPointer();
-    if (consumed === "include" || !primary || !this.isClaimed(primary)) {
+    if (
+      consumed === "include" ||
+      !primary ||
+      !this.isClaimed(primary.id, primary.generation)
+    ) {
       return primary;
     }
+    return this.pickPrimary((p) => this.isClaimed(p.id, p.generation));
+  }
+
+  /**
+   * The tracked pointer to treat as primary: one the browser flagged primary,
+   * otherwise the first one found. Pointers for which `skip` returns true are
+   * left out.
+   */
+  private pickPrimary(
+    skip?: (pointer: MutablePointerInfo) => boolean,
+  ): MutablePointerInfo | null {
     let next: MutablePointerInfo | null = null;
     for (const p of this.pointers.values()) {
-      if (this.isClaimed(p)) continue;
+      if (skip?.(p)) continue;
       if (p.isPrimary) return p;
       next ??= p;
     }
     return next;
   }
 
-  private isClaimed(pointer: MutablePointerInfo): boolean {
-    return this.consumedPointers.get(pointer.id) === pointer.generation;
+  /** Whether this press cycle of pointer `id` is claimed. */
+  private isClaimed(id: number, generation: number): boolean {
+    return this.consumedPointers.get(id) === generation;
   }
 
   /** Whether the primary pointer has any button held. */
@@ -1069,7 +1104,12 @@ export class InputManager {
   getPointerPresses(
     options: PointerPressOptions = {},
   ): readonly PointerPressInfo[] {
-    const consumed = options.consumed ?? "exclude";
+    const consumed = consumedOption(
+      options.consumed,
+      "exclude",
+      ["exclude", "include", "only"],
+      "getPointerPresses",
+    );
     const out: PointerPressInfo[] = [];
     for (const press of this.pointerPressesThisFrame) {
       if (
@@ -1191,9 +1231,7 @@ export class InputManager {
   /** Whether the pointer is currently marked consumed. */
   isPointerConsumed(id: number): boolean {
     const generation = this.claimablePointerGeneration(id);
-    return (
-      generation !== undefined && this.consumedPointers.get(id) === generation
-    );
+    return generation !== undefined && this.isClaimed(id, generation);
   }
 
   private claimablePointerGeneration(id: number): number | undefined {
@@ -2638,7 +2676,7 @@ export class InputManager {
       "pointerdown",
       info.button,
     );
-    const consumed = this.consumedPointers.get(info.id) === generation;
+    const consumed = this.isClaimed(info.id, generation);
     if (info.button >= 0 && info.button <= 2) {
       pointer.buttons.add(info.button);
       pointer.isDown = true;
@@ -2677,7 +2715,7 @@ export class InputManager {
       // End of event cycle — clear the consume mark so the next press starts
       // unmarked. Touch / pen pointers also vanish here (mouse persists for
       // hover queries; the browser does not emit a separate "leave").
-      if (this.consumedPointers.get(info.id) === generation) {
+      if (this.isClaimed(info.id, generation)) {
         this.consumedPointers.delete(info.id);
       }
       if (pointer.type !== "mouse") {
@@ -2712,7 +2750,7 @@ export class InputManager {
         "pointercancel",
       );
     }
-    if (this.consumedPointers.get(id) === generation) {
+    if (this.isClaimed(id, generation)) {
       this.consumedPointers.delete(id);
     }
     if (pointer.type !== "mouse") {
@@ -2995,17 +3033,8 @@ export class InputManager {
     this.pointers.delete(id);
     if (this.primaryPointerId === id) {
       // Promote any remaining tracked pointer to primary so singular getters
-      // keep returning sensible state. Prefer one the browser already flagged
-      // primary, otherwise the first one we find.
-      let next: number | null = null;
-      for (const p of this.pointers.values()) {
-        if (p.isPrimary) {
-          next = p.id;
-          break;
-        }
-        if (next === null) next = p.id;
-      }
-      this.primaryPointerId = next;
+      // keep returning sensible state.
+      this.primaryPointerId = this.pickPrimary()?.id ?? null;
     }
   }
 
@@ -3023,7 +3052,7 @@ export class InputManager {
     if (!code) return;
     let nowAny = false;
     for (const p of this.pointers.values()) {
-      if (this.consumedPointers.get(p.id) === p.generation) continue;
+      if (this.isClaimed(p.id, p.generation)) continue;
       if (p.buttons.has(button)) {
         nowAny = true;
         break;

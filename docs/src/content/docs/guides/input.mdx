@@ -424,7 +424,8 @@ reads like a cursor in the top-left corner. `tryGetPointerPosition()` and
 Pass `{ consumed: "exclude" }` to leave out a pointer that UI or a virtual
 control claimed (see [UI vs gameplay clicks](#ui-vs-gameplay-clicks)). A
 finger holding an on-screen button then does not move the aim, and a second
-finger aiming is read instead.
+finger aiming is read instead. A mouse whose press a UI control claimed also
+reads as absent until the button is released.
 
 Add `AimAtPointer` to an entity with a `Transform`. It turns the entity toward
 the pointer and keeps its last heading while there is none:
@@ -483,7 +484,8 @@ class TapToMove extends Component {
 ```
 
 Claimed presses are excluded by default. Pass `consumed: "include"` to inspect
-all presses or `consumed: "only"` to inspect only claimed presses. Each result
+all presses or `consumed: "only"` to inspect only claimed presses. Any other
+value throws. Each result
 also includes `screenPos`, `worldPos`, `generation`, and `consumed`. The
 positions and held-button state describe the applied down edge. A pointer or
 camera move later in the frame does not alter the press record.
