@@ -86,6 +86,40 @@ new RendererPlugin({
 });
 ```
 
+### Fonts declared in CSS: `fonts`
+
+`fonts?: readonly RendererFontFace[]` — `RendererFontFace` is `{ family: string; weight?: number | string; style?: string }` (weight and style default to `"normal"`). The renderer loads each face through `document.fonts.load` and its install waits for all of them, so the first frame draws in the right face. Use it for faces a stylesheet declares, such as an `@fontsource` package:
+
+```ts yage-check="syntax" yage-reason="Imports a CSS file from an npm font package, which the type checker cannot resolve."
+// main.ts: the stylesheet declares the @font-face rules for each weight.
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/700.css";
+```
+
+```ts
+import { Engine } from "@yagejs/core";
+import { RendererPlugin } from "@yagejs/renderer";
+
+const engine = new Engine();
+engine.use(
+  new RendererPlugin({
+    width: 800,
+    height: 600,
+    fonts: [
+      { family: "Inter", weight: 400 },
+      { family: "Inter", weight: 700 },
+    ],
+  }),
+);
+// Every text whose style names `fontFamily: "Inter"` draws in it from the first frame.
+await engine.start();
+```
+
+- A face that fails to load, or that no `@font-face` rule declares, logs a dev warning and the engine starts anyway; texts in it draw in a fallback until it loads.
+- An entry with an empty `family`, a weight outside 1–1000 or non-finite, or an empty `style` throws when the plugin is constructed, naming `fonts[i]`.
+- Ignored on a page without `document.fonts`.
+- **A face that loads later is picked up.** The renderer listens for `document.fonts` `loadingdone` and re-measures and redraws every canvas `Text` (a `TextComponent`, a `UIText`, the texts in a render target's source) whose `fontFamily` names the loaded face. A `UIText`'s layout runs again with the new size, and a truncated string is cut again. Bitmap texts are not affected. A split text (`SplitTextComponent`, `UISplitText`) redraws its glyphs but keeps their positions; call `resplit()` after the face loads.
+
 Registers `RendererKey`, `SceneRenderTreeProviderKey`, and the cross-package `RendererAdapterKey` (from `@yagejs/core`, consumed by `@yagejs/input`) in `EngineContext`, plus a `beforeEnter` scene hook that materializes a per-scene `SceneRenderTree` (accessible via the scene-scoped `SceneRenderTreeKey`).
 
 The adapter contract (`RendererAdapter` in `@yagejs/core`) carries `canvas`, `canvasToVirtual`, `hitTestUI`, `hitTestUIPath` (the same test, reporting the container chain it crossed), `dispatchPointerEvent` (deliver a pointer event at a virtual-space point, which `inspector.pointer` drives the user interface through), and the optional `visibleVirtualRect` — the on-screen region of virtual space CLAMPED to the declared virtual rect. Renderer-agnostic overlays (e.g. `@yagejs-addons/virtual-controls`) lay out against `visibleVirtualRect`, NOT against `canvasToVirtual`-mapped canvas corners: under letterbox the corners map into the masked bars, where drawn content is clipped but pointer input still registers.
@@ -2150,7 +2184,8 @@ const pixelFont = bitmapFont("fonts/press-start.fnt");
 // AssetHandle<FontFace[]> — a plain .ttf/.woff/.woff2 for canvas Text. The
 // face registers under `family` (pass that as `style.fontFamily`); omit to let
 // Pixi derive it from the file name. Preload it so the face is ready before the
-// first draw — Pixi caches fallback metrics on first paint otherwise.
+// first draw; a text drawn earlier shows a fallback until the face loads. For a
+// face a stylesheet declares (`@fontsource`), use `RendererConfig.fonts`.
 const uiFont = webFont("fonts/Inter.woff2", { family: "Inter" });
 // Pass `bitmap` to ALSO bake a BitmapText atlas under the same family, so the
 // one declared font works as canvas Text (no `bitmap`) and as a bitmap atlas

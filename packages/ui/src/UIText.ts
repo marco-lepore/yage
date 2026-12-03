@@ -1,5 +1,9 @@
 import { devWarn } from "@yagejs/core";
-import { buildTextOptions, resolveTextStyle } from "@yagejs/renderer";
+import {
+  buildTextOptions,
+  onTextFontRefresh,
+  resolveTextStyle,
+} from "@yagejs/renderer";
 import type { DisplayContainer, TextStyle } from "@yagejs/renderer";
 import { getUIDefaultTextStyle } from "./text-defaults.js";
 import { BitmapText, Text } from "pixi.js";
@@ -54,6 +58,8 @@ export class UIText extends UIElementBase {
   private readonly _focus: FocusState;
   private readonly _focusOutline: FocusOutline;
   private _destroyed = false;
+  /** Removes the font refresh listener of a canvas text. */
+  private readonly _stopFontRefresh: (() => void) | undefined;
 
   constructor(props: UITextProps) {
     super();
@@ -74,6 +80,17 @@ export class UIText extends UIElementBase {
       getUIDefaultTextStyle(),
     );
     this.text = bitmap ? new BitmapText(options) : new Text(options);
+    // The renderer redraws a canvas text when a face it names finishes
+    // loading. Its size changes with the face, so the layout measures it
+    // again, and a truncated string is cut again from the full source.
+    if (!bitmap) {
+      this._stopFontRefresh = onTextFontRefresh(this.text as Text, () => {
+        this.text.text = this._source;
+        this._appliedWidth = Number.NaN;
+        this.applyTruncateStyle();
+        this.yogaNode.markDirty();
+      });
+    }
     this.applyTruncateStyle();
     applyLayoutProps(this.yogaNode, props);
 
@@ -316,6 +333,7 @@ export class UIText extends UIElementBase {
   destroy(): void {
     if (this._destroyed) return;
     this._destroyed = true;
+    this._stopFontRefresh?.();
     this._focus.destroy();
     this._focusOutline.destroy();
     clearConsumeInput(this.text);

@@ -63,6 +63,11 @@ const { mocks } = vi.hoisted(() => {
       return this;
     }
 
+    off(event: string, fn: (...args: unknown[]) => void): this {
+      this._listeners.get(event)?.delete(fn);
+      return this;
+    }
+
     emit(event: string, ...args: unknown[]): void {
       const listeners = this._listeners.get(event);
       if (listeners) {

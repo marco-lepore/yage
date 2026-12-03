@@ -329,11 +329,28 @@ vi.mock("pixi.js", () => {
       this.emit("destroy");
     }
   }
+  /** A canvas text: its style, and what the renderer does to redraw it. */
+  class MockText extends mocks.MockContainer {
+    destroyed = false;
+    unloads = 0;
+    readonly emitted: string[] = [];
+    constructor(readonly style: { fontFamily: string | string[] }) {
+      super();
+    }
+    unload(): void {
+      this.unloads++;
+    }
+    emit(event: string): void {
+      this.emitted.push(event);
+    }
+  }
   return {
     extensions: { add: vi.fn() },
     UPDATE_PRIORITY: { LOW: -25 },
     Application: mocks.MockApplication,
     Container: mocks.MockContainer,
+    Text: MockText,
+    CanvasTextMetrics: { clearMetrics: vi.fn() },
     Graphics: MockGraphics,
     Filter: MockFilter,
     AlphaFilter: class extends MockFilter {
@@ -2701,6 +2718,171 @@ describe("RendererPlugin", () => {
       expect(radar.resolution).toBe(2);
       expect(radar.width).toBe(10);
       expect(radar.needsRender).toBe(true);
+    });
+  });
+
+  describe("fonts", () => {
+    type FontListener = (event: Event) => void;
+    interface PageFonts {
+      requests: string[];
+      listeners: Set<FontListener>;
+      load(font: string): Promise<{ family: string }[]>;
+      addEventListener(type: string, listener: FontListener): void;
+      removeEventListener(type: string, listener: FontListener): void;
+    }
+
+    /** Stub `document.fonts`; each load is recorded among the install steps. */
+    function stubPageFonts(
+      answer: (font: string) => Promise<{ family: string }[]> = (font) =>
+        Promise.resolve([{ family: font }]),
+    ): PageFonts {
+      const fonts: PageFonts = {
+        requests: [],
+        listeners: new Set(),
+        load(font) {
+          fonts.requests.push(font);
+          policy.steps.push(`font ${font}`);
+          return answer(font);
+        },
+        addEventListener(type, listener) {
+          if (type === "loadingdone") fonts.listeners.add(listener);
+        },
+        removeEventListener(type, listener) {
+          if (type === "loadingdone") fonts.listeners.delete(listener);
+        },
+      };
+      vi.stubGlobal("document", { fonts });
+      return fonts;
+    }
+
+    function loadingDone(fonts: PageFonts, ...families: string[]): void {
+      const event = new Event("loadingdone");
+      Object.defineProperty(event, "fontfaces", {
+        value: families.map((family) => ({ family })),
+      });
+      for (const listener of [...fonts.listeners]) listener(event);
+    }
+
+    async function makeText(fontFamily: string | string[]): Promise<{
+      unloads: number;
+      emitted: string[];
+    }> {
+      const { Text } = await import("pixi.js");
+      const Ctor = Text as unknown as new (style: {
+        fontFamily: string | string[];
+      }) => { unloads: number; emitted: string[] };
+      return new Ctor({ fontFamily });
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      policy.steps.length = 0;
+    });
+
+    it("loads the listed faces before the application exists", async () => {
+      const fonts = stubPageFonts();
+      policy.steps.length = 0;
+      const { context } = createInstallContext();
+      await new RendererPlugin({
+        ...defaultConfig,
+        fonts: [{ family: "Inter" }, { family: "Lora", weight: 700 }],
+      }).install(context);
+      expect(fonts.requests).toEqual([
+        'normal normal 16px "Inter"',
+        'normal 700 16px "Lora"',
+      ]);
+      expect(policy.steps).toEqual([
+        'font normal normal 16px "Inter"',
+        'font normal 700 16px "Lora"',
+        "application",
+      ]);
+    });
+
+    it("warns and installs when a listed face fails to load", async () => {
+      stubPageFonts(() => Promise.reject(new Error("offline")));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { context } = createInstallContext();
+      const plugin = new RendererPlugin({
+        ...defaultConfig,
+        fonts: [{ family: "Inter" }],
+      });
+      await expect(plugin.install(context)).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('"normal normal 16px "Inter"" failed to load'),
+      );
+      warn.mockRestore();
+    });
+
+    it("installs on a page without a font set", async () => {
+      vi.stubGlobal("document", undefined);
+      const { context } = createInstallContext();
+      const plugin = new RendererPlugin({
+        ...defaultConfig,
+        fonts: [{ family: "Inter" }],
+      });
+      await expect(plugin.install(context)).resolves.toBeUndefined();
+    });
+
+    it("rejects a bad entry when the plugin is created", () => {
+      expect(
+        () =>
+          new RendererPlugin({
+            ...defaultConfig,
+            fonts: [{ family: "" }],
+          }),
+      ).toThrow("RendererPlugin: fonts[0].family must be a non-empty");
+    });
+
+    it("redraws the texts that name a face when it loads", async () => {
+      const fonts = stubPageFonts();
+      const { context } = createInstallContext();
+      const plugin = new RendererPlugin(defaultConfig);
+      await plugin.install(context);
+      const inter = await makeText(["Inter", "sans-serif"]);
+      const lora = await makeText("Lora");
+      const stage = plugin.application.stage as unknown as {
+        addChild(child: unknown): void;
+      };
+      stage.addChild(inter);
+      stage.addChild(lora);
+
+      loadingDone(fonts, "Inter");
+
+      expect(inter.unloads).toBe(1);
+      expect(inter.emitted).toEqual(["yage:font-refresh"]);
+      expect(lora.unloads).toBe(0);
+    });
+
+    it("redraws a render target whose source holds such a text", async () => {
+      const fonts = stubPageFonts();
+      const { context } = createInstallContext();
+      const plugin = new RendererPlugin(defaultConfig);
+      await plugin.install(context);
+      const { Container } = await import("pixi.js");
+      const source = new Container() as unknown as DisplayContainer;
+      const label = await makeText("Inter");
+      (source as unknown as { addChild(child: unknown): void }).addChild(label);
+      const target = plugin.createRenderTarget(source, {
+        width: 10,
+        height: 10,
+      });
+      target.render();
+      expect(target.needsRender).toBe(false);
+
+      loadingDone(fonts, "Inter");
+
+      expect(label.unloads).toBe(1);
+      expect(target.needsRender).toBe(true);
+    });
+
+    it("stops listening when destroyed", async () => {
+      const fonts = stubPageFonts();
+      const { context } = createInstallContext();
+      const plugin = new RendererPlugin(defaultConfig);
+      await plugin.install(context);
+      expect(fonts.listeners.size).toBe(1);
+      plugin.onDestroy();
+      expect(fonts.listeners.size).toBe(0);
     });
   });
 

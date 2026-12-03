@@ -10,6 +10,7 @@ export type {
   FitMode,
   RendererBackend,
   RendererFitOptions,
+  RendererFontFace,
 } from "./types.js";
 export type { CanvasRect, VirtualRect } from "./Fit.js";
 export type {
@@ -140,6 +141,8 @@ export {
   getDefaultTextStyle,
   setDefaultTextStyle,
 } from "./internal/textConstruction.js";
+/** @internal - lets @yagejs/ui re-run a UIText's layout when its face loads, not for public consumption. */
+export { onTextFontRefresh } from "./internal/fontFaces.js";
 /** @internal - shared empty-string guards for Pixi's split text, not for public consumption. */
 export {
   initialAutoSplit,

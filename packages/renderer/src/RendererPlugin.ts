@@ -59,6 +59,7 @@ import {
 import type {
   Application,
   DisplayContainer,
+  DisplayText,
   TextStyle,
   TextureResource,
 } from "./public-types.js";
@@ -67,8 +68,17 @@ import {
   setDefaultTextStyle,
 } from "./internal/textConstruction.js";
 import { createBakedTarget, createRenderTarget } from "./RenderTarget.js";
+import {
+  collectTextsUsing,
+  loadedFamilies,
+  loadFontFaces,
+  pageFontFaces,
+  refreshTexts,
+  validateFontFaces,
+} from "./internal/fontFaces.js";
 import type {
   LayerRenderRefresh,
+  LiveRenderTarget,
   RenderTargetDrawing,
   RenderTargetHandle,
   RenderTargetOptions,
@@ -302,7 +312,9 @@ export class RendererPlugin implements Plugin, RendererAdapter {
    * follow the renderer, from creation until they are destroyed. Scene exit
    * destroys a layer's target; the game destroys the others.
    */
-  private readonly _renderTargets = new Set<{ release(): void }>();
+  private readonly _renderTargets = new Set<LiveRenderTarget>();
+  /** Removes the `document.fonts` listener; `null` while none is added. */
+  private _stopFontWatch: (() => void) | null = null;
 
   constructor(config: RendererConfig) {
     this._config = config;
@@ -310,6 +322,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
     this._virtualHeight = config.virtualHeight ?? config.height;
     this._backends = resolveBackends(config.pixi?.preference);
     this._clear = resolveClear(config.backgroundColor);
+    validateFontFaces(config.fonts);
   }
 
   async install(context: EngineContext): Promise<void> {
@@ -333,6 +346,13 @@ export class RendererPlugin implements Plugin, RendererAdapter {
       this._defaultTextStyleCaptured = true;
       setDefaultTextStyle(this._config.defaultTextStyle);
     }
+
+    // 1b. Load the CSS-declared faces the game listed, so the first scene's
+    //     text is measured and drawn in them. A face that fails warns in dev
+    //     and the install carries on; the font watch below redraws its texts
+    //     if it loads later.
+    const fontFaces = pageFontFaces();
+    await loadFontFaces(fontFaces, this._config.fonts);
 
     // 2. Create & init PixiJS Application. PixiJS writes shader and uniform
     //    code at run time; on a page that forbids turning strings into code,
@@ -470,6 +490,17 @@ export class RendererPlugin implements Plugin, RendererAdapter {
         ),
     );
     this._installed.provider = true;
+
+    // 7b. Redraw canvas texts when a face they name finishes loading. Pixi
+    //     measures and draws a text with whatever face is ready at its first
+    //     draw and never looks again, so a face that loads later (on first
+    //     use, or after a slow network) would leave it in the fallback.
+    if (fontFaces) {
+      const onLoaded = (event: Event): void => this.refreshFontFaces(event);
+      fontFaces.addEventListener("loadingdone", onLoaded);
+      this._stopFontWatch = () =>
+        fontFaces.removeEventListener("loadingdone", onLoaded);
+    }
 
     // 8. Register services
     context.register(RendererKey, this);
@@ -655,6 +686,8 @@ export class RendererPlugin implements Plugin, RendererAdapter {
     this._fullscreenStep = null;
     this._queuedFullscreen = null;
     this._bus = null;
+    this._stopFontWatch?.();
+    this._stopFontWatch = null;
     this._unregisterSceneVisibility?.();
     this._unregisterSceneVisibility = null;
     this._unregisterHooks?.();
@@ -1499,6 +1532,28 @@ export class RendererPlugin implements Plugin, RendererAdapter {
 
   private fullscreenTarget(): HTMLElement {
     return this._config.container ?? this._app.canvas;
+  }
+
+  /**
+   * Re-measure and redraw every canvas text whose `fontFamily` names a face
+   * the `loadingdone` event reports: the texts in the scene trees and in the
+   * sources of live render targets, which are invalidated so they draw again.
+   */
+  private refreshFontFaces(event: Event): void {
+    const families = loadedFamilies(event);
+    if (families.size === 0) return;
+    const texts = new Set<DisplayText>();
+    collectTextsUsing(this._app.stage, families, texts);
+    const stale: LiveRenderTarget[] = [];
+    for (const target of this._renderTargets) {
+      const drawn = new Set<DisplayText>();
+      collectTextsUsing(target.source, families, drawn);
+      if (drawn.size === 0) continue;
+      stale.push(target);
+      for (const text of drawn) texts.add(text);
+    }
+    refreshTexts(texts);
+    for (const target of stale) target.invalidate();
   }
 
   private installSceneVisibilityListeners(context: EngineContext): void {

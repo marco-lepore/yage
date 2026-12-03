@@ -28,8 +28,12 @@ const { mocks } = vi.hoisted(() => {
       this._listeners.get(event)!.add(fn);
       return this;
     }
+    off(event: string, fn: (...args: unknown[]) => void): this {
+      this._listeners.get(event)?.delete(fn);
+      return this;
+    }
     emit(event: string, ...args: unknown[]): void {
-      for (const fn of this._listeners.get(event) ?? []) fn(...args);
+      for (const fn of [...(this._listeners.get(event) ?? [])]) fn(...args);
     }
 
     removeFromParent(): void {
@@ -818,5 +822,69 @@ describe("UIText bitmap-in-style warning", () => {
     expect(warn).not.toHaveBeenCalledWith(
       expect.stringContaining("`bitmap` was found inside `style`"),
     );
+  });
+});
+
+describe("UIText when its face loads", () => {
+  // The event the renderer emits on a canvas text it redraws after a face
+  // the text names finished loading (`onTextFontRefresh` in @yagejs/renderer).
+  const FONT_REFRESH = "yage:font-refresh";
+
+  function emitFontRefresh(t: UIText): void {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ((t as any).text as { emit(event: string): void }).emit(FONT_REFRESH);
+  }
+
+  afterEach(() => {
+    mocks.MockText.charWidth = 10;
+  });
+
+  it("measures the text again with the loaded face", () => {
+    const t = new UIText({ children: "hello" });
+    const parent = Yoga.Node.create();
+    parent.insertChild(t.yogaNode, 0);
+    parent.calculateLayout(undefined, undefined, Direction.LTR);
+    expect(t.yogaNode.getComputedWidth()).toBe(50);
+
+    // The loaded face is wider than the fallback the first layout used.
+    mocks.MockText.charWidth = 14;
+    emitFontRefresh(t);
+    expect(t.yogaNode.isDirty()).toBe(true);
+    parent.calculateLayout(undefined, undefined, Direction.LTR);
+    expect(t.yogaNode.getComputedWidth()).toBe(70);
+
+    parent.removeChild(t.yogaNode);
+    parent.free();
+    t.destroy();
+  });
+
+  it("cuts a truncated text again from its full source", () => {
+    const t = new UIText({
+      children: "abcdefghij",
+      truncate: "ellipsis",
+      truncateWith: ".",
+    });
+    layoutInContainer(t, 60);
+    expect(renderedText(t)).toBe("abcde.");
+
+    mocks.MockText.charWidth = 20;
+    emitFontRefresh(t);
+    layoutInContainer(t, 60);
+    expect(renderedText(t)).toBe("ab.");
+    t.destroy();
+  });
+
+  it("stops listening once destroyed", () => {
+    const t = new UIText({ children: "hello" });
+    t.destroy();
+    expect(() => emitFontRefresh(t)).not.toThrow();
+  });
+
+  it("does not listen on a bitmap text", () => {
+    const t = new UIText({ children: "hello", bitmap: true });
+    layoutInContainer(t, undefined);
+    emitFontRefresh(t);
+    expect(t.yogaNode.isDirty()).toBe(false);
+    t.destroy();
   });
 });

@@ -202,10 +202,10 @@ one line freely.
 
 ## Loading a web font (canvas `Text`)
 
-For plain canvas text in a custom font, use `webFont` — the canvas
-sibling of `bitmapFont`. Preload the handle so the face registers
-**before the first draw**; Pixi caches fallback metrics on first paint,
-so a font that loads late never applies.
+For plain canvas text in a custom font file, use `webFont`, the canvas
+sibling of `bitmapFont`. Preload the handle so the face is ready
+**before the first draw**. A text drawn before its face is ready shows a
+fallback face until the face loads, and is then redrawn in it.
 
 ```typescript
 import { Scene } from "@yagejs/core";
@@ -225,6 +225,53 @@ class MenuScene extends Scene {
 
 The `family` you pass is what you set as `style.fontFamily`; omit it to
 let Pixi derive the family from the file name.
+
+### Fonts from a stylesheet (`@fontsource`)
+
+A font package such as `@fontsource/inter` declares its faces in a
+stylesheet you import. The browser loads such a face only when something
+first draws with it, so the first frame of your game would draw in a
+fallback face. List the faces in the renderer's `fonts` option and the
+renderer loads them before the first frame:
+
+```typescript yage-check="syntax" yage-reason="Imports a CSS file from an npm font package, which the type checker cannot resolve."
+// main.ts: each stylesheet declares the @font-face rule for one weight.
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/700.css";
+```
+
+```typescript
+import { Engine } from "@yagejs/core";
+import { RendererPlugin } from "@yagejs/renderer";
+
+const engine = new Engine();
+engine.use(
+  new RendererPlugin({
+    width: 800,
+    height: 600,
+    fonts: [
+      { family: "Inter", weight: 400 },
+      { family: "Inter", weight: 700 },
+    ],
+  }),
+);
+await engine.start();
+```
+
+Each entry is `{ family, weight?, style? }`, with `weight` and `style`
+defaulting to `"normal"`. `engine.start()` waits until every listed face
+has loaded. Then set `fontFamily: "Inter"` in a text style as usual.
+
+If a face fails to load, or no stylesheet declares it, a warning appears
+in the console during development and the game starts anyway. Texts in
+that face draw in a fallback face until it loads.
+
+A face that loads after the game started, for example one you did not
+list, is picked up too. The renderer redraws every canvas text whose
+`fontFamily` names that face, at its new size, and a `UIText` gets a new
+layout. A split text (`SplitTextComponent` or `UISplitText`) redraws its
+characters but keeps their positions, so call its `resplit()` once the
+face has loaded.
 
 ### One font, both canvas and bitmap (`webFont({ bitmap })`)
 
