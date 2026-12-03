@@ -1,16 +1,12 @@
 ---
-"@yagejs-addons/dialogue": minor
+"@yagejs-addons/dialogue": patch
 ---
 
-`loadYarn`: the line right before a group of options now stays on screen with
-the options. The compiler makes it the `choice` step's prompt (`text`,
-`expressions`, `speaker`, `view`, and `meta` with `meta.lastline: true`)
-instead of a separate `say` step that the options replaced. Behaviour change:
-such a line no longer fires `onLine` / `DialogueLineEvent`, like any choice
-prompt. It still plays as its own line first when it has `#voice`, `#speed`,
-`#auto`, `#expression`, an inline pause or an inline marker, or when every
-option is gated. A line with its own `<<if>>` or `<<once>>` is unchanged.
-
-New `ChoiceStep.promptEffects`: `false` shows the prompt's text without firing
-its inline pauses and markers. `loadYarn` sets it on a prompt that repeats a
-line that already played, so no marker fires twice.
+The line right before a choice now stays on screen with the options. When a
+choice has no prompt of its own and follows a `say` whose `meta.lastline` is
+`true` (`loadYarn` marks the line before every option group this way), the
+session leaves that line's text and chrome as they are instead of clearing
+them, and passes the line to the choice presenter as `ChoiceContext.prompt`,
+with its speaker and `view`. The line plays once as a normal line, with its
+voice, markers, `onLine` and `DialogueLineEvent`. Behaviour change: such a
+choice no longer clears the text and nameplate when it appears.

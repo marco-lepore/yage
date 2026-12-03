@@ -590,6 +590,155 @@ describe("DialogueSession — choices", () => {
   });
 });
 
+describe("DialogueSession — the line before a choice (meta.lastline)", () => {
+  const speakers: Record<string, SpeakerDef> = {
+    mae: { name: "Mae" },
+  };
+  const script = (
+    choiceExtra: Record<string, unknown> = {},
+    lastline = true,
+  ): DialogueScript =>
+    ({
+      id: "last",
+      start: "a",
+      speakers,
+      nodes: {
+        a: {
+          id: "a",
+          steps: [
+            {
+              kind: "say",
+              speaker: "mae",
+              text: "Tea [sfx=bell/]now?",
+              view: "bubble",
+              expression: "happy",
+              ...(lastline ? { meta: { lastline: true } } : {}),
+            },
+            {
+              kind: "choice",
+              options: [{ text: "Yes" }, { text: "No" }],
+              ...choiceExtra,
+            },
+          ],
+        },
+      },
+    }) as DialogueScript;
+
+  const toChoice = async (h: Harness): Promise<void> => {
+    h.text.finishReveal();
+    await flush();
+    h.session.advance();
+    await flush();
+    expect(h.session.isChoosing()).toBe(true);
+  };
+
+  it("stays on screen with the options: text and chrome untouched, line passed as the prompt", async () => {
+    const onLine = vi.fn();
+    const h = makeHarness({ onLine });
+    h.session.play(script());
+    const presentedLine = h.text.presented.at(-1)!;
+    const cleared = h.text.cleared;
+    const chromePresents = h.chrome.presented.length;
+    const nameplates = h.chrome.nameplates.length;
+    await toChoice(h);
+    // Played once, as a line: one present, one onLine, nothing re-typed.
+    expect(h.text.presented).toHaveLength(1);
+    expect(onLine).toHaveBeenCalledTimes(1);
+    expect(h.text.cleared).toBe(cleared);
+    expect(h.chrome.presented).toHaveLength(chromePresents);
+    expect(h.chrome.nameplates).toHaveLength(nameplates);
+    expect(h.text.visible).toBe(true);
+    // The avatar keeps the line's speaker and face.
+    expect(h.avatar.expressions.at(-1)).toBe("happy");
+    const ctx = h.choices.presented.at(-1)!.context!;
+    expect(ctx.prompt).toBe(presentedLine.text);
+    expect(ctx.speaker?.name).toBe("Mae");
+    expect(ctx.view).toBe("bubble");
+  });
+
+  it("a presenter that owns the prompt gets the line; its markers fired once, while it played", async () => {
+    const onRevealMarker = vi.fn();
+    const h = makeHarness({ onRevealMarker });
+    h.choices.setOwnsPrompt(true);
+    h.session.play(script());
+    const marker = h.text.presented.at(-1)!.text.tokens[0] as MarkerToken;
+    h.text.fireBeat({ kind: "marker", marker, viaSkip: false });
+    await toChoice(h);
+    expect(onRevealMarker).toHaveBeenCalledTimes(1);
+    const ctx = h.choices.presented.at(-1)!.context!;
+    expect(ctx.prompt?.runs.map((r) => r.text).join("")).toBe("Tea now?");
+    expect(h.text.presented).toHaveLength(1);
+  });
+
+  it("a choice with its own prompt replaces the line", async () => {
+    const h = makeHarness();
+    h.session.play(script({ text: "Pick one" }));
+    await toChoice(h);
+    expect(h.text.lastText).toBe("Pick one");
+    expect(h.choices.presented.at(-1)!.context!.prompt?.runs[0]?.text).toBe(
+      "Pick one",
+    );
+  });
+
+  it("without meta.lastline the choice clears the line as before", async () => {
+    const h = makeHarness();
+    h.session.play(script({}, false));
+    const cleared = h.text.cleared;
+    await toChoice(h);
+    expect(h.text.cleared).toBe(cleared + 1);
+    expect(h.choices.presented.at(-1)!.context!.prompt?.length).toBe(0);
+  });
+
+  it("retranslate re-resolves the kept line in place", async () => {
+    let lang = "en";
+    const i18n: I18nAdapter = {
+      get locale() {
+        return lang;
+      },
+      resolve: (text, values) =>
+        interpolateDialogueText(
+          typeof text === "string"
+            ? text
+            : lang === "it"
+              ? "Tè ora?"
+              : text.fallback,
+          values ?? {},
+        ),
+    };
+    const h = makeHarness({ i18n });
+    const base = script();
+    const steps = base.nodes["a"]!.steps;
+    h.session.play({
+      ...base,
+      nodes: {
+        a: {
+          id: "a",
+          steps: [
+            { ...steps[0]!, text: { key: "tea", fallback: "Tea now?" } },
+            steps[1]!,
+          ],
+        } as DialogueScript["nodes"][string],
+      },
+    } as DialogueScript);
+    await toChoice(h);
+    lang = "it";
+    h.session.retranslate();
+    expect(
+      h.text.replaced
+        .at(-1)
+        ?.text.runs.map((r) => r.text)
+        .join(""),
+    ).toBe("Tè ora?");
+    expect(
+      h.choices.presented
+        .at(-1)!
+        .context!.prompt?.runs.map((r) => r.text)
+        .join(""),
+    ).toBe("Tè ora?");
+    expect(h.text.presented).toHaveLength(1);
+  });
+});
+
 describe("DialogueSession — disabled choices", () => {
   // "Force the door" is gated on `hasKey` (false) but shown disabled with a
   // reason; "Walk away" is always enabled. The runner keeps ≥1 enabled, so the

@@ -725,24 +725,9 @@ Some hashtags on a line set how it plays: `#view:bubble`, `#voice:clip_id`,
 `#expression:happy` (the speaker's face when the line starts), `#speed:0.5`, and
 `#auto:2` (auto-advance after 2 seconds). Other hashtags land in
 the line's `meta` (`#portrait:mae_happy` → `meta.portrait`), where the
-[presenters read them](#per-line-position-and-in-box-avatars-meta).
-
-The line just before a group of options stays on screen with the options: it
-becomes the choice's prompt, with its speaker, `view` and `meta`, and
-`meta.lastline` is `true`. The line plays on its own first, then shows again
-with the options, in two cases:
-
-- It sets how it plays, which a prompt doesn't do everywhere: `#voice`,
-  `#speed`, `#auto`, `#expression`, an inline pause (`[pause=500/]`) or an
-  inline marker (`[sfx=bell/]`). A bubble presenter draws its prompt as plain
-  words, so a marker in a prompt would never fire.
-- Every option has a condition or `<<once>>`, so the line still shows when no
-  option is available.
-
-The repeated prompt has `promptEffects: false`: it shows the text, and its
-pauses and markers don't fire a second time. A line with its own `<<if>>` or
-`<<once>>` plays as an ordinary line, and the options show without it. Like
-any choice prompt, a prompt line doesn't reach `onLine` or `DialogueLineEvent`.
+[presenters read them](#per-line-position-and-in-box-avatars-meta). The line just
+before a group of options also gets `meta.lastline`, and stays on screen with
+the options.
 
 Markup follows Yarn Spinner's runtime: `[pause=500/]` waits 500 milliseconds (a
 decimal such as `[pause=0.5/]` is seconds), a self-closing marker swallows one

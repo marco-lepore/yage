@@ -457,6 +457,9 @@ export class DialogueSession {
    *  {@link applyVisibility} can recompute after a hide toggle mid-choice. */
   private choiceShowsChrome = false;
   private choiceShowsBody = false;
+  /** The choice on screen keeps the line before it as its prompt (a `say`
+   *  with `meta.lastline` followed by a choice with no prompt of its own). */
+  private choiceKeepsLine = false;
   /** Plain (speaker, text) of the line on screen — for the reveal-completed
    *  event, which fires after `present` has discarded the resolved string. */
   private currentLine:
@@ -798,6 +801,7 @@ export class DialogueSession {
     this.currentPresented = undefined;
     this.choiceShowsChrome = false;
     this.choiceShowsBody = false;
+    this.choiceKeepsLine = false;
     this.clearAllChannels();
     this.applyVisibility();
   }
@@ -1363,9 +1367,23 @@ export class DialogueSession {
   private handleChoice(
     step: ChoiceStep,
     choices: readonly ResolvedChoice[],
-    speaker: LoadedSpeaker | undefined,
+    choiceSpeaker: LoadedSpeaker | undefined,
   ): void {
+    // A choice with no prompt of its own keeps the line before it on screen
+    // when that line is marked `meta.lastline` (Yarn's line before options):
+    // the line already played, so it stays as it is and becomes the prompt.
+    const kept =
+      !step.text &&
+      this.mode === "saying" &&
+      this.saying?.meta?.["lastline"] === true
+        ? this.saying
+        : undefined;
+    const keptLine = kept ? this.currentPresented : undefined;
+    const keptValues = kept ? this.expressionValues.get(kept) : undefined;
+    const speaker = kept ? this.currentSpeaker : choiceSpeaker;
     this.expressionValues.clear();
+    if (kept && keptValues) this.expressionValues.set(kept, keptValues);
+    this.choiceKeepsLine = keptLine !== undefined;
     this.mode = "choosing";
     this.resolved = choices;
     // Start on the first ENABLED row. The runner skips a step with zero
@@ -1388,20 +1406,18 @@ export class DialogueSession {
 
     // Drive the avatar like a say-line would: the choice's speaker owns the
     // portrait (a stale say-speaker must not linger through the choice). No
-    // expression of its own and no talk-state — choices don't reveal.
-    this.channels.avatar?.setSpeaker(speaker);
-    this.channels.avatar?.setExpression(undefined);
+    // expression of its own and no talk-state — choices don't reveal. A kept
+    // line keeps its speaker's portrait and face.
+    if (!keptLine) {
+      this.channels.avatar?.setSpeaker(speaker);
+      this.channels.avatar?.setExpression(undefined);
+    }
     this.channels.avatar?.setSpeaking(false);
     // Line-driven avatars read the choice line's meta too (before the body
     // prompt presents, so an in-box avatar's inset reflows the prompt).
-    this.channels.avatar?.present?.(line);
+    if (!keptLine) this.channels.avatar?.present?.(line);
 
-    const ctx: ChoiceContext = {
-      view: step.view,
-      speaker: line.speaker,
-      prompt: line.text,
-      meta: step.meta,
-    };
+    const ctx = this.choiceContext(step, line, keptLine);
     // A self-contained presenter (e.g. a bubble panel) draws its own frame +
     // prompt; then we hide the chrome and don't type the prompt into the body.
     const presenterOwnsPrompt =
@@ -1410,7 +1426,8 @@ export class DialogueSession {
     // The body shows only when the prompt actually types into it — matching the
     // `if (step.text)` present/clear branch below (an empty prompt clears it).
     this.choiceShowsChrome = !presenterOwnsPrompt;
-    this.choiceShowsBody = !presenterOwnsPrompt && Boolean(step.text);
+    this.choiceShowsBody =
+      !presenterOwnsPrompt && (Boolean(step.text) || keptLine !== undefined);
 
     this.channels.chrome?.setContinueVisible(false);
     if (presenterOwnsPrompt) {
@@ -1418,6 +1435,8 @@ export class DialogueSession {
       // explicit setVisible(false) from applyVisibility does the actual hide.
       this.channels.chrome?.present?.(undefined);
       this.channels.text.clear();
+    } else if (keptLine) {
+      // The line stays in the chrome and body exactly as it played.
     } else {
       // Always set (undefined when no speaker) so a stale nameplate doesn't linger.
       this.channels.chrome?.setNameplate(
@@ -1466,13 +1485,13 @@ export class DialogueSession {
     }
     if (this.mode !== "choosing" || !this.choosingStep) return;
     const step = this.choosingStep;
-    const line = this.buildChoiceLine(step, speaker, view);
-    const ctx: ChoiceContext = {
-      view: step.view,
-      speaker: line.speaker,
-      prompt: line.text,
-      meta: step.meta,
-    };
+    let keptLine: PresentedLine | undefined;
+    if (this.choiceKeepsLine && this.saying) {
+      keptLine = this.buildSayLine(this.saying, speaker, view).line;
+      this.currentPresented = keptLine;
+    }
+    const line = keptLine ?? this.buildChoiceLine(step, speaker, view);
+    const ctx = this.choiceContext(step, line, keptLine);
     if (this.choiceShowsChrome) {
       this.channels.chrome?.setNameplate(
         this.speakerName(speaker, view),
@@ -1509,22 +1528,33 @@ export class DialogueSession {
     };
   }
 
+  /** What a choice presenter is told: the choice's own prompt, or the kept
+   *  line before it (its text, speaker, and `view` unless the choice sets one). */
+  private choiceContext(
+    step: ChoiceStep,
+    line: PresentedLine,
+    keptLine: PresentedLine | undefined,
+  ): ChoiceContext {
+    const prompt = keptLine ?? line;
+    return {
+      view: step.view ?? keptLine?.view,
+      speaker: prompt.speaker,
+      prompt: prompt.text,
+      meta: step.meta,
+    };
+  }
+
   /** Resolve a choice step's prompt line for the current read view. */
   private buildChoiceLine(
     step: ChoiceStep,
     speaker: LoadedSpeaker | undefined,
     view: VarMap,
   ): PresentedLine {
-    let text = step.text
-      ? this.markup(this.resolveText(step.text, step, view))
-      : EMPTY_PARSED;
-    // A prompt repeating a line that already fired its pauses and markers.
-    if (step.promptEffects === false && text.tokens.length > 0) {
-      text = { ...text, tokens: [] };
-    }
     return {
       speaker: this.speakerView(speaker, view),
-      text,
+      text: step.text
+        ? this.markup(this.resolveText(step.text, step, view))
+        : EMPTY_PARSED,
       speed: 1,
       view: step.view,
       meta: step.meta,

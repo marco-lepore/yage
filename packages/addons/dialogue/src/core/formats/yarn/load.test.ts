@@ -63,6 +63,8 @@ interface Harness {
   readonly parsed: ParsedText[];
   /** Names of the inline markers that reached `onRevealMarker`, in order. */
   readonly markers: string[];
+  /** The prompt text each choice menu was presented with. */
+  readonly prompts: string[];
   rows: readonly PresentedChoice[];
 }
 
@@ -74,6 +76,7 @@ function harness(opts: RunOptions = {}): Harness {
     transcript: [],
     parsed: [],
     markers: [],
+    prompts: [],
     rows: [],
   };
   const text: TextChannel = {
@@ -105,8 +108,9 @@ function harness(opts: RunOptions = {}): Harness {
   };
   const choices: ChoiceChannel = {
     update() {},
-    present(rows) {
+    present(rows, context) {
       h.rows = rows;
+      h.prompts.push(context?.prompt?.runs.map((r) => r.text).join("") ?? "");
       h.transcript.push(
         `? ${rows.map((r) => (r.disabled ? `(${r.label})` : r.label)).join(" | ")}`,
       );
@@ -679,116 +683,24 @@ describe("loadYarn — tags, markup, and metadata", () => {
     expect(yarn.speakers).toBeUndefined();
   });
 
-  it("the line right before options becomes the choice's prompt", () => {
-    const yarn = loadYarn(
-      start(
-        '<<declare $name = "Kit">>\nMae: Well, {$name}? #view:bubble\n-> A\n-> B',
-      ),
-    );
-    const steps = yarn.nodes["Start"]!.steps;
-    expect(steps[0]).toMatchObject({
-      kind: "choice",
-      speaker: "Mae",
-      text: "Well, {0}?",
-      expressions: { "0": { kind: "varRef", name: "$name" } },
-      view: "bubble",
+  it("the line right before options gets meta.lastline", () => {
+    const yarn = loadYarn(start("Well?\n-> A\n-> B"));
+    expect(yarn.nodes["Start"]!.steps[0]).toMatchObject({
+      kind: "say",
+      text: "Well?",
       meta: { lastline: true },
-      options: [{ text: "A" }, { text: "B" }],
     });
-    expect(steps.some((s) => s.kind === "say")).toBe(false);
+    expect(yarn.nodes["Start"]!.steps[1]).not.toHaveProperty("text");
   });
 
-  it("the prompt line is shown once, together with the options", async () => {
-    const h = await run(loadYarn(start("Mae: Tea?\n-> Yes\n-> No\nBye.")), [
-      "No",
-    ]);
-    expect(h.transcript).toEqual(["Mae: Tea?", "? Yes | No", "Bye."]);
-  });
-
-  it("a line that sets how it plays runs first, then shows as the prompt", async () => {
-    const yarn = loadYarn(start("Mae: Tea? #voice:vo_1\n-> Yes\n-> No"));
-    const steps = yarn.nodes["Start"]!.steps;
-    expect(steps[0]).toMatchObject({ kind: "say", voice: "vo_1" });
-    expect(steps[1]).toMatchObject({
-      kind: "choice",
-      text: "Tea?",
-      promptEffects: false,
-    });
-    expect(steps[1]).not.toHaveProperty("voice");
-    const h = await run(yarn, ["Yes"]);
-    expect(h.transcript).toEqual(["Mae: Tea?", "Mae: Tea?", "? Yes | No"]);
-  });
-
-  it("a line with an inline marker plays first; the marker fires once", async () => {
+  it("the line before options plays once and stays as the options' prompt", async () => {
     const yarn = loadYarn(
-      start("Mae: Wait [sfx=bell/] here. #view:bubble\n-> Yes\n-> No"),
+      start("Mae: Tea [sfx=bell/]now? #voice:vo_1\n-> Yes\n-> No\nBye."),
     );
-    const steps = yarn.nodes["Start"]!.steps;
-    expect(steps[0]).toMatchObject({ kind: "say", view: "bubble" });
-    expect(steps[1]).toMatchObject({
-      kind: "choice",
-      text: "Wait [sfx=bell/]here.",
-      view: "bubble",
-      promptEffects: false,
-    });
-    const h = await run(yarn, ["Yes"]);
-    expect(h.transcript).toEqual([
-      "Mae: Wait here.",
-      "Mae: Wait here.",
-      "? Yes | No",
-    ]);
+    const h = await run(yarn, ["No"]);
+    expect(h.transcript).toEqual(["Mae: Tea now?", "? Yes | No", "Bye."]);
     expect(h.markers).toEqual(["sfx"]);
-  });
-
-  it("an inline pause also keeps the line as its own step", () => {
-    const yarn = loadYarn(start("Well [pause=300/] then?\n-> A"));
-    expect(yarn.nodes["Start"]!.steps[0]).toMatchObject({ kind: "say" });
-  });
-
-  it("a folded prompt keeps its effects; replacement markers don't count", async () => {
-    const yarn = loadYarn(
-      start(
-        '<<declare $n = 2>>\nYou have [plural value={$n} one="% coin" other="% coins"/].\n-> Spend',
-      ),
-    );
-    const choice = yarn.nodes["Start"]!.steps.find((s) => s.kind === "choice");
-    expect(choice).not.toHaveProperty("promptEffects");
-    expect(yarn.nodes["Start"]!.steps.some((s) => s.kind === "say")).toBe(
-      false,
-    );
-    expect((await run(yarn)).transcript).toEqual([
-      "You have 2 coins.",
-      "? Spend",
-    ]);
-  });
-
-  it("when every option is gated, the line still plays if none is available", async () => {
-    const yarn = loadYarn(
-      start("Mae: Tea?\n-> Yes <<if false>>\n-> No <<once>>\nBye."),
-    );
-    expect(yarn.nodes["Start"]!.steps[0]).toMatchObject({ kind: "say" });
-    expect((await run(yarn, ["No"])).transcript).toEqual([
-      "Mae: Tea?",
-      "Mae: Tea?",
-      "? No",
-      "Bye.",
-    ]);
-  });
-
-  it("a gated line before options keeps meta.lastline and is not a prompt", async () => {
-    const yarn = loadYarn(
-      start("<<declare $ok = true>>\nMae: Tea? <<if $ok>>\n-> Yes\n-> No"),
-    );
-    const h = await run(yarn, ["Yes"]);
-    expect(h.transcript).toEqual(["Mae: Tea?", "? Yes | No"]);
-    const said = Object.values(yarn.nodes)
-      .flatMap((n) => n.steps)
-      .find((s) => s.kind === "say");
-    expect(said).toMatchObject({ meta: { lastline: true } });
-    const choice = Object.values(yarn.nodes)
-      .flatMap((n) => n.steps)
-      .find((s) => s.kind === "choice");
-    expect(choice).not.toHaveProperty("text");
+    expect(h.prompts[0]).toBe("Tea now?");
   });
 
   it("markup follows Yarn's runtime: pauses in ms, one space trimmed after a marker", async () => {

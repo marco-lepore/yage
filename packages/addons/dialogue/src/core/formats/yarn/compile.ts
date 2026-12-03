@@ -29,7 +29,6 @@ import { parseYarnExpr } from "../../expr-parse.js";
 import type { DialogueText } from "../../i18n.js";
 import type {
   ChoiceOption,
-  ChoiceStep,
   Command,
   DialogueScript,
   Expr,
@@ -51,7 +50,6 @@ import {
   type YarnPos,
   type YarnStmt,
 } from "./parse.js";
-import { parseMarkup } from "../../markup.js";
 import { waitSeconds } from "../../validate.js";
 import { convertSourceText, splitCharacter } from "./text.js";
 
@@ -810,9 +808,6 @@ class NodeCompiler {
   private readonly segments: Segment[] = [];
   private onceCount = 0;
   private groupCount = 0;
-  /** The ungated line just before an option group, which the group takes as
-   *  its prompt (Yarn's `lastline`). Set by that line, read by the group. */
-  private lastLine: SayStep | undefined;
 
   constructor(
     private readonly c: Compiler,
@@ -858,10 +853,7 @@ class NodeCompiler {
       case "line": {
         const gate = this.gate(stmt);
         if (!gate) {
-          const say = this.say(stmt, beforeOptions);
-          // The option group that follows decides where this line goes.
-          if (beforeOptions) this.lastLine = say;
-          else cur.steps.push(say);
+          cur.steps.push(this.say(stmt, beforeOptions));
           return cur;
         }
         return this.branch(
@@ -993,20 +985,6 @@ class NodeCompiler {
   }
 
   private options(options: readonly YarnOption[], cur: Segment): Segment {
-    const prompt = this.lastLine;
-    this.lastLine = undefined;
-    // The line before the group shows as the prompt above the options. It
-    // also plays as its own line first when it sets how it plays (a choice
-    // prompt has no voice, speed, auto-advance or face, and a presenter that
-    // draws its own prompt fires no inline pause or marker), or when every
-    // option is gated, since the choice is skipped when none is available.
-    // The repeated prompt then drops its pauses and markers, so none fires
-    // twice.
-    const playsFirst =
-      prompt !== undefined &&
-      (hasPlayback(prompt) ||
-        options.every((o) => o.once || o.condition !== undefined));
-    if (prompt && playsFirst) cur.steps.push(prompt);
     const join = this.segment();
     const out: ChoiceOption[] = [];
     for (const option of options) {
@@ -1040,11 +1018,7 @@ class NodeCompiler {
         ...(meta ? { meta } : {}),
       });
     }
-    cur.steps.push({
-      kind: "choice",
-      ...(prompt ? promptOf(prompt, playsFirst) : {}),
-      options: out,
-    });
+    cur.steps.push({ kind: "choice", options: out });
     // No option available: carry on after the group.
     cur.steps.push({ kind: "goto", target: join.id });
     return join;
@@ -1349,39 +1323,6 @@ class NodeCompiler {
     }
     return { character: split.character, text, expressions };
   }
-}
-
-/** Whether a line sets how it plays (`#voice:`, `#speed:`, `#auto:`,
- *  `#expression:`, an inline `[pause/]` or `[name/]` marker), which a choice
- *  prompt doesn't play everywhere. */
-function hasPlayback(say: SayStep): boolean {
-  const source = typeof say.text === "string" ? say.text : say.text.fallback;
-  return (
-    say.voice !== undefined ||
-    say.speed !== undefined ||
-    say.autoAdvance !== undefined ||
-    say.expression !== undefined ||
-    parseMarkup(source).tokens.length > 0
-  );
-}
-
-/** The choice prompt fields taken from the line before an option group;
- *  `repeated` when the line already played as its own step. */
-function promptOf(
-  say: SayStep,
-  repeated: boolean,
-): Pick<
-  ChoiceStep,
-  "text" | "expressions" | "speaker" | "view" | "meta" | "promptEffects"
-> {
-  return {
-    ...(repeated ? { promptEffects: false } : {}),
-    text: say.text,
-    ...(say.expressions ? { expressions: say.expressions } : {}),
-    ...(say.speaker !== undefined ? { speaker: say.speaker } : {}),
-    ...(say.view !== undefined ? { view: say.view } : {}),
-    ...(say.meta ? { meta: say.meta } : {}),
-  };
 }
 
 /** Option hashtags: `#line:` is the catalog key, `#disabled` shows the option
