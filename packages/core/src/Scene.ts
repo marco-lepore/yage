@@ -26,7 +26,7 @@ import type { ComponentClass } from "./types.js";
 import type { SpawnBatch } from "./SpawnBatch.js";
 import { SpawnBatchRunner } from "./SpawnBatch.js";
 import { isolate } from "./internal/isolate.js";
-import { devWarn } from "./internal/dev.js";
+import { devWarn, isDev } from "./internal/dev.js";
 import { lazyRefPrototype } from "./internal/lazyRef.js";
 
 /**
@@ -163,31 +163,42 @@ function _looksLikeSpawnOptions(v: unknown): v is SpawnOptions {
   return true;
 }
 
-/** Classes already warned about by {@link _warnOptionsForSetupParam}. */
+/**
+ * Classes already warned about by {@link _warnOptionsForSetupParam}. Module
+ * level on purpose: the warning is about a class's `setup()` signature, so it
+ * fires once per class for the whole program, not once per scene. A WeakSet,
+ * so a class that is no longer referenced is not kept alive by it.
+ */
 const _optionsRoutedPastSetupWarned = new WeakSet<object>();
 
 /**
  * Dev warning for the one case the shape check and the types disagree on: a
- * 2-arg `spawn(Class, X)` whose `X` has only SpawnOptions fields, for a class
- * whose `setup()` declares a parameter without a default (`setup.length >=
- * 1`). The type accepts `X` as params when the params type has those fields,
- * but the runtime routes it to options and `setup()` receives `undefined`.
- * Once per class.
+ * 2-arg `spawn(Class, X)` (or `spawnChild(name, Class, X)`) whose `X` has only
+ * SpawnOptions fields, for a class whose `setup()` declares a parameter
+ * without a default (`setup.length >= 1`). The type accepts `X` as params when
+ * the params type has those fields, but the runtime routes it to options and
+ * `setup()` receives `undefined`. Once per class; nothing in production.
  */
 function _warnOptionsForSetupParam(
   Ctor: new () => Entity,
   setupArity: number,
   value: SpawnOptions,
+  childSpawn: boolean,
 ): void {
+  if (!isDev()) return;
   if (setupArity < 1 || _optionsRoutedPastSetupWarned.has(Ctor)) return;
   _optionsRoutedPastSetupWarned.add(Ctor);
-  const fields = Object.keys(value).join(", ");
+  const fields = `{ ${Object.keys(value).join(", ")} }`;
+  const call = (args: string): string =>
+    childSpawn
+      ? `entity.spawnChild(name, ${Ctor.name}, ${args})`
+      : `scene.spawn(${Ctor.name}, ${args})`;
   devWarn(
-    `spawn(${Ctor.name}, { ${fields} }): an object with only SpawnOptions ` +
-      `fields is used as options, so ${Ctor.name}.setup() receives undefined, ` +
-      `although setup() declares a parameter. Pass params and options separately: ` +
-      `spawn(${Ctor.name}, params, { ${fields} }), or ` +
-      `spawn(${Ctor.name}, undefined, { ${fields} }) when no params are meant.`,
+    `${call(fields)}: an object with only SpawnOptions fields is used as ` +
+      `options, so ${Ctor.name}.setup() receives undefined, although setup() ` +
+      `declares a parameter. Pass params and options separately: ` +
+      `${call(`params, ${fields}`)}, or ${call(`undefined, ${fields}`)} when ` +
+      `no params are meant.`,
   );
 }
 
@@ -519,6 +530,7 @@ export abstract class Scene {
           Ctor,
           (setupFn as (...args: unknown[]) => unknown).length,
           paramsOrOptions,
+          childSpawn,
         );
         options = paramsOrOptions;
       } else {

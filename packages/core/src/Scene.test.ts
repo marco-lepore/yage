@@ -567,7 +567,8 @@ describe("Scene", () => {
         expect(first.received).toBeUndefined();
         expect(warn).toHaveBeenCalledTimes(1);
         const message = String(warn.mock.calls[0]?.[0]);
-        expect(message).toContain("spawn(Stamp, { key })");
+        expect(message).toContain("scene.spawn(Stamp, { key })");
+        expect(message).toContain("scene.spawn(Stamp, params, { key })");
         expect(message).toContain("Stamp.setup() receives undefined");
       });
 
@@ -579,7 +580,11 @@ describe("Scene", () => {
         parent.spawnChild("stamp", ChildStamp, { key: "child-stamp" });
 
         expect(warn).toHaveBeenCalledTimes(1);
-        expect(String(warn.mock.calls[0]?.[0])).toContain("spawn(ChildStamp");
+        const message = String(warn.mock.calls[0]?.[0]);
+        expect(message).toContain(
+          "entity.spawnChild(name, ChildStamp, { key })",
+        );
+        expect(message).not.toContain("scene.spawn(");
       });
 
       it("does not warn for the 3-arg form", () => {
@@ -620,6 +625,21 @@ describe("Scene", () => {
         } finally {
           vi.unstubAllEnvs();
         }
+      });
+
+      it("does not use up the class's one warning in a production build", () => {
+        class LaterStamp extends Stamp {}
+        const { scene } = createMockScene();
+        vi.stubEnv("NODE_ENV", "production");
+        try {
+          scene.spawn(LaterStamp, { key: "prod-first" });
+        } finally {
+          vi.unstubAllEnvs();
+        }
+
+        scene.spawn(LaterStamp, { key: "dev-second" });
+
+        expect(warn).toHaveBeenCalledTimes(1);
       });
     });
 
