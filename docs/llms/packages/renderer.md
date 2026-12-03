@@ -2111,7 +2111,7 @@ Semantics of a handle from `createRenderTarget`:
 - **A hidden source draws nothing.** Pixi skips a container with `visible === false`; the pending flag is kept — and set, if the draw was forced — so the buffer catches up when it is shown again.
 - **A destroyed source throws.** Once the source container is destroyed the buffer can never draw again, so `render()` and `renderIfNeeded()` throw a named error rather than leaving a permanently stale texture. Destroy the target alongside its source.
 - **`resolutionScale` costs sharpness, not layout.** Only the texel count drops. The one exception is rounding: Pixi stores whole texels, so a `width × resolution` that lands between them is rounded up and the measured size grows to match — at `resolutionScale: 0.25` on a resolution-2 renderer, `resize(1279, 719)` measures `1280 × 720`. Use sizes that divide evenly by the effective resolution if the exact measurement matters. Worth it for gradients and glows, not for text or pixel art.
-- **One owner frees three things.** A render target is the texture (`handle.destroy()`), the source container (`source.destroy({ children: true })` — `handle.destroy()` never touches it) and any key it was registered under (`unregisterTexture(key)`, or that key keeps resolving a destroyed texture). Put all three in one component's `onDestroy`, which runs when its entity is destroyed or when the scene tears down. A scene's `onEnter` / `onExit` pair is the alternative for a buffer whose lifetime is the whole scene.
+- **One owner frees three things.** A render target is the texture (`handle.destroy()`), the source container (`source.destroy({ children: true })` — `handle.destroy()` never touches it) and any key it was registered under (unregistered by `handle.destroy()`, since destroying a registered texture unregisters its keys). Put all three in one component's `onDestroy`, which runs when its entity is destroyed or when the scene tears down. A scene's `onEnter` / `onExit` pair is the alternative for a buffer whose lifetime is the whole scene.
 - **Cost.** Every `render()` is a full draw of the source plus a render-target switch. A buffer that only changes when the game state does should be invalidated on that change, not every frame. A buffer that tracks moving content pays that cost per frame — `resolutionScale` is the lever there.
 - **A restored graphics context redraws every buffer.** After the browser gives the page a context back, each live target draws from its source again at the next frame, inputs before the targets that sample them. A target whose source was destroyed throws then, as it would on any other draw.
 - **The texture outlives the engine.** `engine.destroy()` stops every buffer following the renderer and leaves its texture to the game, so `handle.destroy()` still frees it afterwards, from a hot-reload or test teardown that runs after the engine is gone.
@@ -2217,14 +2217,15 @@ Semantics:
 - Re-registering a key replaces the entry; components constructed before the replacement keep the old texture instance (resolution happens at construction). In development, `unregisterTexture(key)` without a texture logs a warning when it removes a key that was registered again with a different texture since it was last unregistered: two owners share the key, and this call removes the newer one's texture. Pass the texture, or give each owner its own key.
 - Registering a key already used by a loaded asset (or any cache entry the API didn't create) throws — shadowing a loaded asset would let that asset's unload destroy the registered texture.
 - A runtime texture also works as a graphics fill — `g.rect(...).fill({ texture, textureSpace: "global" })` tiles it across the shape. See "Texture fills". Do not call `update()` on the `source` of a `createTexture` result: that re-uploads the texture empty and it stays blank.
-- A `createTexture` result keeps the drawing it was baked from and draws it again after a lost graphics context is restored. `texture.destroy()` frees the drawing with it, also after `engine.destroy()`, which leaves the texture to the game.
-- **`createTexture(draw, { owner: scene })`** — the scene owns the texture: when it exits, the texture is destroyed after the scene's render tree is torn down, and a key still holding it is unregistered (a key a later owner took stays with that owner). The owner must be on the scene stack (bake in `onEnter` or later), otherwise it throws naming the scene. A scene paused under another keeps its textures. Destroying an owned texture by hand before the exit also unregisters a key still holding it. Only the owner's own content may draw an owned texture. Without `owner` the game owns the texture and destroys it.
+- A `createTexture` result keeps the drawing it was baked from and draws it again after a lost graphics context is restored. `texture.destroy()` frees the drawing and the GPU texture with it, also after `engine.destroy()`, which leaves the texture to the game.
+- **Destroying a registered texture unregisters every key still holding it**, so a key never resolves a destroyed texture. A key registered again with another texture since stays with that texture.
+- **`tree.createTexture(draw, options?)`** on `SceneRenderTreeKey` — the same bake as `RendererPlugin.createTexture`, owned by that scene: the scene destroys it when it exits, after its render tree is torn down. A scene paused under another keeps its textures. Only that scene's content may draw it. Resolve the tree with `this.use(SceneRenderTreeKey)` in the scene or in one of its components.
 
 ```ts
 import { Scene } from "@yagejs/core";
 import {
   registerTexture,
-  RendererKey,
+  SceneRenderTreeKey,
   SpriteComponent,
 } from "@yagejs/renderer";
 
@@ -2232,14 +2233,11 @@ class StageScene extends Scene {
   readonly name = "stage";
 
   onEnter() {
-    const renderer = this.context.resolve(RendererKey);
-    // Destroyed (and "stage.lamp" unregistered) when this scene exits.
-    registerTexture(
-      "stage.lamp",
-      renderer.createTexture((g) => g.circle(8, 8, 8).fill(0xffe9a8), {
-        owner: this,
-      }),
+    // Destroyed when this scene exits; "stage.lamp" is unregistered with it.
+    const lamp = this.use(SceneRenderTreeKey).createTexture((g) =>
+      g.circle(8, 8, 8).fill(0xffe9a8),
     );
+    registerTexture("stage.lamp", lamp);
     this.spawn("lamp").add(new SpriteComponent({ texture: "stage.lamp" }));
   }
 }

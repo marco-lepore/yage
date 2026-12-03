@@ -196,6 +196,9 @@ function createTestContext() {
       throw new Error("Tilemap test tree does not support renderAboveEffects.");
     },
     renderWithEffects: () => undefined,
+    createTexture: () => {
+      throw new Error("createTexture is not used by this test");
+    },
   };
 
   const scene = new TestScene();

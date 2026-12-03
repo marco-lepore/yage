@@ -789,10 +789,10 @@ soon as zoom, rotation, or shake are in play. Or size the texture to
 caller builds and owns into a texture. It is for rendering tools that manage
 their own Pixi objects, such as a lighting renderer. The caller redraws the
 texture with `render()` or `renderIfNeeded()` after `invalidate()`, and frees
-three things when done: the texture with `destroy()`, the source container
-with `source.destroy({ children: true })`, and any registered key with
-`unregisterTexture(key)`. Keep the source out of the scene's render tree, so
-it is not drawn twice.
+two things when done: the texture with `destroy()`, which also unregisters
+any key the texture is still registered under, and the source container with
+`source.destroy({ children: true })`. Keep the source out of the scene's
+render tree, so it is not drawn twice.
 
 - **The texture outlives the engine.** `engine.destroy()` stops every render
   target following the renderer and leaves the texture to the caller, so

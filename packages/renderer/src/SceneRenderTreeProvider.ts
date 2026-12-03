@@ -19,7 +19,15 @@ import type { MaskFactory } from "./masks/MaskFactory.js";
 import type { MaskHandle } from "./masks/MaskHandle.js";
 import type { DisplayContainer, TextureResource } from "./public-types.js";
 import type { LayerTargetFactory } from "./RenderTarget.js";
-import { registerTexture, unregisterTextureKeys } from "./assets.js";
+import type { CreateTextureOptions } from "./RendererPlugin.js";
+import type { DrawContext } from "./DrawContext.js";
+
+/** Bakes a texture the game owns, as `RendererPlugin.createTexture` does. */
+export type TextureBaker = (
+  draw: (g: DrawContext) => void,
+  options?: CreateTextureOptions,
+) => TextureResource;
+import { registerTexture } from "./assets.js";
 import { assertFiniteNumber } from "./internal/validate.js";
 
 interface SceneEntry {
@@ -28,11 +36,6 @@ interface SceneEntry {
   canvasRoot: DisplayContainer | undefined;
   manager: RenderLayerManager;
   tree: SceneRenderTreeImpl;
-  /**
-   * `createTexture` bakes this scene owns, destroyed when it exits. A bake
-   * the game destroys first leaves the set.
-   */
-  bakes: Set<TextureResource>;
 }
 
 class SceneRenderTreeImpl implements SceneRenderTree {
@@ -69,8 +72,34 @@ class SceneRenderTreeImpl implements SceneRenderTree {
       readonly root: DisplayContainer;
       readonly fitScale: () => { readonly x: number; readonly y: number };
     },
+    /** Bakes a texture the game owns; the renderer plugin passes its own. */
+    private readonly bakeTexture?: TextureBaker,
   ) {
     this.fx = new EffectsHost(() => this.root, "scene", queueFactory);
+  }
+
+  /** Textures baked through {@link createTexture} and not yet destroyed. */
+  private readonly bakes = new Set<TextureResource>();
+
+  createTexture(
+    draw: (g: DrawContext) => void,
+    options?: CreateTextureOptions,
+  ): TextureResource {
+    if (!this.bakeTexture) {
+      throw new Error(
+        "SceneRenderTree.createTexture: this render tree has no renderer to " +
+          "bake with. Install RendererPlugin.",
+      );
+    }
+    const texture = this.bakeTexture(draw, options);
+    this.bakes.add(texture);
+    texture.once("destroy", () => this.bakes.delete(texture));
+    return texture;
+  }
+
+  /** Destroy every texture this scene baked. Called at scene teardown. */
+  _destroyBakes(): void {
+    for (const texture of [...this.bakes]) texture.destroy();
   }
 
   private get canvasRoot(): DisplayContainer | undefined {
@@ -373,6 +402,11 @@ export class SceneRenderTreeProviderImpl implements SceneRenderTreeProvider {
      * a scene cannot hold a render-target layer.
      */
     private readonly renderTargets?: LayerTargetFactory,
+    /**
+     * Bakes the textures a scene creates through its render tree. Without
+     * one, `SceneRenderTree.createTexture` throws.
+     */
+    private readonly bakeTexture?: TextureBaker,
   ) {}
 
   createForScene(scene: Scene): SceneRenderTree {
@@ -429,14 +463,9 @@ export class SceneRenderTreeProviderImpl implements SceneRenderTreeProvider {
       manager,
       queueFactory,
       canvasRoot && { root: canvasRoot, fitScale: () => this.stage.scale },
+      this.bakeTexture,
     );
-    this.entries.set(scene, {
-      root,
-      canvasRoot,
-      manager,
-      tree,
-      bakes: new Set(),
-    });
+    this.entries.set(scene, { root, canvasRoot, manager, tree });
     return tree;
   }
 
@@ -468,33 +497,8 @@ export class SceneRenderTreeProviderImpl implements SceneRenderTreeProvider {
       if (heir) registerTexture(key, heir);
     }
     // The scene's containers are destroyed above, so nothing it drew can
-    // draw its bakes any more. A key still holding one goes with it.
-    for (const texture of entry.bakes) {
-      unregisterTextureKeys(texture);
-      texture.destroy(true);
-    }
-    entry.bakes.clear();
-  }
-
-  /**
-   * Destroy `texture` when `scene` exits, after its render tree is torn
-   * down. Throws when the scene has no render tree: it is not on the stack,
-   * so nothing would ever destroy the texture. @internal
-   */
-  adoptTexture(scene: Scene, texture: TextureResource): void {
-    const entry = this.entries.get(scene);
-    if (!entry) throw new Error(notMountedOwner(scene));
-    entry.bakes.add(texture);
-    // A bake the game destroys first takes its keys with it, as at exit.
-    texture.once("destroy", () => {
-      entry.bakes.delete(texture);
-      unregisterTextureKeys(texture);
-    });
-  }
-
-  /** Throw unless `scene` has a render tree, so it can own a texture. @internal */
-  assertCanOwn(scene: Scene): void {
-    if (!this.entries.has(scene)) throw new Error(notMountedOwner(scene));
+    // draw its bakes any more.
+    entry.tree._destroyBakes();
   }
 
   /**
@@ -590,14 +594,5 @@ function warnUiLayerShadow(def: LayerDef): void {
     `Layer 'ui' is the canonical UI layer name; declaring it without ` +
       `space: 'screen' replaces the auto-screen-space layer with a ` +
       `world-space one. Add \`space: 'screen'\` or rename the layer.`,
-  );
-}
-
-/** The error for a texture owner without a render tree. */
-function notMountedOwner(scene: Scene): string {
-  return (
-    `RendererPlugin.createTexture: owner scene "${scene.name}" is not on ` +
-    `the scene stack, so it would never exit and destroy the texture. ` +
-    `Bake in the scene's onEnter or later, while it is on the stack.`
   );
 }

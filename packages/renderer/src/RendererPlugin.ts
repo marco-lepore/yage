@@ -21,7 +21,6 @@ import type {
   RendererAdapter,
   RendererPointerEventType,
   RendererUIHit,
-  Scene,
   SystemScheduler,
 } from "@yagejs/core";
 import {
@@ -157,17 +156,6 @@ export interface CreateTextureOptions {
    * height: 1, resolutionScale: 0.5 }` bakes a 2 × 2 texture.
    */
   readonly resolutionScale?: number;
-  /**
-   * The scene that owns the texture. When the scene exits, the texture is
-   * destroyed after the scene's render tree is torn down, so nothing the
-   * scene drew can still draw it, and a key still holding it is
-   * unregistered. The scene must be on the stack: bake in its `onEnter` or
-   * later. Without an owner the game owns the texture and destroys it.
-   *
-   * Only the owning scene's content may show an owned texture. A texture
-   * another scene shows needs that scene as its owner, or no owner.
-   */
-  readonly owner?: Scene;
 }
 
 /**
@@ -480,6 +468,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
           },
           this.targetDrawing(options.refresh ?? "every-frame"),
         ),
+      (draw, options) => this.createTexture(draw, options),
     );
     this._installed.provider = true;
 
@@ -1118,10 +1107,11 @@ export class RendererPlugin implements Plugin, RendererAdapter {
    * `update()` on the returned texture's `source` re-uploads it empty and
    * everything drawn from it turns transparent.
    *
-   * With `owner`, the scene destroys the texture when it exits, and with it
-   * any key still holding it. Without one the game owns the texture, and
-   * `engine.destroy()` leaves it alone: destroying it frees the drawing with
-   * it, before or after the engine is gone.
+   * The game owns the texture, and `engine.destroy()` leaves it alone:
+   * `texture.destroy()` frees the drawing and the GPU texture with it, before
+   * or after the engine is gone. For a texture the scene destroys when it
+   * exits, bake with `createTexture` on the scene's render tree
+   * (`SceneRenderTreeKey`) instead.
    */
   createTexture(
     draw: (g: DrawContext) => void,
@@ -1134,8 +1124,6 @@ export class RendererPlugin implements Plugin, RendererAdapter {
       "resolutionScale",
       scale,
     );
-    const owner = options?.owner;
-    if (owner !== undefined) this._provider.assertCanOwn(owner);
     const pixi = this._app.renderer;
     const graphics = new Graphics();
     draw(graphics);
@@ -1165,12 +1153,14 @@ export class RendererPlugin implements Plugin, RendererAdapter {
       this.targetDrawing(),
     );
     const texture = target.texture;
-    // The game owns the texture: destroying it frees the drawing behind it.
+    const source = texture.source;
+    // The game owns the texture: destroying it frees the drawing behind it,
+    // and the GPU texture, which `destroy()` without `true` would keep.
     texture.once("destroy", () => {
       target.release();
       wrapper.destroy({ children: true });
+      if (!source.destroyed) source.destroy();
     });
-    if (owner !== undefined) this._provider.adoptTexture(owner, texture);
     return texture;
   }
 

@@ -828,7 +828,11 @@ describe("render-target layers", () => {
     const steps: string[] = [];
     const built: { source: unknown; handle: RenderTargetHandle }[] = [];
     const factory: LayerTargetFactory = (source) => {
-      const texture = { label: `texture:${built.length}` };
+      const texture = {
+        label: `texture:${built.length}`,
+        once: () => undefined,
+        off: () => undefined,
+      };
       const handle = {
         texture,
         destroy: () => steps.push(`destroy ${texture.label}`),
@@ -1133,108 +1137,97 @@ describe("scene alpha, visibility and offset", () => {
 
 describe("scene-owned textures", () => {
   /** A texture that records what the scene's root looked like when destroyed. */
-  function bake(label: string, rootOf: () => { destroyed: boolean }) {
-    const handlers: Array<() => void> = [];
-    const record = { label, destroyCalls: [] as unknown[], rootGone: false };
+  function fakeBake(rootOf: () => { destroyed: boolean } | undefined) {
+    const handlers = new Map<string, Array<() => void>>();
+    const record = { destroyCalls: 0, rootGone: false };
     const texture = {
       once(event: string, fn: () => void) {
-        if (event === "destroy") handlers.push(fn);
+        handlers.set(event, [...(handlers.get(event) ?? []), fn]);
       },
-      destroy(options?: unknown) {
-        record.destroyCalls.push(options);
-        record.rootGone = rootOf().destroyed;
-        for (const fn of handlers.splice(0)) fn();
+      off(event: string, fn: () => void) {
+        handlers.set(
+          event,
+          (handlers.get(event) ?? []).filter((other) => other !== fn),
+        );
+      },
+      destroy() {
+        record.destroyCalls++;
+        record.rootGone = rootOf()?.destroyed ?? false;
+        const list = handlers.get("destroy") ?? [];
+        handlers.delete("destroy");
+        for (const fn of list) fn();
       },
     };
     return { texture: texture as unknown as TextureResource, record };
+  }
+
+  function setup() {
+    const baked: ReturnType<typeof fakeBake>[] = [];
+    const provider = new SceneRenderTreeProviderImpl(
+      new MockContainer() as never,
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        // Called only after `tree` below exists.
+        const bake = fakeBake(
+          () => tree.root as unknown as { destroyed: boolean },
+        );
+        baked.push(bake);
+        return bake.texture;
+      },
+    );
+    const scene = makeFakeScene("stage");
+    const tree = provider.createForScene(scene);
+    return { provider, scene, tree, baked };
   }
 
   beforeEach(() => {
     (Assets.cache as unknown as Map<string, unknown>).clear();
   });
 
-  it("destroys an owned texture when the scene exits, after its render tree", () => {
-    const provider = new SceneRenderTreeProviderImpl(
-      new MockContainer() as never,
-    );
-    const scene = makeFakeScene("fight");
-    const tree = provider.createForScene(scene);
-    const root = tree.root as unknown as { destroyed: boolean };
-    const { texture, record } = bake("stroke", () => root);
-    provider.adoptTexture(scene, texture);
+  it("destroys a texture baked through the tree when the scene exits, after its render tree", () => {
+    const { provider, scene, tree, baked } = setup();
+    const texture = tree.createTexture(() => {});
 
     provider.destroyForScene(scene);
 
-    expect(record.destroyCalls).toEqual([true]);
-    expect(record.rootGone).toBe(true);
+    expect(baked[0]!.texture).toBe(texture);
+    expect(baked[0]!.record.destroyCalls).toBe(1);
+    expect(baked[0]!.record.rootGone).toBe(true);
   });
 
-  it("unregisters a key that still holds the texture, and leaves a later owner's key", () => {
-    const provider = new SceneRenderTreeProviderImpl(
-      new MockContainer() as never,
-    );
-    const first = makeFakeScene("fight");
-    const second = makeFakeScene("fight");
-    const firstRoot = provider.createForScene(first).root as never;
-    const secondRoot = provider.createForScene(second).root as never;
-    const old = bake("old", () => firstRoot);
-    const own = bake("own", () => firstRoot);
-    const next = bake("next", () => secondRoot);
-    provider.adoptTexture(first, old.texture);
-    provider.adoptTexture(first, own.texture);
-    provider.adoptTexture(second, next.texture);
-    registerTexture("fight.stroke", old.texture);
-    registerTexture("fight.stroke", next.texture);
-    registerTexture("fight.badge", own.texture);
-
-    provider.destroyForScene(first);
-
-    expect(Assets.cache.get("fight.stroke")).toBe(next.texture);
-    expect(Assets.cache.has("fight.badge")).toBe(false);
-    expect(next.record.destroyCalls).toEqual([]);
-  });
-
-  it("does not destroy a texture the game destroyed first", () => {
-    const provider = new SceneRenderTreeProviderImpl(
-      new MockContainer() as never,
-    );
-    const scene = makeFakeScene("fight");
-    const root = provider.createForScene(scene).root as never;
-    const { texture, record } = bake("stroke", () => root);
-    provider.adoptTexture(scene, texture);
-    texture.destroy();
+  it("does not destroy a texture again that the game destroyed first", () => {
+    const { provider, scene, tree, baked } = setup();
+    tree.createTexture(() => {}).destroy();
 
     provider.destroyForScene(scene);
 
-    expect(record.destroyCalls).toEqual([undefined]);
+    expect(baked[0]!.record.destroyCalls).toBe(1);
   });
 
-  it("unregisters an owned texture's keys when the game destroys it first", () => {
+  it("unregisters a baked texture's key at exit and leaves a key another texture took", () => {
+    const { provider, scene, tree } = setup();
+    const lamp = tree.createTexture(() => {});
+    const stroke = tree.createTexture(() => {});
+    const next = fakeBake(() => undefined).texture;
+    registerTexture("stage.lamp", lamp);
+    registerTexture("stage.stroke", stroke);
+    registerTexture("stage.stroke", next);
+
+    provider.destroyForScene(scene);
+
+    expect(Assets.cache.has("stage.lamp")).toBe(false);
+    expect(Assets.cache.get("stage.stroke")).toBe(next);
+  });
+
+  it("throws, naming the cause, when the tree has no renderer to bake with", () => {
     const provider = new SceneRenderTreeProviderImpl(
       new MockContainer() as never,
     );
-    const scene = makeFakeScene("fight");
-    const root = provider.createForScene(scene).root as never;
-    const own = bake("own", () => root);
-    const other = bake("other", () => root);
-    provider.adoptTexture(scene, own.texture);
-    registerTexture("fight.badge", own.texture);
-    registerTexture("fight.stroke", own.texture);
-    registerTexture("fight.stroke", other.texture);
-
-    own.texture.destroy();
-
-    expect(Assets.cache.has("fight.badge")).toBe(false);
-    expect(Assets.cache.get("fight.stroke")).toBe(other.texture);
-  });
-
-  it("refuses an owner without a render tree, naming the scene", () => {
-    const provider = new SceneRenderTreeProviderImpl(
-      new MockContainer() as never,
-    );
-    const scene = makeFakeScene("gone");
-    expect(() => provider.assertCanOwn(scene)).toThrow(
-      'RendererPlugin.createTexture: owner scene "gone" is not on the scene stack',
+    const tree = provider.createForScene(makeFakeScene("stage"));
+    expect(() => tree.createTexture(() => {})).toThrow(
+      "SceneRenderTree.createTexture: this render tree has no renderer to bake with.",
     );
   });
 });

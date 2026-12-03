@@ -2,9 +2,8 @@
 "@yagejs/renderer": minor
 ---
 
-`RendererPlugin.createTexture` takes an `owner` scene: `createTexture(draw, { owner: scene })` destroys the texture when that scene exits, so a scene that bakes its art on every visit no longer leaks a texture per bake.
+A scene can own the textures it bakes: `createTexture(draw, options?)` on the scene's render tree (`this.use(SceneRenderTreeKey)`) bakes like `RendererPlugin.createTexture` and destroys the texture when that scene exits, so a scene that bakes its art on every visit no longer leaks a texture per bake.
 
-- The texture is destroyed after the scene's render tree is torn down, together with the drawing it was baked from. A key that still holds it is unregistered; a key a later owner registered stays with that owner.
-- The owner must be on the scene stack. A scene that has not entered or has already exited throws, naming the scene, before anything is drawn.
-- Destroying an owned texture by hand before the exit is allowed, and unregisters a key still holding it in the same way.
-- Without `owner` nothing changes: the game owns the texture and destroys it.
+- `SceneRenderTree.createTexture` is new. The scene destroys its bakes after its render tree is torn down, so nothing it drew can still draw them. A scene paused under another keeps them. A code-built `SceneRenderTree` (a test double) needs the new member.
+- Destroying a registered texture now unregisters every key that still holds it, for every registered texture: a `createTexture` result, a render target's texture or any other. A key registered again with another texture since stays with that texture. Previously the key kept resolving the destroyed texture.
+- `texture.destroy()` on a `createTexture` result now also frees its GPU texture. Before, `destroy()` without `true` freed the drawing but kept the texture's source.

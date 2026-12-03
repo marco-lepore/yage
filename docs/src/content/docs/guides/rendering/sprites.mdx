@@ -679,11 +679,13 @@ The rules that make this safe:
 
 - Register runtime-generated textures before constructing components that
   reference their keys. A missing key throws an error naming the key.
-- Registered keys are engine-global and live until `unregisterTexture(key)`.
-  Unregistering never destroys the texture — you created it, so call
-  `texture.destroy()` when nothing draws it anymore, or give it a scene as
-  owner (below). `engine.destroy()` leaves a texture without an owner to you
-  as well, and `texture.destroy()` still works after it.
+- Registered keys are engine-global and live until `unregisterTexture(key)`
+  or until the texture is destroyed: destroying a registered texture
+  unregisters every key that still holds it. Unregistering never destroys the
+  texture — you created it, so call `texture.destroy()` when nothing draws it
+  anymore, or bake it through the scene's render tree (below).
+  `engine.destroy()` leaves a texture from the renderer to you as well, and
+  `texture.destroy()` still works after it.
 - Registering a key that collides with a loaded asset's path throws;
   re-registering your own key replaces the entry (components built earlier
   keep the old texture instance).
