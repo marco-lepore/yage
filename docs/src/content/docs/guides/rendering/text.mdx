@@ -312,6 +312,46 @@ silently ignored — the text renders as canvas. Keep it top-level:
 spots a `bitmap` key inside `style`.
 :::
 
+## Measuring text before drawing it
+
+`measureWrappedText` tells you how big a string will be when drawn, without
+creating a text node. Use it to size a panel to its text, or to check that a
+label fits its space before you place it. It returns the width and height in
+pixels and the number of lines after wrapping.
+
+Pass the same `style` you give the `TextComponent` or `UIText`. The bold
+weight, letter spacing, stroke and word breaking then measure exactly as they
+draw:
+
+```typescript yage-context="entity"
+import { TextComponent, measureWrappedText } from "@yagejs/renderer";
+import type { TextStyle } from "@yagejs/renderer";
+
+const style: TextStyle = {
+  fontFamily: "Inter",
+  fontSize: 24,
+  fontWeight: "900",
+  letterSpacing: 2,
+  wordWrap: true,
+  wordWrapWidth: 280,
+};
+
+const size = measureWrappedText("GAME OVER", { style });
+entity.add(new TextComponent({ text: "GAME OVER", style }));
+// size.width and size.height are the drawn block; size.lineCount the lines
+```
+
+The text wraps when `style.wordWrap` is on, at `style.wordWrapWidth`. To try
+another width without changing the style, pass `wordWrapWidth` next to
+`style`. `fontFamily`, `fontSize` and `lineHeight` can be passed the same way.
+For Japanese or other text without spaces, set `breakWords: true` in the
+style, as the drawn text needs: without it the whole run is one word and
+measures as one line.
+
+The `RendererPlugin` default text style applies, as it does when drawing. The
+`UIPlugin` default does not: when measuring a `UIText` that relies on it, put
+those fields in `style` too. Add `bitmap: true` to measure a bitmap font.
+
 ## Animated / per-glyph text (`SplitTextComponent`)
 
 For typewriter reveals, per-letter colour / wave, or staggered line

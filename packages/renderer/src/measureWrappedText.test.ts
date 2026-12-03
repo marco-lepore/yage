@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Mock just the pixi text-metrics surface `measureWrappedText` touches. The
-// canvas path can't run under the node test env (no DOM canvas), so we model a
-// deterministic wrap: (8 + letterSpacing)px/char, lines = ceil(chars / perLine).
+// canvas path can't run under the node test env (no DOM canvas), so we model
+// pixi's canvas metrics deterministically: (8 + letterSpacing)px/char (10px for
+// a bold weight), plus the stroke width. Wrapping is greedy per space-separated
+// word; a word wider than the line stays whole unless `breakWords` is set, in
+// which case lines break at any character (lines = ceil(chars / perLine)).
 // The bitmap path models pixi's base-measurement units: a 100px base atlas with
 // 50-unit glyphs and a 120-unit line height; `measureWrappedText` is expected
 // to multiply the returned layout by its `scale` (fontSize / 100).
@@ -61,18 +64,49 @@ vi.mock("pixi.js", () => {
     TextStyle,
     CanvasTextMetrics: {
       measureText: (text: string, style: StyleBag) => {
-        const charW = 8 + (style.letterSpacing as number);
-        const { perLine, lineCount } = wrapModel(
-          text,
-          charW,
-          style.wordWrap === true,
-          style.wordWrapWidth as number,
-        );
+        const weight = String(style.fontWeight);
+        const bold =
+          weight === "bold" || weight === "bolder" || Number(weight) >= 600;
+        const charW = (bold ? 10 : 8) + (style.letterSpacing as number);
+        const stroke = style.stroke as { width?: number } | null;
+        const strokeW =
+          stroke && typeof stroke === "object" ? (stroke.width ?? 0) : 0;
         const lineHeight = (style.lineHeight as number) || 16;
+        let lineChars: number[];
+        if (style.wordWrap !== true) {
+          lineChars = [text.length];
+        } else if (style.breakWords === true) {
+          const { perLine, lineCount } = wrapModel(
+            text,
+            charW,
+            true,
+            style.wordWrapWidth as number,
+          );
+          lineChars = Array.from({ length: lineCount }, () =>
+            Math.min(text.length, perLine),
+          );
+        } else {
+          const perLine = Math.max(
+            1,
+            Math.floor((style.wordWrapWidth as number) / charW),
+          );
+          lineChars = [];
+          let current = -1;
+          for (const word of text.split(" ")) {
+            if (current < 0) current = word.length;
+            else if (current + 1 + word.length <= perLine) {
+              current += 1 + word.length;
+            } else {
+              lineChars.push(current);
+              current = word.length;
+            }
+          }
+          lineChars.push(Math.max(0, current));
+        }
         return {
-          width: Math.min(text.length, perLine) * charW,
-          height: lineCount * lineHeight,
-          lines: Array.from({ length: lineCount }, () => "x"),
+          width: Math.max(...lineChars) * charW + strokeW,
+          height: lineChars.length * lineHeight,
+          lines: lineChars.map(() => "x"),
         };
       },
     },
@@ -109,13 +143,21 @@ vi.mock("pixi.js", () => {
   };
 });
 
-import { BitmapFontManager, TextStyle as MockTextStyle } from "pixi.js";
+import {
+  BitmapFontManager,
+  CanvasTextMetrics,
+  TextStyle as MockTextStyle,
+} from "pixi.js";
+import type { TextStyle } from "./public-types.js";
 import { measureWrappedText } from "./assets.js";
 import {
   registerBitmapFontVariant,
   unregisterBitmapFontVariants,
 } from "./internal/bitmapFontVariants.js";
-import { setDefaultTextStyle } from "./internal/textConstruction.js";
+import {
+  buildTextOptions,
+  setDefaultTextStyle,
+} from "./internal/textConstruction.js";
 
 const layoutFonts = (
   BitmapFontManager as unknown as {
@@ -136,7 +178,7 @@ describe("measureWrappedText", () => {
   });
 
   it("wraps to more lines (and a taller box) as the width shrinks", () => {
-    const text = "a".repeat(40);
+    const text = "aaaa ".repeat(8).trim();
     const narrow = measureWrappedText(text, {
       fontSize: 16,
       lineHeight: 20,
@@ -207,7 +249,7 @@ describe("measureWrappedText", () => {
   });
 
   it("reuses one style without leaking fields across different calls", () => {
-    const text = "a".repeat(40);
+    const text = "aaaa ".repeat(8).trim();
     const wrapped = measureWrappedText(text, {
       fontSize: 16,
       lineHeight: 20,
@@ -231,5 +273,86 @@ describe("measureWrappedText", () => {
     expect((MockTextStyle as unknown as { instances: number }).instances).toBe(
       1,
     );
+  });
+});
+
+// What a canvas `Text` drawn with `style` lays out to: the render path's style
+// (`buildTextOptions`, which `TextComponent` and `UIText` use) on a fresh pixi
+// TextStyle, measured by the same canvas metrics pixi's `Text` uses.
+function drawn(text: string, style: TextStyle) {
+  const { options } = buildTextOptions(text, style, false, undefined);
+  const pixiStyle = new MockTextStyle(options.style as Record<string, unknown>);
+  return CanvasTextMetrics.measureText(
+    text,
+    pixiStyle as unknown as Parameters<typeof CanvasTextMetrics.measureText>[1],
+  );
+}
+
+describe("measureWrappedText with the drawn style", () => {
+  it("measures bold text as wide as it draws", () => {
+    const style: TextStyle = { fontSize: 16, fontWeight: "bold" };
+    const m = measureWrappedText("Treasure", { style });
+    expect(m.width).toBe(drawn("Treasure", style).width);
+    // Wider than the regular weight, which is what the measure used to return.
+    expect(m.width).toBeGreaterThan(
+      measureWrappedText("Treasure", { fontSize: 16 }).width,
+    );
+  });
+
+  it("measures letter-spaced text with a stroke as wide as it draws", () => {
+    const style: TextStyle = {
+      fontSize: 16,
+      letterSpacing: 3,
+      stroke: { color: 0x000000, width: 4 },
+    };
+    const m = measureWrappedText("SCORE", { style });
+    expect(m.width).toBe(drawn("SCORE", style).width);
+    expect(m.width).toBe(5 * (8 + 3) + 4);
+  });
+
+  it("wraps an unbroken run with breakWords, like the drawn text", () => {
+    const text = "あいうえおかきくけこさしすせそ";
+    const style: TextStyle = {
+      fontSize: 16,
+      lineHeight: 20,
+      breakWords: true,
+      wordWrap: true,
+      wordWrapWidth: 40,
+    };
+    const m = measureWrappedText(text, { style });
+    const d = drawn(text, style);
+    expect(m.width).toBe(d.width);
+    expect(m.lineCount).toBe(d.lines.length);
+    expect(m.lineCount).toBe(3);
+    // Without breakWords the run is one word: a single over-wide line.
+    const unbroken = measureWrappedText(text, {
+      style: { fontSize: 16 },
+      wordWrapWidth: 40,
+    });
+    expect(unbroken.lineCount).toBe(1);
+  });
+
+  it("lets the measure-only fields override the style", () => {
+    const style: TextStyle = {
+      fontSize: 16,
+      lineHeight: 30,
+      wordWrap: true,
+      wordWrapWidth: 1000,
+    };
+    const m = measureWrappedText("aaaa ".repeat(8).trim(), {
+      style,
+      lineHeight: 20,
+      wordWrapWidth: 80,
+    });
+    expect(m.lineCount).toBeGreaterThan(1);
+    expect(m.height).toBe(m.lineCount * 20);
+  });
+
+  it("does not wrap on a style wrap width unless the style turns wordWrap on", () => {
+    const text = "aaaa ".repeat(8).trim();
+    const m = measureWrappedText(text, {
+      style: { fontSize: 16, wordWrapWidth: 40 },
+    });
+    expect(m.lineCount).toBe(1);
   });
 });

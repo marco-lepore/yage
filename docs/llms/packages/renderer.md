@@ -837,6 +837,36 @@ new TextComponent({ text: "HUD", resolution: window.devicePixelRatio });
 
 **`bitmap` is a sibling of `style`, not a style key.** Merging it into `style` (`style: { …, bitmap: true }`) is ignored and emits a dev warning — keep it top-level: `{ style: { … }, bitmap: true }`.
 
+### Measuring text — `measureWrappedText`
+
+`measureWrappedText(text, options): MeasuredText` returns `{ width, height, lineCount }` in px for a string laid out as a canvas `Text` (or a `BitmapText` with `bitmap: true`) would draw it, without creating a text node. Use it to size a panel to its text or to check that a label fits.
+
+```ts yage-context="entity"
+import { TextComponent, measureWrappedText } from "@yagejs/renderer";
+import type { TextStyle } from "@yagejs/renderer";
+
+const style: TextStyle = {
+  fontFamily: "Inter",
+  fontSize: 24,
+  fontWeight: "900",
+  letterSpacing: 2,
+  wordWrap: true,
+  wordWrapWidth: 280,
+};
+const size = measureWrappedText("GAME OVER", { style });
+entity.add(new TextComponent({ text: "GAME OVER", style }));
+// size.width / size.height: the drawn block; size.lineCount: wrapped lines
+```
+
+`MeasureTextOptions`:
+
+- `style?: TextStyle` — the same object the `TextComponent` / `UIText` `style` takes. Pass it whole: `fontWeight`, `fontStyle`, `letterSpacing`, `stroke`, `breakWords`, `whiteSpace` and `align` all change the drawn size.
+- `fontFamily?`, `fontSize?`, `lineHeight?` — override the matching `style` fields.
+- `wordWrapWidth?: number` — wrap width in px; overrides `style`. Omitted, the text wraps only when `style.wordWrap` is `true`, at `style.wordWrapWidth`. `<= 0` measures one unwrapped line.
+- `bitmap?: boolean` — measure through the baked bitmap atlas named by `fontFamily` (emphasis variants included).
+
+The `RendererPlugin` `defaultTextStyle` applies under the options, as it does when drawing. The `UIPlugin` `defaultTextStyle` does not: to measure a `UIText` that relies on it, include those fields in `style`. Canvas measuring needs a DOM canvas (the browser); unit tests mock `CanvasTextMetrics`.
+
 ### SplitTextComponent
 
 Per-glyph / animated text — typewriter reveals, per-letter colour/wave, staggered line entrances. Wraps Pixi v8's **experimental** `SplitText` / `SplitBitmapText`; exposes the text as arrays of `TextSegment`s, one per character, word and line, each transformable on its own. Transform-synced and layer-attached like `TextComponent`.

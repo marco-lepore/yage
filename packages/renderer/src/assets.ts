@@ -839,13 +839,24 @@ export function createNineSlice(options: NineSliceOptions): NineSliceSprite {
 
 /** Inputs for {@link measureWrappedText}. */
 export interface MeasureTextOptions {
+  /**
+   * The style the text is drawn with: the same object a `TextComponent` or
+   * `UIText` takes as `style`. Every field that changes the drawn size counts
+   * (`fontWeight`, `fontStyle`, `letterSpacing`, `stroke`, `breakWords`,
+   * `whiteSpace`, `align`, ...). The fields below override it.
+   */
+  readonly style?: TextStyle;
   /** Canvas font family (or a baked bitmap-font name when `bitmap`). */
   readonly fontFamily?: string;
-  /** Font size in px. */
-  readonly fontSize: number;
+  /** Font size in px. Falls back to `style.fontSize`, then the default style. */
+  readonly fontSize?: number;
   /** Vertical advance per line in px (defaults to the font's natural height). */
   readonly lineHeight?: number;
-  /** Wrap width in px. Omit or `<= 0` to measure a single unwrapped line. */
+  /**
+   * Wrap width in px. Omit or `<= 0` to measure a single unwrapped line. When
+   * omitted, `style.wordWrap` with `style.wordWrapWidth` wraps the text the
+   * way the drawn text wraps.
+   */
   readonly wordWrapWidth?: number;
   /**
    * Measure via the bitmap-font path (`BitmapFontManager`): `fontFamily` names
@@ -900,7 +911,9 @@ function applyMeasureStyle(resolved: TextStyle): PixiTextStyle {
  * (whose base-unit metrics are scaled to `fontSize`, matching what a
  * `BitmapText` renders at). Measurement resolves the engine-level
  * `defaultTextStyle` under the given options — the same merge the render path
- * applies — so the measured box matches the drawn text.
+ * applies — so the measured box matches the drawn text. Pass the drawn text's
+ * `style` so weight, letter spacing, stroke and word breaking measure as they
+ * draw.
  *
  * Requires a DOM/canvas at runtime (the browser) for the canvas path; unit tests
  * mock `CanvasTextMetrics` (there is no canvas under the node test env).
@@ -909,10 +922,16 @@ export function measureWrappedText(
   text: string,
   options: MeasureTextOptions,
 ): MeasuredText {
-  const wrap = options.wordWrapWidth !== undefined && options.wordWrapWidth > 0;
+  const wrapWidth =
+    options.wordWrapWidth ??
+    (options.style?.wordWrap === true
+      ? options.style.wordWrapWidth
+      : undefined);
+  const wrap = wrapWidth !== undefined && wrapWidth > 0;
   const resolved =
     resolveTextStyle({
-      fontSize: options.fontSize,
+      ...options.style,
+      ...(options.fontSize !== undefined ? { fontSize: options.fontSize } : {}),
       ...(options.fontFamily !== undefined
         ? { fontFamily: options.fontFamily }
         : {}),
@@ -920,7 +939,7 @@ export function measureWrappedText(
         ? { lineHeight: options.lineHeight }
         : {}),
       wordWrap: wrap,
-      ...(wrap ? { wordWrapWidth: options.wordWrapWidth } : {}),
+      ...(wrap ? { wordWrapWidth: wrapWidth } : {}),
     }) ?? {};
   // Bitmap text redirects `fontFamily` to a registered emphasis-variant atlas
   // (e.g. a defaultTextStyle `fontWeight` selecting the bold bake) — measure
