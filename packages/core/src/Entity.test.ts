@@ -495,6 +495,26 @@ describe("Entity", () => {
       expect(old.parent).toBe(parent);
       expect(old.get(Transform).worldPosition.x).toBe(105);
     });
+
+    it("keeps the destroyed child's world transform following a parent that moves before the flush", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      parent.add(new Transform({ position: new Vec2(100, 50) }));
+      const old = parent.spawnChild("ui");
+      old.add(new Transform({ position: new Vec2(5, 0) }));
+      const grandchild = old.spawnChild("icon");
+      grandchild.add(new Transform({ position: new Vec2(1, 0) }));
+      // Cache the world values before the replacement.
+      expect(old.get(Transform).worldPosition.x).toBe(105);
+      expect(grandchild.get(Transform).worldPosition.x).toBe(106);
+
+      old.destroy();
+      parent.spawnChild("ui");
+      parent.get(Transform).setPosition(200, 50);
+
+      expect(old.get(Transform).worldPosition.x).toBe(205);
+      expect(grandchild.get(Transform).worldPosition.x).toBe(206);
+    });
   });
 
   describe("stable identity", () => {
