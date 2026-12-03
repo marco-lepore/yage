@@ -289,6 +289,50 @@ describe("rearm", () => {
     expect(sceneFrames(6)).toBe("...x.x");
   });
 
+  it("with a zero delay, repeats one interval after the rearm", () => {
+    const input = menuInput();
+    const zeroDelay = { repeat: true, repeatDelay: 0, repeatInterval: 0.1 };
+    input._onKeyDown("ArrowDown");
+    expect(frames(input, 5, 50, zeroDelay)).toBe("xx.x.");
+
+    input.rearm(DOWN);
+    expect(frames(input, 6, 50, zeroDelay)).toBe(".x.x.x");
+  });
+
+  it("restarts the schedule for a fixed-step reader as for a frame reader", async () => {
+    const engine = new Engine({ fixedTimestep: 0.016 });
+    engine.use(new InputPlugin({ actions: { [DOWN]: ["ArrowDown"] } }));
+    await engine.start();
+    const input = engine.context.resolve(InputManagerKey);
+    const scheduler = engine.context.resolve(SystemSchedulerKey);
+    const repeat = { repeat: true, repeatDelay: 0.1, repeatInterval: 0.05 };
+    const query = (): boolean => input.isJustPressed(DOWN, repeat);
+    const fixed = new QueryReader(Phase.FixedUpdate, query);
+    const perFrame = new QueryReader(Phase.Update, query);
+    scheduler.add(fixed);
+    scheduler.add(perFrame);
+
+    setTestActionHeld(input, DOWN, true);
+    for (let i = 0; i < 20; i++) engine.loop.tick(16);
+    const before = fixed.readings.length;
+    input.rearm(DOWN);
+    for (let i = 0; i < 12; i++) engine.loop.tick(16);
+
+    expect(fixed.readings).toEqual(perFrame.readings);
+    const after = fixed.readings.slice(before);
+    // 0.1s at 16ms per step: nothing for the first six steps after the rearm.
+    expect(after.slice(0, 6)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(after.slice(6)).toContain(true);
+    engine.destroy();
+  });
+
   it("throws for an action that is not in the action map", () => {
     expect(() => menuInput().rearm("jump")).toThrow(
       'InputManager.rearm(): unknown action "jump".',

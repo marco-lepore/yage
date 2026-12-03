@@ -456,7 +456,9 @@ export class InputManager {
    * opened a menu would otherwise repeat in the menu at once, because repeats
    * count from the start of the hold.
    *
-   * Applies on every clock. Only the repeat schedule changes: no press edge
+   * Affects every reader of the action on every clock, not only the caller:
+   * a scene still running under the menu that repeats the same action waits
+   * `repeatDelay` again too. Only the repeat schedule changes: no press edge
    * is produced or removed, and {@link getHoldDuration} and
    * {@link isJustHeldFor} still count from the start of the hold. Calling it
    * while the action is not held has no effect on the next press.
