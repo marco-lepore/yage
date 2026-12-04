@@ -431,6 +431,15 @@ export class AudioManager {
       throw new Error(
         `AudioManager.createChannel: unknown parent "${config.parent}".`,
       );
+    for (const rule of this.duckRules.values())
+      if (
+        rule.targets.includes(name) &&
+        config.parent !== undefined &&
+        this.belongsTo(config.parent, rule.source)
+      )
+        throw new Error(
+          `AudioManager.createChannel: duck "${rule.id}" targets "${name}", which would play through its source "${rule.source}" and duck its own trigger.`,
+        );
     const node = this.context.createGain();
     const mute = this.context.createGain();
     node.gain.value = volume;

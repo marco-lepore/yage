@@ -37,8 +37,11 @@ export class SoundHandle {
   private stopBeforeFade: number | undefined;
   private readonly listeners: Array<(natural: boolean) => void> = [];
   private readonly timingListeners: Array<() => void> = [];
-  /** The audio time the voice was first booked to start. @internal */
-  readonly _bookedStart: number;
+  /**
+   * Where a duck's numeric window counts from: the booked start, moved by
+   * every pause. Speed changes do not move it. @internal
+   */
+  _bookedStart: number;
 
   /** @internal Voices are constructed by AudioManager.play(). */
   constructor(
@@ -371,6 +374,7 @@ export class SoundHandle {
       const previous = this.pauseAt;
       const delta = now - previous;
       this.startAt = Math.max(now, this.startAt + delta);
+      this._bookedStart += delta;
       if (this.stopAt !== undefined) this.stopAt += delta;
       if (this.stopBeforeFade !== undefined) this.stopBeforeFade += delta;
       this.level.shift(previous, delta);
