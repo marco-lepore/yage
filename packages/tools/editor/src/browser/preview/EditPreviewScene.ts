@@ -53,6 +53,12 @@ export const GUIDE_LAYER_ORDER = -10_000_000;
  */
 export class EditPreviewScene extends Scene {
   readonly name = PREVIEW_SCENE_NAME;
+  /**
+   * Lit with the game's default lighting renderer when `LightingPlugin` is
+   * installed, so placements whose sprites use lit materials can be drawn.
+   * Ignored without the plugin.
+   */
+  readonly lighting = {};
   private editorCamera: CameraEntity | undefined;
 
   onEnter(): void {

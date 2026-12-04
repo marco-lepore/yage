@@ -37,7 +37,7 @@ no lighting world and no renderer, so a `transparentBelow` scene drawn over a
 lit one never darkens it. Lights, occluders and queries are unavailable there:
 adding a `LightSource` or `LightOccluder`, or resolving `LightingWorldKey`,
 throws a "not registered" error whose hint says to declare `lighting`.
-`LightingWorldManager.getWorld(scene)` returns `undefined` for such a scene.
+`LightingWorldManager.getWorld(scene)` and `getOrCreateWorld(scene)` return `undefined` for such a scene.
 
 The default `OverlayLightingRenderer` draws a half-resolution light buffer on
 a screen-space `"lighting"` layer at order `900`. It multiplies ambient colour

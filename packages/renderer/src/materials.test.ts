@@ -250,7 +250,10 @@ describe("sprite materials", () => {
     // The component binds its scene through the same entry used on attachment.
     const entity = spawnEntityInScene(scene);
     entity.add(sprite);
-    expect(() => sprite.setMaterial(litMaterial())).toThrow(/surfaceLighting/);
+    // No lighting renderer at all: the scene is told to declare `lighting`.
+    expect(() => sprite.setMaterial(litMaterial())).toThrow(
+      'Sprite material: scene "test-scene" has no lighting renderer. Declare `lighting` on the scene and select surfaceLighting() to use a lit material.',
+    );
     expect(sprite.material).toBeUndefined();
     scene.registerScoped(SpriteLightingKey, { kind: "composite" });
     expect(() => sprite.setMaterial(unlitMaterial())).toThrow(

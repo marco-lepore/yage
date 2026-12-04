@@ -74,12 +74,11 @@ export class LightingPlugin implements Plugin {
     const hooks = context.resolve(SceneHookRegistryKey);
     this.unregisterHooks = hooks.register({
       beforeEnter: (scene) => {
-        // Lighting is opt-in: a scene that declares no `lighting`, such as a
-        // HUD, a pause overlay or the debug overlay, gets no world and no
-        // backend, so it never darkens the scenes below it.
-        if (scene.lighting === undefined) return;
+        // A scene that declares no `lighting`, such as a HUD, a pause overlay
+        // or the debug overlay, gets no world, so it never darkens the scenes
+        // below it.
         const world = manager.getOrCreateWorld(scene);
-        scene.registerScoped(LightingWorldKey, world);
+        if (world) scene.registerScoped(LightingWorldKey, world);
       },
       afterExit: (scene) => {
         manager.destroyWorld(scene);

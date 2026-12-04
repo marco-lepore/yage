@@ -3,6 +3,7 @@ import {
   EventBusKey,
   InspectorKey,
   Phase,
+  Scene,
   SceneHookRegistry,
   SceneHookRegistryKey,
   SystemScheduler,
@@ -102,6 +103,36 @@ describe("LightingPlugin", () => {
       "A scene has a lighting world only when it declares `lighting`",
     );
 
+    hooks.runAfterExit(scene);
+    plugin.onDestroy();
+  });
+
+  it("lights a scene class that declares `lighting = {}` without this package's types", async () => {
+    // The editor's Play and preview scenes and the lab's scenario scene opt
+    // in exactly like this, from packages that do not import
+    // @yagejs/lighting. The assignment below stops compiling if the field the
+    // plugin reads is ever renamed.
+    class ToolScene extends Scene {
+      readonly name = "tool";
+      readonly lighting = {};
+    }
+    const contract: Pick<Scene, "lighting"> = new ToolScene();
+    const { context } = createMockScene();
+    const scene = new ToolScene();
+    scene._setContext(context);
+    const hooks = new SceneHookRegistry();
+    context.register(SceneHookRegistryKey, hooks);
+    context.register(RendererKey, {} as RendererPlugin);
+    const plugin = new LightingPlugin({
+      renderers: { none: null },
+      defaultRenderer: "none",
+    });
+
+    plugin.install(context);
+    await hooks.runBeforeEnter(scene);
+
+    expect(contract.lighting).toEqual({});
+    expect(scene.tryResolveScoped(LightingWorldKey)).toBeDefined();
     hooks.runAfterExit(scene);
     plugin.onDestroy();
   });

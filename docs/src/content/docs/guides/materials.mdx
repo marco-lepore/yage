@@ -101,6 +101,12 @@ companion maps in an overlay or shader scene throws an error asking for
 `surfaceLighting()`. A sprite on a screen-space layer is not lit: without a
 material it draws in its own colors, and with a lit material it throws.
 
+In a scene with no lighting renderer, one that declares no `lighting` or
+selects a `null` renderer, sprites are not lit either. Their normal, specular
+and emission maps are ignored and they draw in their own colors. A lit
+material there throws an error that says to declare `lighting` and select
+`surfaceLighting()`.
+
 ## Prepare companion images
 
 Every companion is a full image page with the color page's pixel dimensions and
@@ -227,6 +233,7 @@ class Hero extends Entity {
 }
 class WalkScene extends Scene {
   readonly name = "walk";
+  readonly lighting = {}; // opt in; drawn by the default, "surface"
   readonly preload = [sheet, normals];
   onEnter(): void { this.spawn(Hero); }
 }

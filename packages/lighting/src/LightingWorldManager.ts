@@ -44,8 +44,13 @@ export class LightingWorldManager {
     private readonly options: LightingWorldManagerOptions,
   ) {}
 
-  /** Create the scene's world and renderer, or return the existing world. */
-  getOrCreateWorld(scene: Scene): LightingWorld {
+  /**
+   * Create the scene's world and renderer, or return the existing world.
+   * Lighting is opt-in: a scene that declares no `lighting` gets neither, and
+   * this returns `undefined` for it.
+   */
+  getOrCreateWorld(scene: Scene): LightingWorld | undefined {
+    if (scene.lighting === undefined) return undefined;
     const existing = this.worlds.get(scene);
     if (existing) return existing.world;
 
