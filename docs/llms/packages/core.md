@@ -104,7 +104,7 @@ entity.getAll(Cls); // readonly Cls[] — every component assignable to Cls
 ```
 
 - A class argument matches the class itself **and any subclass of it**. An entity carrying a `SpriteComponent` answers `has(VisualComponent)` with `true`, and `getAll(VisualComponent)` lists it.
-- Uniqueness is per exact class: `add` rejects a second `SpriteComponent`, but a base and a subclass on one entity are both legal and both appear in `getAll(Base)`.
+- Uniqueness is per exact class: `add` rejects a second `SpriteComponent`, but a base and a subclass on one entity are both legal and both appear in `getAll(Base)`. Several components of one class per entity are not supported. For a second one of a role, declare a subclass (`class GlowSprite extends SpriteComponent {}`); for several visual parts on one layer, use one `ContainerComponent` (`@yagejs/renderer`); for visuals on different layers (a torch's stick on a lit layer, its flame on a glow layer) or several particle emitters, spawn one child entity per part with `entity.spawnChild(name)`. The error names the same three options.
 - `get` / `tryGet` prefer an exact match. With no exact match they return the single assignable component, and **throw** when more than one is assignable — that is what `getAll(Base)` is for.
 - `getAll(Cls)` returns a read-only view in add order. Removing a component replaces the list rather than mutating it, so a walk already in flight visits every member it started with.
 - A base class works as an argument even when it is `abstract`.

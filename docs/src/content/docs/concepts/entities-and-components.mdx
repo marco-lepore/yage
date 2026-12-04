@@ -90,6 +90,27 @@ entity.remove(SpriteComponent);
 when the component is required. `entity.tryGet(Type)` returns `undefined`
 instead, which is useful for optional lookups.
 
+An entity holds one component per class, so adding a second `SpriteComponent`
+throws. Pick the option that fits what the second one is for:
+
+- **A second instance of a role:** declare a subclass and add that. A base
+  class and its subclass can share an entity, and `getAll(Base)` lists both.
+- **Several visual parts on one layer:** draw them in one `ContainerComponent`
+  from `@yagejs/renderer`.
+- **Visuals on different layers, or several particle emitters:** give each
+  one its own child entity with `entity.spawnChild(name)`. A torch is a stick
+  on a lit layer and a flame on a glow layer, so it is two children.
+
+```typescript yage-context="entity"
+import { SpriteComponent, texture } from "@yagejs/renderer";
+
+const GlowTex = texture("assets/glow.png");
+
+class GlowSprite extends SpriteComponent {}
+
+entity.add(new GlowSprite({ texture: GlowTex })); // beside a SpriteComponent
+```
+
 ### Tags
 
 Tags are lightweight labels with no data attached:

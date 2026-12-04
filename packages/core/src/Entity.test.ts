@@ -118,6 +118,23 @@ describe("Entity", () => {
       );
     });
 
+    it("names the ways out in the duplicate-component error", () => {
+      const e = new Entity("test");
+      e.add(new PositionComponent());
+      let message = "";
+      try {
+        e.add(new PositionComponent());
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toContain(
+        "class ExtraPositionComponent extends PositionComponent {}",
+      );
+      expect(message).toContain("ContainerComponent");
+      expect(message).toContain("entity.spawnChild(name)");
+      expect(message).toContain("several particle emitters");
+    });
+
     it("throws when re-attaching a component removed from its entity", () => {
       const e = new Entity("test");
       const pos = new PositionComponent();

@@ -564,12 +564,26 @@ export class Entity {
     return this._children?.get(name);
   }
 
-  /** Add a component instance. Returns the component for chaining. */
+  /**
+   * Add a component instance. Returns the component for chaining.
+   *
+   * An entity holds one component per exact class, so a second instance of
+   * the same class throws. The ways out: a subclass of the component (a base
+   * and its subclass can share an entity), one `ContainerComponent` from
+   * `@yagejs/renderer` for several visual parts on one layer, or a child
+   * entity per part for visuals on different layers or several emitters.
+   */
   add<C extends Component>(component: C): C {
     const cls = component.constructor as ComponentClass;
     if (this.components.has(cls)) {
       throw new Error(
-        `Entity "${this.name}" already has component ${cls.name}.`,
+        `Entity "${this.name}" already has component ${cls.name}. ` +
+          `An entity holds one component per class. For a second one, add a ` +
+          `subclass (class Extra${cls.name} extends ${cls.name} {}); for ` +
+          `several visual parts on one layer, use one ContainerComponent ` +
+          `(@yagejs/renderer); for visuals on different layers or several ` +
+          `particle emitters, give each its own child entity ` +
+          `(entity.spawnChild(name)).`,
       );
     }
     if (component._isTornDown()) {
