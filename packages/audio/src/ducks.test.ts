@@ -88,6 +88,29 @@ describe("duck rules", () => {
     expect(duckAt(0.6)).toBeCloseTo(FLOOR);
     expect(duckAt(1.2)).toBe(1);
   });
+  it("moves a numeric window with a pause", () => {
+    audio = fresh({
+      channels: { voice: {} },
+      ducks: [{ ...rule, window: 0.5 }],
+    });
+    const line = audio.play("line", { channel: "voice", at: 1 });
+    line.paused = true;
+    context.currentTime = 5;
+    line.paused = false;
+    // The booked start moves from 1 to 6 with the pause.
+    expect(duckAt(5.5)).toBe(1);
+    expect(duckAt(6.3)).toBeCloseTo(FLOOR);
+    expect(duckAt(7.3)).toBe(1);
+  });
+  it("rejects re-creating a target under its rule's source", () => {
+    audio.removeChannel("music");
+    const count = context.gains.length;
+    expect(() => audio.createChannel("music", { parent: "voice" })).toThrow(
+      'AudioManager.createChannel: duck "voice-over" targets "music", which would play through its source "voice"',
+    );
+    expect(context.gains).toHaveLength(count);
+    expect(audio.getChannelNames()).not.toContain("music");
+  });
   it("lowers every listed target", () => {
     audio = fresh({
       channels: { voice: {} },
