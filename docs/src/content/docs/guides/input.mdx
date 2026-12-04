@@ -932,6 +932,36 @@ class InputLog extends Component {
 Action listeners honor group enable/disable — disabled-group actions don't
 fire, matching `isPressed` / `isJustPressed` behavior.
 
+### Action listeners that pause with their scene
+
+`input.onAction` listeners are global. They fire while their scene is paused,
+so the confirm press that closes a pause menu also reaches the gameplay below
+it. In a component, use `this.listenAction(action, handler)` instead. It skips
+presses while the component's scene is paused, and the listener is removed
+when the component is removed or its entity is destroyed:
+
+```typescript
+import { Component } from "@yagejs/core";
+
+class JumpOnPress extends Component {
+  jumps = 0;
+
+  onAdd() {
+    this.listenAction("jump", () => {
+      this.jumps += 1;
+    });
+  }
+}
+```
+
+A press that arrives while the scene is paused is dropped, not delivered on
+resume. A scene counts as paused under a scene with `pauseBelow` (the
+default), while the host is inactive with `autoPause`, and while
+`scene.paused` is set. An overlay with `pauseBelow = false`, such as a HUD,
+leaves the scene below listening. `listenAction` needs `InputPlugin` and
+throws without it. Keep `input.onAction` for listeners that belong to no scene
+or must hear the action in every state, such as a global mute key.
+
 ## Scroll wheel
 
 `wheel` events surface as one-frame action edges (`WheelUp`, `WheelDown`,

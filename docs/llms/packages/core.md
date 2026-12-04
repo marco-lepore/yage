@@ -153,13 +153,15 @@ class Turret extends Component {
     this.listen(this.entity, DamagedEvent, ({ amount }) => {}); // any entity's token events
     this.listenScene(WaveStartEvent, (data, entity) => {}); // scene.emit + every entity's bubbled emit
     this.listenBus("entity:destroyed", ({ entity }) => {}); // the engine EventBus
+    this.listenAction("fire", () => {}); // an @yagejs/input action, skipped while the scene is paused
     this.addCleanup(score.subscribe(() => {})); // anything else
   }
 }
 ```
 
 - `listen(entity, token, handler)` takes any entity, not only the component's own.
-- `listenScene` and `listenBus` throw when the entity is not in a scene; call them from `onAdd()` or later.
+- `listenScene`, `listenBus` and `listenAction` throw when the entity is not in a scene; call them from `onAdd()` or later.
+- `listenAction(action, handler)` needs `InputPlugin` (it throws without it). Unlike `input.onAction`, it drops presses while the component's scene is paused.
 - `addCleanup(fn)` registers any other release. Cleanups run in registration order.
 
 ### Component enable/disable hooks
@@ -221,7 +223,7 @@ class Guard extends Entity {
 
 ### Declaring fields on a subclass
 
-`Component` and `Entity` own member names of their own, and a subclass field that reuses one shadows the base member. Taken on `Component`: `entity`, `enabled`, `effectiveEnabled`, `updatePriority`, `scene`, `context`, `use`, `service`, `sibling`, `listen`, `listenScene`, `listenBus`, `addCleanup`, `stateMachine`, `destroy`, plus the hook names `onAdd`, `onEnable`, `onDisable`, `onDestroy`, `update` and `fixedUpdate`. Taken on `Entity`: `id`, `name`, `tags`, `key`, `timeScale`, `scene`, `tryScene`, `parent`, `children`, `activeSelf`, `isActive`, `isDestroyed`, `isPooled`, `generation`, `handle`, `setActive`, `requireKey`, `hasTrait`, `destroy`, `on`, `emit`, the component and child methods `add`, `get`, `tryGet`, `has`, `remove`, `getAll`, `addChild`, `spawnChild`, `removeChild`, `getChild` and `tryGetChild`, and the hook names `setup`, `onAcquire`, `onRelease` and `onDestroy`; `update`, `fixedUpdate`, `onAdd`, `onEnable` and `onDisable` are typed `never` on `Entity`, so a subclass that declares one fails to compile. Names starting with `_` are internal and also taken, and so are `Entity`'s private `components`, `byClass` and `callbacks` — a subclass field under one of those names fails to compile with a "separate declarations of a private property" error.
+`Component` and `Entity` own member names of their own, and a subclass field that reuses one shadows the base member. Taken on `Component`: `entity`, `enabled`, `effectiveEnabled`, `updatePriority`, `scene`, `context`, `use`, `service`, `sibling`, `listen`, `listenScene`, `listenBus`, `listenAction`, `addCleanup`, `stateMachine`, `destroy`, plus the hook names `onAdd`, `onEnable`, `onDisable`, `onDestroy`, `update` and `fixedUpdate`. Taken on `Entity`: `id`, `name`, `tags`, `key`, `timeScale`, `scene`, `tryScene`, `parent`, `children`, `activeSelf`, `isActive`, `isDestroyed`, `isPooled`, `generation`, `handle`, `setActive`, `requireKey`, `hasTrait`, `destroy`, `on`, `emit`, the component and child methods `add`, `get`, `tryGet`, `has`, `remove`, `getAll`, `addChild`, `spawnChild`, `removeChild`, `getChild` and `tryGetChild`, and the hook names `setup`, `onAcquire`, `onRelease` and `onDestroy`; `update`, `fixedUpdate`, `onAdd`, `onEnable` and `onDisable` are typed `never` on `Entity`, so a subclass that declares one fails to compile. Names starting with `_` are internal and also taken, and so are `Entity`'s private `components`, `byClass` and `callbacks` — a subclass field under one of those names fails to compile with a "separate declarations of a private property" error.
 
 A field an `Entity` subclass assigns in `setup()` cannot be `readonly`: TypeScript allows a write to a readonly field only from the constructor. Declare it with a definite assignment assertion instead.
 

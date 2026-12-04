@@ -447,6 +447,8 @@ offSpace();
 
 Action listeners honor group enable/disable — a disabled group's actions don't fire, matching `isPressed` / `isJustPressed` behavior. DOM-driven events fire one frame after the browser dispatch (see [Frame deferral](#frame-deferral)); synthetic injection (`fireKeyDown` etc.) is sync.
 
+**Scene-scoped action listener (core `Component`).** `this.listenAction(action, (name) => void)` from a component: like `input.onAction`, but skipped while the component's scene `isPaused` (a `pauseBelow` scene above, host inactive with `autoPause`, `scene.paused`) and removed with the component. A press while paused is dropped, not delivered on resume. Throws without `InputPlugin` or outside a scene. Use it for gameplay and per-scene UI; keep `input.onAction` for global listeners (a mute key) that must fire in every scene state. Dispatch is wrapped by the error boundary like `onAction` (`kind: "Action listener"`).
+
 ## Scroll wheel
 
 `wheel` events appear as one-frame action edges (`WheelUp`, `WheelDown`, `WheelLeft`, `WheelRight`) — rebindable like keys, never linger in `pressedKeys`. Direct callback access via `onWheel(fn)` for raw deltas.
