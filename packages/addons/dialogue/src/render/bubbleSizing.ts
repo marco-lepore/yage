@@ -47,14 +47,17 @@ export function bubbleSize(
 ): BubbleSize {
   const oneLine = cfg.lineHeight + 2 * cfg.padding;
   const font = cfg.bitmapFont ?? cfg.fontFamily;
-  const fontOpt = font !== undefined ? { fontFamily: font } : {};
-  const bitmapOpt = cfg.bitmapFont !== undefined ? { bitmap: true } : {};
-
-  // Natural single-line width — does it fit under maxWidth?
-  const natural = measureWrappedText(plainText, {
+  const style = {
     fontSize: cfg.textSize,
     lineHeight: cfg.lineHeight,
-    ...fontOpt,
+    ...(font !== undefined ? { fontFamily: font } : {}),
+  };
+  const bitmapOpt = cfg.bitmapFont !== undefined ? { bitmap: true } : {};
+
+  // Natural single-line width — does it fit under maxWidth? `wordWrap: false`
+  // keeps a default text style that wraps from wrapping this measure.
+  const natural = measureWrappedText(plainText, {
+    style: { ...style, wordWrap: false },
     ...bitmapOpt,
   });
   const wantWidth = natural.width + 2 * cfg.padding;
@@ -68,10 +71,8 @@ export function bubbleSize(
   // Too wide: cap the width, wrap, and grow the height to the line count.
   const inner = cfg.maxWidth - 2 * cfg.padding;
   const wrapped = measureWrappedText(plainText, {
-    fontSize: cfg.textSize,
-    lineHeight: cfg.lineHeight,
+    style,
     wordWrapWidth: inner,
-    ...fontOpt,
     ...bitmapOpt,
   });
   return {

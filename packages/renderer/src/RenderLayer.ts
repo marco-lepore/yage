@@ -21,7 +21,7 @@ import type {
 import {
   assertTextureKeyFree,
   registerTexture,
-  releaseTexture,
+  unregisterTexture,
 } from "./assets.js";
 import { assertPositiveNumber } from "./internal/validate.js";
 import { restoreZIndex } from "./SortGroupComponent.js";
@@ -461,7 +461,7 @@ export class RenderLayerManager {
   destroyRenderTargets(): string[] {
     const released: string[] = [];
     for (const [layer, { handle, key }] of this.targets) {
-      if (key !== undefined && releaseTexture(key, handle.texture)) {
+      if (key !== undefined && unregisterTexture(key, handle.texture)) {
         released.push(key);
       }
       handle.destroy();

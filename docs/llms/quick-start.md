@@ -192,6 +192,7 @@ await engine.start();
 // In the browser console:
 window.__yage__.inspector.snapshot(); // full engine state
 window.__yage__.inspector.getEntities(); // all entities in active scene
+window.__yage__.inspector.getEntities({ allScenes: true }); // every scene on the stack
 window.__yage__.inspector.getEntity("player"); // first active entity with this name
 window.__yage__.inspector.getComponentData("player", "SpriteComponent");
 const first = window.__yage__.inspector.getEntities()[0]; // undefined when empty
@@ -263,7 +264,7 @@ debug?.getCameraStack();
 debug?.getLayerTransform("game", "world");
 ```
 
-`getEntities()` returns an array of `EntitySnapshot` objects with `id`, `name`, `tags`, `components` (class-name strings), and `position`, so filtering by tag or component name is one line:
+`getEntities()` returns an array of `EntitySnapshot` objects with `id`, `name`, `sceneId` (the scene's id from `getSceneStack()`), `tags`, `components` (class-name strings), and `position`, so filtering by tag or component name is one line:
 
 ```ts yage-context="browser"
 const enemies = window.__yage__.inspector

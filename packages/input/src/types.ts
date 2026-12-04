@@ -98,9 +98,9 @@ export interface InputConfig {
   /** Action map: action name -> array of physical key codes. */
   actions?: ActionMapInput;
   /** Input groups: group name -> array of action names belonging to it. */
-  groups?: Record<string, string[]>;
+  groups?: Readonly<Record<string, readonly string[]>>;
   /** Key codes to call preventDefault() on (default: none). */
-  preventDefaultKeys?: string[];
+  preventDefaultKeys?: readonly string[];
   /**
    * Optional override for the renderer service key. When omitted, InputPlugin
    * auto-resolves `RendererAdapterKey` — the canonical `@yagejs/renderer`
@@ -143,6 +143,28 @@ export interface InputConfig {
    * enabled so `preventDefault()` actually takes effect.
    */
   preventDefaultWheel?: boolean;
+}
+
+/**
+ * Unit of a wheel delta, as `WheelEvent.deltaMode`: `0` pixels, `1` lines,
+ * `2` pages.
+ */
+export type WheelDeltaMode = 0 | 1 | 2;
+
+/** Details of a wheel event, passed to {@link InputManager.onWheel} listeners. */
+export interface WheelInfo {
+  /**
+   * Unit of `dx` / `dy` (`WheelEvent.deltaMode`): `0` pixels, `1` lines,
+   * `2` pages. Scale line and page deltas before comparing them with pixels.
+   */
+  readonly deltaMode: WheelDeltaMode;
+  /**
+   * When the browser created the event (`WheelEvent.timeStamp`), in
+   * milliseconds on the page's `performance.now()` clock. The gap between
+   * events tells a touchpad's dense stream of small deltas from a wheel's
+   * separate notches.
+   */
+  readonly timeStamp: number;
 }
 
 /** Information about a connected gamepad. */
@@ -209,8 +231,20 @@ export interface PointerInfo {
 export interface PointerPressOptions {
   /** Button edge to include. Omit to include every button. */
   button?: number;
-  /** Whether claimed presses are returned. Default: `"exclude"`. */
+  /** Whether claimed presses are returned. Default: `"exclude"`; any other value throws. */
   consumed?: "exclude" | "include" | "only";
+}
+
+/** Options for {@link InputManager.tryGetPointerPosition} and {@link InputManager.tryGetPointerScreenPosition}. */
+export interface PointerPositionOptions {
+  /**
+   * Whether a claimed pointer (see {@link InputManager.consumePointer}) can be
+   * the one read. `"exclude"` reads the pointer that would be primary if
+   * claimed pointers were not tracked, so a finger holding an on-screen button
+   * does not move the aim. A mouse whose press is claimed reads as absent
+   * until its button is released. Default: `"include"`.
+   */
+  consumed?: "include" | "exclude";
 }
 
 /** Pointer-down edge retained for the current rendered frame. */

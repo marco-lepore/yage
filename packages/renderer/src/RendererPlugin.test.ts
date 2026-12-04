@@ -79,6 +79,10 @@ const { mocks } = vi.hoisted(() => {
       this.children.sort((a, b) => a.zIndex - b.zIndex);
     }
 
+    removeFromParent(): void {
+      this.parent?.removeChild(this);
+    }
+
     destroy(): void {}
   }
 
@@ -397,7 +401,10 @@ import type { HostDisplay } from "./HostDisplay.js";
 import { TestHostDisplay } from "./TestHostDisplay.js";
 import { RenderFacetContributor } from "./RenderFacetContributor.js";
 import { RendererKey } from "./types.js";
-import { SceneRenderTreeProviderKey } from "./SceneRenderTree.js";
+import {
+  SceneRenderTreeKey,
+  SceneRenderTreeProviderKey,
+} from "./SceneRenderTree.js";
 import type { RendererConfig } from "./types.js";
 import type { GraphicsDiagnostics } from "./GraphicsDiagnostics.js";
 import type { DisplayContainer } from "./public-types.js";
@@ -2981,6 +2988,87 @@ describe("RendererPlugin", () => {
       expect(() => plugin.createTexture(() => {}, { height: 32 })).toThrow(
         "RendererPlugin.createTexture: width and height must be given together.",
       );
+    });
+
+    it("frees the GPU texture when the game destroys the texture", async () => {
+      const plugin = await installedPlugin();
+      const texture = plugin.createTexture(() => {}) as unknown as {
+        destroy(destroySource?: boolean): void;
+        source: { destroyed: boolean; destroy(): void };
+      };
+      const source = texture.source;
+      const destroySource = vi.fn(() => {
+        source.destroyed = true;
+      });
+      source.destroy = destroySource;
+      // Pixi's Texture.destroy() without `true` keeps its source.
+      texture.destroy = function (this: typeof texture) {
+        (this as unknown as { emit(event: string): void }).emit("destroy");
+      };
+
+      texture.destroy();
+
+      expect(destroySource).toHaveBeenCalledTimes(1);
+    });
+
+    describe("on a scene's render tree", () => {
+      class StageScene extends Scene {
+        readonly name = "stage";
+      }
+
+      async function withScenes(): Promise<{
+        plugin: RendererPlugin;
+        scenes: SceneManager;
+      }> {
+        const { context } = createInstallContext();
+        const scenes = new SceneManager();
+        context.register(SceneManagerKey, scenes);
+        scenes._setContext(context);
+        const plugin = new RendererPlugin(defaultConfig);
+        await plugin.install(context);
+        return { plugin, scenes };
+      }
+
+      it("destroys the texture and its drawing when the scene exits", async () => {
+        const { plugin, scenes } = await withScenes();
+        const scene = new StageScene();
+        await scenes.push(scene);
+        const owned = scene
+          .use(SceneRenderTreeKey)
+          .createTexture(() => {}, { width: 8, height: 8 }) as unknown as {
+          width: number;
+          source: { destroyed: boolean };
+        };
+        const wrapper = drawnWrapper(plugin) as unknown as {
+          destroy(options?: unknown): void;
+        };
+        const destroyWrapper = vi.spyOn(wrapper, "destroy");
+        const unowned = plugin.createTexture(() => {}) as unknown as {
+          source: { destroyed: boolean };
+        };
+        expect(owned.width).toBe(8);
+
+        await scenes.pop();
+
+        expect(owned.source.destroyed).toBe(true);
+        expect(destroyWrapper).toHaveBeenCalledWith({ children: true });
+        expect(unowned.source.destroyed).toBe(false);
+      });
+
+      it("keeps the texture while the scene is paused under another", async () => {
+        const { scenes } = await withScenes();
+        const scene = new StageScene();
+        await scenes.push(scene);
+        const owned = scene
+          .use(SceneRenderTreeKey)
+          .createTexture(() => {}) as unknown as {
+          source: { destroyed: boolean };
+        };
+
+        await scenes.push(new StageScene());
+
+        expect(owned.source.destroyed).toBe(false);
+      });
     });
 
     it("throws naming the offending dimension", async () => {

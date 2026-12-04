@@ -221,8 +221,10 @@ export class RigidBodyComponent extends Component {
     }
   }
 
-  /** Apply a force (in pixels) at the center of mass. */
+  /** Apply a force (in pixels) at the center of mass. Both axes must be finite. */
   applyForce(force: Vec2Like): void {
+    assertRequiredFinite("RigidBodyComponent.applyForce", "force.x", force.x);
+    assertRequiredFinite("RigidBodyComponent.applyForce", "force.y", force.y);
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
     body.addForce(
@@ -234,8 +236,18 @@ export class RigidBodyComponent extends Component {
     );
   }
 
-  /** Apply an impulse (in pixels) at the center of mass. */
+  /** Apply an impulse (in pixels) at the center of mass. Both axes must be finite. */
   applyImpulse(impulse: Vec2Like): void {
+    assertRequiredFinite(
+      "RigidBodyComponent.applyImpulse",
+      "impulse.x",
+      impulse.x,
+    );
+    assertRequiredFinite(
+      "RigidBodyComponent.applyImpulse",
+      "impulse.y",
+      impulse.y,
+    );
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
     body.applyImpulse(
@@ -248,10 +260,21 @@ export class RigidBodyComponent extends Component {
   }
 
   /**
-   * Set linear velocity in pixels/s. Rapier caps speed at 400 m/s,
-   * `400 × pixelsPerMeter` px/s.
+   * Set linear velocity in pixels/s. Both axes must be finite; a `NaN` or
+   * `Infinity` throws before the body changes. Rapier caps speed at
+   * 400 m/s, `400 × pixelsPerMeter` px/s.
    */
   setVelocity(velocity: Vec2Like): void {
+    assertRequiredFinite(
+      "RigidBodyComponent.setVelocity",
+      "velocity.x",
+      velocity.x,
+    );
+    assertRequiredFinite(
+      "RigidBodyComponent.setVelocity",
+      "velocity.y",
+      velocity.y,
+    );
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
     body.setLinvel(
@@ -265,6 +288,7 @@ export class RigidBodyComponent extends Component {
 
   /** Set only the X component of velocity (px/s), preserving Y. */
   setVelocityX(vx: number): void {
+    assertRequiredFinite("RigidBodyComponent.setVelocityX", "vx", vx);
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
     const velocity = body.linvel();
@@ -273,6 +297,7 @@ export class RigidBodyComponent extends Component {
 
   /** Set only the Y component of velocity (px/s), preserving X. */
   setVelocityY(vy: number): void {
+    assertRequiredFinite("RigidBodyComponent.setVelocityY", "vy", vy);
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
     const velocity = body.linvel();
@@ -365,6 +390,7 @@ export class RigidBodyComponent extends Component {
    * changing the scale, as with spring stiffness.
    */
   applyTorque(torque: number): void {
+    assertRequiredFinite("RigidBodyComponent.applyTorque", "torque", torque);
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
     body.addTorque(torque, true);
@@ -375,6 +401,7 @@ export class RigidBodyComponent extends Component {
    * `pixelsPerMeter`). Rapier caps rotation at 45° per physics step.
    */
   setAngularVelocity(v: number): void {
+    assertRequiredFinite("RigidBodyComponent.setAngularVelocity", "v", v);
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
     body.setAngvel(v, true);
@@ -625,6 +652,8 @@ export class RigidBodyComponent extends Component {
    * body's Transform moves with it (no system writes one otherwise).
    */
   setPosition(x: number, y: number): void {
+    assertRequiredFinite("RigidBodyComponent.setPosition", "x", x);
+    assertRequiredFinite("RigidBodyComponent.setPosition", "y", y);
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
     body.setTranslation(
@@ -660,6 +689,7 @@ export class RigidBodyComponent extends Component {
    * body's Transform rotates with it when `syncRotation` is on.
    */
   setRotation(radians: number): void {
+    assertRequiredFinite("RigidBodyComponent.setRotation", "radians", radians);
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
     body.setRotation(radians, true);

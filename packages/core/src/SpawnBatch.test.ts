@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defineBlueprint } from "./Blueprint.js";
 import { Component } from "./Component.js";
 import {
@@ -713,8 +713,15 @@ describe("SpawnOptions.active", () => {
       }
     }
 
-    const entity = scene.spawn(Configured, { active: false });
-    expect(received).toBeUndefined();
-    expect(entity.isActive).toBe(false);
+    // setup() declares a parameter, so the routing also logs a dev warning.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const entity = scene.spawn(Configured, { active: false });
+      expect(received).toBeUndefined();
+      expect(entity.isActive).toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

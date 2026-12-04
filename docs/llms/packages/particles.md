@@ -33,7 +33,7 @@ const emitter = entity.add(
     lifetime: [0.5, 1.5], // seconds (required)
     speed: [50, 150], // px/s
     angle: [-Math.PI, Math.PI], // radians
-    scale: { start: 1, end: 0 }, // Lerped
+    scale: { start: 1, end: 0 }, // Lerped; multiplies the texture's size
     alpha: 1, // NumberRange or Lerped, like scale
     alphaFadeIn: 0.2, // fraction of each particle's life, 0–1
     alphaFadeOut: 0.3, // multiplies alpha, so a lerped alpha fades twice
@@ -59,7 +59,10 @@ white square particles with no asset. A string `texture` is an asset key and
 resolves like every other key-based surface: an unloaded key throws and names
 the key. The default
 `"pixel"` is 1×1, so set `scale` (or a shape `size`) for a visible size; the
-other shapes are 64px and already visible at `scale: 1`.
+other shapes are 64px and already visible at `scale: 1`. On-screen size =
+texture size × `scale`: 64×64 for a built-in shape with no `size` (`line` 64×8,
+`pixel` 1×1), the shape's `size` when set, the image's own size for a
+`texture`. `scale: 0.25` on a default `softCircle` covers 16×16 px.
 
 ## Built-in shapes
 

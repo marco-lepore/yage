@@ -267,11 +267,11 @@ pool itself destroys its members. In a `spawnBatch` that rolls back, an entity
 whose `setup()` ran gets its `onDestroy()`; one that was only reserved does
 not.
 
-One thing the deferral covers that is easy to miss: a destroyed child keeps its
-slot in its parent's child map until the **EndOfFrame** flush, so its name stays
-taken for the rest of the tick. Spawning a replacement under that name in the
-same tick throws. `parent.removeChild(name)` detaches the child and frees the
-name straight away, so call it before the replacement spawns:
+A destroyed child stays in its parent's `children` map until the
+**EndOfFrame** flush. `spawnChild` or `addChild` under the name of a destroyed
+child replaces it in the same tick. The replaced child is detached from the
+parent, so for the rest of the tick its world transform reads as its local
+one, and it is still torn down at the flush:
 
 ```typescript yage-context="scene"
 import { Entity } from "@yagejs/core";
@@ -280,13 +280,12 @@ class NextView extends Entity {}
 const parent = scene.spawn("panel");
 parent.spawnChild("view");
 
-const old = parent.removeChild("view"); // the name is free from here on
-old.destroy();
-parent.spawnChild("view", NextView);
+parent.getChild("view").destroy();
+parent.spawnChild("view", NextView); // replaces the destroyed child
 ```
 
-A pooled child is the exception: `destroy()` hands it back to its pool, which
-detaches it there and then, so its name is free in the same tick.
+A name held by a live child still throws. Destroy or `removeChild` the old
+child first.
 
 Entities also die when their scene leaves the stack (`pop`, `replace`, or
 engine shutdown). Scene teardown applies the same contract: every entity is

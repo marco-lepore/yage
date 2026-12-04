@@ -616,6 +616,79 @@ describe("Entity", () => {
       // inserted into scene.entities.
       expect(scene.getEntities().size).toBe(before);
     });
+
+    it("replaces a destroyed child of the same name before the flush", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      const old = parent.spawnChild("ui");
+      old.add(new LifecycleComponent());
+
+      old.destroy();
+      const next = parent.spawnChild("ui");
+
+      expect(parent.getChild("ui")).toBe(next);
+      expect(next.parent).toBe(parent);
+      expect(old.parent).toBeNull();
+
+      scene._flushDestroyQueue();
+
+      // The flush tears the old child down without touching the new holder.
+      expect(old.tryScene).toBeNull();
+      expect(old.parent).toBeNull();
+      expect(parent.getChild("ui")).toBe(next);
+      expect(next.parent).toBe(parent);
+      expect(next.isDestroyed).toBe(false);
+      expect(scene.getEntities().has(old)).toBe(false);
+      expect(scene.getEntities().has(next)).toBe(true);
+    });
+
+    it("lets addChild take the name of a destroyed child before the flush", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      const old = parent.spawnChild("arm");
+
+      old.destroy();
+      const replacement = scene.spawn("replacement");
+      parent.addChild("arm", replacement);
+
+      expect(parent.getChild("arm")).toBe(replacement);
+      scene._flushDestroyQueue();
+      expect(parent.getChild("arm")).toBe(replacement);
+      expect(replacement.parent).toBe(parent);
+    });
+
+    it("still throws on a name held by a live child", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      parent.spawnChild("ui");
+
+      expect(() => parent.addChild("ui", scene.spawn("other"))).toThrow(
+        /already has a child named "ui"/,
+      );
+    });
+
+    it("detaches a replaced destroyed child, so its world transform reads as local", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      parent.add(new Transform({ position: new Vec2(100, 50) }));
+      const old = parent.spawnChild("ui");
+      old.add(new Transform({ position: new Vec2(5, 0) }));
+      const grandchild = old.spawnChild("icon");
+      grandchild.add(new Transform({ position: new Vec2(1, 0) }));
+      expect(old.get(Transform).worldPosition.x).toBe(105);
+      expect(grandchild.get(Transform).worldPosition.x).toBe(106);
+
+      old.destroy();
+      parent.spawnChild("ui");
+
+      expect(old.parent).toBeNull();
+      expect(old.get(Transform).worldPosition.x).toBe(5);
+      expect(grandchild.get(Transform).worldPosition.x).toBe(6);
+
+      // A later parent move does not reach it either.
+      parent.get(Transform).setPosition(200, 50);
+      expect(old.get(Transform).worldPosition.x).toBe(5);
+    });
   });
 
   describe("stable identity", () => {

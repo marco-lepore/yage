@@ -154,6 +154,9 @@ export function createParticlesTestContext(): ParticlesTestContext {
       );
     },
     renderWithEffects: () => undefined,
+    createTexture: () => {
+      throw new Error("createTexture is not used by this test");
+    },
   };
 
   const scene = new _TestScene("test-scene");

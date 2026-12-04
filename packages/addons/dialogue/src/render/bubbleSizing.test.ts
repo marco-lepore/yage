@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Deterministic metrics standing in for the renderer's `measureWrappedText`
 // (wrap-aware on BOTH the canvas and bitmap paths): 8px/char, lines =
 // ceil(chars / floor(wrapWidth / 8)). Calls are recorded so the bitmap path's
-// option forwarding (`fontFamily` = atlas name, `bitmap: true`) is assertable.
+// option forwarding (`style.fontFamily` = atlas name, `bitmap: true`) is
+// assertable.
 const calls: Array<{ text: string; options: Record<string, unknown> }> = [];
 vi.mock("@yagejs/renderer", () => ({
   measureWrappedText: (text: string, options: Record<string, unknown>) => {
@@ -14,7 +15,8 @@ vi.mock("@yagejs/renderer", () => ({
       ? Math.max(1, Math.floor((options.wordWrapWidth as number) / charW))
       : Number.MAX_SAFE_INTEGER;
     const lineCount = wrap ? Math.max(1, Math.ceil(text.length / perLine)) : 1;
-    const lineHeight = options.lineHeight as number;
+    const style = options.style as Record<string, unknown>;
+    const lineHeight = style.lineHeight as number;
     return {
       width: Math.min(text.length, perLine) * charW,
       height: lineCount * lineHeight,
@@ -64,7 +66,7 @@ describe("bubbleSize", () => {
     bubbleSize("a".repeat(40), { ...CFG, bitmapFont: "PixelFont" });
     expect(calls.length).toBe(2); // natural pass + wrap pass
     for (const call of calls) {
-      expect(call.options.fontFamily).toBe("PixelFont");
+      expect(call.options.style).toMatchObject({ fontFamily: "PixelFont" });
       expect(call.options.bitmap).toBe(true);
     }
   });

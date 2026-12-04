@@ -16,6 +16,19 @@ export interface TimeEffectHandle {
    */
   readonly active: boolean;
   /**
+   * The request's real-time duration in seconds, as passed to `for` or
+   * `freezeFor`; `null` for a request that lasts until `release()`. `0` for
+   * the inactive handle a zero-duration call returns.
+   */
+  readonly duration: number | null;
+  /**
+   * Real-time seconds left before the request auto-releases, aged with the
+   * request (raw frame time, held while the scene is stack-paused); `null`
+   * for an active request that lasts until `release()`. `0` once the handle
+   * is inactive — released, expired, or its entity's life ended.
+   */
+  readonly remaining: number | null;
+  /**
    * Remove the request. Idempotent. Releasing a masked (non-winning) entry
    * removes it silently without changing the effective scale.
    */
@@ -105,6 +118,8 @@ interface EntityProduct {
 
 const INACTIVE_HANDLE: TimeEffectHandle = Object.freeze({
   active: false,
+  duration: 0,
+  remaining: 0,
   release(): void {},
 });
 
@@ -382,9 +397,18 @@ export class SceneTime {
     }
     entries.push(entry);
     this.recompute();
+    const isActive = (): boolean => !entry.released && isCurrent();
     return {
       get active(): boolean {
-        return !entry.released && isCurrent();
+        return isActive();
+      },
+      get duration(): number | null {
+        return duration;
+      },
+      get remaining(): number | null {
+        if (!isActive()) return 0;
+        // An active timed entry has time left: `_tick` releases it at 0.
+        return entry.remaining;
       },
       release: () => this.removeRequest(channels, channelKey, entry),
     };

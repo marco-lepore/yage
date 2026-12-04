@@ -10,6 +10,9 @@ const { mocks } = vi.hoisted(() => {
   class MockContainer {
     children: MockContainer[] = [];
     parent: MockContainer | null = null;
+    position = { x: 0, y: 0 };
+    scale = { x: 1, y: 1 };
+    rotation = 0;
     _filterEffect = { filters: null as unknown };
     get filters(): unknown {
       return this._filterEffect.filters;
