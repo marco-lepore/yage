@@ -397,6 +397,37 @@ describe("attachTooltip", () => {
     });
   });
 
+  describe("with a maxWidth", () => {
+    /** Content with a width of its own, which Yoga lets overflow a parent. */
+    function makeFixed(width: number, height: number): UIElement {
+      const element = makeContent(width, height);
+      element.yogaNode.setMeasureFunc(null);
+      element.yogaNode.setWidth(width);
+      element.yogaNode.setHeight(height);
+      return element;
+    }
+
+    it("keeps each top-level element within the width it lays out at", () => {
+      makeScene(overlay);
+      const anchor = makeAnchor();
+      const handle = overlay.acquire();
+      const wide = makeFixed(400, 24);
+      const measured = makeContent(300, 24);
+      handle.content.addElement(wide);
+      handle.content.addElement(measured);
+      handle.setReference(() => anchor);
+      handle.setConfig({ placement: "bottom", maxWidth: 200, shift: false });
+      handle.setActive(true);
+      overlay.update(VIEWPORT);
+
+      expect(wide.yogaNode.getComputedWidth()).toBe(200);
+      expect(measured.yogaNode.getComputedWidth()).toBe(200);
+      expect(handle.content.yogaNode.getComputedWidth()).toBe(200);
+      // Centered under the 40 px anchor at the size it draws.
+      expect(handle.container.position.x).toBe(20 - 100);
+    });
+  });
+
   describe("when the shown elements change", () => {
     function stackOfTwo(): {
       handle: FloatingHandle;

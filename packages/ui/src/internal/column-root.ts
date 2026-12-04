@@ -29,9 +29,17 @@ export class UIColumnRoot extends UIElementBase implements UIContainerElement {
   private readonly _children: UIElement[] = [];
   private _treeContext: UITreeContext | undefined;
   private _destroyed = false;
+  private readonly _capChildren: boolean;
 
-  constructor() {
+  /**
+   * With `capChildren`, the width passed to {@link layout} also caps each
+   * shown child, so an element with a width of its own stays within it. The
+   * column then owns its children's max width: a float's content. Without
+   * it, the children keep their own max width: a `UIRoot` tree.
+   */
+  constructor(options: { capChildren?: boolean } = {}) {
     super();
+    this._capChildren = options.capChildren ?? false;
     this.yogaNode.setFlexDirection(FlexDirection.Column);
     this.yogaNode.setAlignItems(Align.FlexStart);
   }
@@ -71,14 +79,21 @@ export class UIColumnRoot extends UIElementBase implements UIContainerElement {
   /**
    * Lay the column out shrink-to-content, at most `maxWidth` wide when one is
    * given (a text without a width of its own wraps to it), and place every
-   * child. Returns the column's size.
+   * shown child. Returns the column's size.
    */
   layout(maxWidth?: number): { width: number; height: number } {
-    this.yogaNode.setMaxWidth(
+    const cap =
       maxWidth === undefined || !Number.isFinite(maxWidth)
         ? undefined
-        : maxWidth,
-    );
+        : maxWidth;
+    this.yogaNode.setMaxWidth(cap);
+    if (this._capChildren) {
+      // Yoga lets a child with a width of its own overflow its parent, and
+      // the column would then report less than it draws.
+      for (const child of this._children) {
+        if (child.displayObject.visible) child.yogaNode.setMaxWidth(cap);
+      }
+    }
     this.yogaNode.calculateLayout(undefined, undefined);
     this.applyLayout();
     return {
@@ -89,6 +104,9 @@ export class UIColumnRoot extends UIElementBase implements UIContainerElement {
 
   applyLayout(): void {
     for (const child of this._children) {
+      // A hidden child has no layout box (zero sizes); laying it out would,
+      // for one, clamp a scroll view's offset to zero.
+      if (!child.displayObject.visible) continue;
       placeElement(
         child,
         child.yogaNode.getComputedLeft(),

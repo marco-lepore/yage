@@ -182,6 +182,7 @@ import { UIScrollView } from "./UIScrollView.js";
 import { UIPanel } from "./UIPanel.js";
 import { UIButton } from "./UIButton.js";
 import { UIFocusScope } from "./focus/UIFocusScope.js";
+import { UIColumnRoot } from "./internal/column-root.js";
 
 beforeAll(() => {
   setYoga(Yoga);
@@ -902,5 +903,27 @@ describe("UIScrollView focus", () => {
 
     scope._destroy();
     host.destroy();
+  });
+});
+
+describe("UIScrollView at the top of a column (a float or a UIRoot tree)", () => {
+  it("keeps its offset when hidden and shown again", () => {
+    const sv = new UIScrollView({ width: 200, height: 100 });
+    for (let i = 0; i < 10; i++) {
+      sv.addElement(new UIPanel({ height: 30, width: 200 }));
+    }
+    const column = new UIColumnRoot();
+    column.addElement(sv);
+    column.layout();
+    sv.scrollTo(120);
+    expect(sv.scrollOffset).toBe(120);
+
+    sv.visible = false;
+    column.layout();
+    sv.visible = true;
+    column.layout();
+
+    expect(sv.scrollOffset).toBe(120);
+    column.destroy();
   });
 });

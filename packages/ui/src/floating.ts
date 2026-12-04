@@ -166,7 +166,7 @@ export class FloatingOverlay {
       bindUIErrorBoundary(container, this.errorBoundary);
     }
     container.visible = false;
-    const column = new UIColumnRoot();
+    const column = new UIColumnRoot({ capChildren: true });
     container.addChild(column.displayObject);
     const entry: Entry = {
       container,

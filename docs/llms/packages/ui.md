@@ -1163,7 +1163,10 @@ For custom popovers / menus, use the lower-level pieces directly:
   and content stay the same. A change to the content (an element added,
   removed, reordered or hidden, new text, a font that loaded) lays it out
   and positions it again on the next update. An element's margins and
-  `alignSelf` apply within the column.
+  `alignSelf` apply within the column. The float sets the max width of
+  each top-level element to the width it lays out at (`maxWidth`, capped
+  by the space beside the trigger), so an element with a width of its own
+  stays within it; a top-level element's own `maxWidth` is replaced.
   `FloatingOverlayKey` is a scene-scoped `ServiceKey`; resolve it on the
   scene first, then call `acquire()` on the resulting `FloatingOverlay`.
 - `computePosition(reference, floating, viewport, config)` — the pure
