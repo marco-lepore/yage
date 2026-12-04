@@ -377,7 +377,18 @@ export abstract class Component {
     if (this._effectivelyEnabled === effective) return;
     this._effectivelyEnabled = effective;
     const hook = effective ? this.onEnable : this.onDisable;
-    if (!hook) return;
+    if (hook) this._callHook(hook);
+  }
+
+  /**
+   * Internal: run one of this component's lifecycle hooks (`onAdd`,
+   * `onEnable`, `onDisable`, `onDestroy`) through the scene's
+   * `ErrorBoundary`, so a throw is recorded against this component, logged,
+   * and rethrown. Without a scene to resolve a boundary from, the hook runs
+   * bare and its throw still reaches the caller.
+   * @internal
+   */
+  _callHook(hook: () => void): void {
     const boundary = (
       this.entity as Entity | undefined
     )?.tryScene?.context.tryResolve(ErrorBoundaryKey);
@@ -416,7 +427,12 @@ export abstract class Component {
    */
   onDisable?(): void;
 
-  /** Called when the component is destroyed (entity destroyed or component removed). */
+  /**
+   * Called when the component is destroyed (entity destroyed or component
+   * removed). A throw is attributed to this component, recorded in
+   * `Inspector.getErrors().callbackErrors`, and rethrown; the rest of that
+   * teardown does not run.
+   */
   onDestroy?(): void;
 
   /**

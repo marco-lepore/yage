@@ -579,6 +579,61 @@ describe("Entity", () => {
     });
   });
 
+  describe("a throwing component onDestroy", () => {
+    class Doomed extends Component {
+      onDestroy(): void {
+        throw new Error("cleanup failed");
+      }
+    }
+
+    it("is attributed to the component at the flush, and ends the teardown", () => {
+      const { scene, context } = createMockScene();
+      const e = scene.spawn("crate");
+      e.add(new Doomed());
+      const later = e.add(new LifecycleComponent());
+
+      e.destroy();
+      expect(() => scene._flushDestroyQueue()).toThrow("cleanup failed");
+
+      expect(context.resolve(ErrorBoundaryKey).getCallbackErrors()).toEqual([
+        { kind: "Component Doomed", entity: "crate", error: "cleanup failed" },
+      ]);
+      // The teardown stopped at the throw: the later component was not torn
+      // down and the entity is still attached to its scene.
+      expect(later.destroyCalled).toBe(false);
+      expect(e.tryScene).toBe(scene);
+    });
+
+    it("is attributed to the component on remove()", () => {
+      const { scene, context } = createMockScene();
+      const e = scene.spawn("crate");
+      e.add(new Doomed());
+
+      expect(() => e.remove(Doomed)).toThrow("cleanup failed");
+      expect(context.resolve(ErrorBoundaryKey).getCallbackErrors()).toEqual([
+        { kind: "Component Doomed", entity: "crate", error: "cleanup failed" },
+      ]);
+    });
+
+    it("is attributed to the component at scene exit, and ends the teardown", () => {
+      const { scene, context } = createMockScene();
+      scene.spawn("crate").add(new Doomed());
+      const after = scene.spawn("after").add(new LifecycleComponent());
+
+      expect(() => scene._destroyAllEntities()).toThrow("cleanup failed");
+      expect(context.resolve(ErrorBoundaryKey).getCallbackErrors()).toEqual([
+        { kind: "Component Doomed", entity: "crate", error: "cleanup failed" },
+      ]);
+      expect(after.destroyCalled).toBe(false);
+    });
+
+    it("still throws with no scene to resolve a boundary from", () => {
+      const e = new Entity("detached");
+      e.add(new Doomed());
+      expect(() => e._performDestroy()).toThrow("cleanup failed");
+    });
+  });
+
   describe("callbacks (QueryCache/EventBus notification)", () => {
     it("notifies on component add", () => {
       const e = new Entity("test");
