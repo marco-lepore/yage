@@ -4,6 +4,7 @@ import {
   type ErrorBoundary,
 } from "@yagejs/core";
 import { SoundHandle } from "./SoundHandle.js";
+import { dbToGain } from "./levels.js";
 import {
   getSound,
   getSoundMetadata as registeredMetadata,
@@ -14,6 +15,14 @@ import {
   assertExponentialRamp,
   automationTiming,
 } from "./internal/Automation.js";
+import {
+  createDuckState,
+  duckTimeline,
+  pruneEnded,
+  validateDucks,
+  type DuckSpan,
+  type DuckState,
+} from "./internal/ducks.js";
 import {
   buildInsert,
   compressorTrim,
@@ -37,6 +46,7 @@ import type {
   AudioConfig,
   AudioCrossfadeOptions,
   AudioDiagnostics,
+  AudioDuckOptions,
   AudioInsertDiagnostics,
   AudioPlayOptions,
   ChannelConfig,
@@ -70,6 +80,10 @@ interface ChannelState {
   node: GainNode;
   /** The authored gain, created once the channel's gain leaves 1. */
   trim: GainNode | undefined;
+  /** Gain stages between the fader and the mute: the trim and the ducks. */
+  stages: GainNode[];
+  /** Duck stages by rule id; `null` holds `duck()` calls. */
+  ducks: Map<string | null, DuckStage>;
   mute: GainNode;
   automation: AudioTimeline;
   gain: AudioTimeline;
@@ -78,6 +92,10 @@ interface ChannelState {
   handles: Set<SoundHandle>;
   shared: Map<string, SharedPlaybackState>;
   pauseListeners: Set<(paused: boolean) => void>;
+}
+interface DuckStage {
+  readonly node: GainNode;
+  timeline: AudioTimeline;
 }
 interface SendState {
   readonly node: GainNode;
@@ -122,6 +140,9 @@ export class AudioManager {
   private readonly schedulers = new Set<
     (now: number, horizon: number) => void
   >();
+  private readonly duckRules = new Map<string, DuckState>();
+  /** Each voice's span as ducks last counted it. */
+  private readonly voiceSpans = new Map<SoundHandle, DuckSpan | undefined>();
   private nextId = 1;
   private disposed = false;
   private lateStarts = 0;
@@ -185,6 +206,14 @@ export class AudioManager {
       throw new Error(
         `AudioManager: channel sends form a cycle: ${cycle.join(" -> ")}.`,
       );
+    validateDucks(
+      "AudioManager.ducks",
+      config.ducks ?? [],
+      (name) => name in definitions,
+      (name) => definitions[name]?.parent,
+    );
+    for (const rule of config.ducks ?? [])
+      this.duckRules.set(rule.id, createDuckState(rule));
     this.masterGain = config.master?.gain ?? 1;
     assertGain("AudioManager.master", this.masterGain);
     validateInserts(
@@ -409,6 +438,8 @@ export class AudioManager {
       inserts,
       node,
       trim: undefined,
+      stages: [],
+      ducks: new Map(),
       mute,
       automation: new AudioTimeline(volume),
       gain: new AudioTimeline(gain),
@@ -422,6 +453,8 @@ export class AudioManager {
     };
     if (gain !== 1) this.ensureTrim(state);
     this._channels.set(name, state);
+    for (const rule of this.duckRules.values())
+      if (rule.targets.includes(name)) this.ensureDuckStage(state, rule.id);
     // A new channel has no incoming edges, so its sends cannot form a cycle.
     for (const [target, level] of Object.entries(config.sends ?? {}))
       if (level !== 0) this.ensureSend(state, target, level);
@@ -711,6 +744,10 @@ export class AudioManager {
         paused: c.paused,
         voices: c.handles.size,
         inserts: c.inserts.map(insertDiagnostics),
+        ducks: [...c.ducks].map(([rule, stage]) => ({
+          rule,
+          gain: stage.timeline.valueAt(this.currentTime),
+        })),
         sends: Object.fromEntries(
           [...c.sends.keys()].map((target) => [
             target,
@@ -780,6 +817,7 @@ export class AudioManager {
     this.schedulers.clear();
     this.unlockListeners.clear();
     this.context.removeEventListener("statechange", this.onStateChange);
+    this.voiceSpans.clear();
     for (const state of this._channels.values()) disconnectChannel(state);
     this._channels.clear();
     for (const insert of this.masterInserts)
@@ -837,12 +875,141 @@ export class AudioManager {
    * Create the channel's trim node between its fader and its mute, holding
    * its gain automation. Returns the existing one.
    */
+  /** Add a gain node between the channel's last stage and its mute. */
+  private appendStage(state: ChannelState): GainNode {
+    const node = this.context.createGain();
+    const previous = state.stages.at(-1) ?? state.node;
+    previous.disconnect(state.mute);
+    previous.connect(node);
+    node.connect(state.mute);
+    state.stages.push(node);
+    return node;
+  }
+  private ensureDuckStage(state: ChannelState, key: string | null): DuckStage {
+    const existing = state.ducks.get(key);
+    if (existing) return existing;
+    const stage = {
+      node: this.appendStage(state),
+      timeline: new AudioTimeline(1),
+    };
+    state.ducks.set(key, stage);
+    if (key !== null) {
+      // A re-created target picks up where the rule's duck stands.
+      const rule = this.duckRules.get(key)!;
+      this.applyDuck(rule);
+    }
+    return stage;
+  }
+  /**
+   * Start counting `handle` for the duck rules whose source it plays
+   * through, and recount whenever its span changes or it ends.
+   */
+  private trackVoice(handle: SoundHandle): void {
+    if (!this.rulesFor(handle.channel).length) return;
+    handle._onTimingChange(() => this.voiceChanged(handle, false));
+    handle._onFinish(() => this.voiceChanged(handle, true));
+    this.voiceSpans.set(handle, this.spanOf(handle));
+    for (const rule of this.rulesFor(handle.channel)) this.applyDuck(rule);
+  }
+  private spanOf(handle: SoundHandle): DuckSpan | undefined {
+    const window = handle._window();
+    return (
+      window && { ...window, bookedStart: handle._bookedStart, fixed: false }
+    );
+  }
+  private rulesFor(channel: string): DuckState[] {
+    return [...this.duckRules.values()].filter((rule) =>
+      this.belongsTo(channel, rule.source),
+    );
+  }
+  /**
+   * Keep the part of the voice's previous span that already sounded, then
+   * count its new span and rebuild the ducks it drives.
+   */
+  private voiceChanged(handle: SoundHandle, finished: boolean): void {
+    const now = this.currentTime;
+    const previous = this.voiceSpans.get(handle);
+    const rules = this.rulesFor(handle.channel);
+    if (previous && previous.start < now)
+      for (const rule of rules)
+        rule.ended.push({ ...previous, end: Math.min(previous.end, now) });
+    if (finished) this.voiceSpans.delete(handle);
+    else this.voiceSpans.set(handle, this.spanOf(handle));
+    for (const rule of rules) this.applyDuck(rule);
+  }
+  /** Rebuild a rule's duck from every span it counts and apply it to its targets. */
+  private applyDuck(rule: DuckState): void {
+    const now = this.currentTime;
+    pruneEnded(rule, now);
+    const spans: DuckSpan[] = [...rule.ended, ...rule.holds];
+    for (const [handle, span] of this.voiceSpans)
+      if (span && this.belongsTo(handle.channel, rule.source)) spans.push(span);
+    const timeline = duckTimeline(rule, spans);
+    for (const target of rule.targets) {
+      const stage = this._channels.get(target)?.ducks.get(rule.id);
+      if (!stage) continue;
+      stage.timeline = timeline;
+      timeline.apply(stage.node.gain, now);
+    }
+  }
+  /**
+   * Lower `target` by `options.amountDb`: ramp down over `attack` (default
+   * 0.05 s) from `at` (default now), stay down for `hold` seconds, then
+   * recover over `release` (default 0.3 s). The duck runs on the audio
+   * clock, also while the target is paused. A later call on the same target
+   * replaces the rest of an earlier one from its own `at`. Throws for an
+   * unknown target or an out-of-range value before anything changes.
+   */
+  duck(target: string, options: AudioDuckOptions): void {
+    this.assertActive();
+    const method = "AudioManager.duck";
+    const state = this._channels.get(target);
+    if (!state) throw new Error(`${method}: unknown channel "${target}".`);
+    assertRange(method, "amountDb", options.amountDb, -60, 0);
+    const attack = options.attack ?? 0.05;
+    const release = options.release ?? 0.3;
+    assertTime(`${method}.attack`, attack);
+    assertTime(`${method}.hold`, options.hold);
+    assertTime(`${method}.release`, release);
+    const { at } = automationTiming(method, this.currentTime, {
+      ...(options.at === undefined ? {} : { at: options.at }),
+      duration: attack + options.hold + release,
+    });
+    const stage = this.ensureDuckStage(state, null);
+    stage.timeline.set(dbToGain(options.amountDb), at, attack);
+    stage.timeline.set(1, at + attack + options.hold, release);
+    stage.timeline.prune(this.currentTime);
+    stage.timeline.apply(stage.node.gain, this.currentTime);
+  }
+  /**
+   * Hold the duck rule `ruleId` down as if one of its source's sounds played
+   * until the returned function is called; then its `hold` and `release`
+   * follow. For a duck no sound can trigger, such as dialogue shown as text.
+   * Throws for an unknown rule.
+   */
+  holdDuck(ruleId: string): () => void {
+    this.assertActive();
+    const rule = this.duckRules.get(ruleId);
+    if (!rule)
+      throw new Error(`AudioManager.holdDuck: unknown duck rule "${ruleId}".`);
+    const now = this.currentTime;
+    const span: DuckSpan = {
+      start: now,
+      end: Infinity,
+      bookedStart: now,
+      fixed: true,
+    };
+    rule.holds.add(span);
+    this.applyDuck(rule);
+    return () => {
+      if (!rule.holds.delete(span) || this.disposed) return;
+      rule.ended.push({ ...span, end: Math.max(span.start, this.currentTime) });
+      this.applyDuck(rule);
+    };
+  }
   private ensureTrim(state: ChannelState): GainNode {
     if (state.trim) return state.trim;
-    const trim = this.context.createGain();
-    state.node.disconnect(state.mute);
-    state.node.connect(trim);
-    trim.connect(state.mute);
+    const trim = this.appendStage(state);
     state.trim = trim;
     if (state.pauseAt === undefined)
       state.gain.apply(trim.gain, this.currentTime);
@@ -1106,6 +1273,7 @@ export class AudioManager {
         if (natural) this._runCallback(options.onEnd!, "Audio onEnd callback");
       });
     if (this.isChannelPaused(channelName)) handle._setChannelPaused(true);
+    this.trackVoice(handle);
     return { alias, channel, handle };
   }
   private _startSharedPlayback(
@@ -1289,7 +1457,7 @@ function disconnectChannel(state: ChannelState): void {
   for (const insert of state.inserts)
     for (const node of insert.nodes) node.disconnect();
   state.node.disconnect();
-  state.trim?.disconnect();
+  for (const stage of state.stages) stage.disconnect();
   state.mute.disconnect();
 }
 function validatePlay(options: AudioPlayOptions, duration: number): void {

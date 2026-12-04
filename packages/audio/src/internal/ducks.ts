@@ -1,0 +1,153 @@
+import { AudioTimeline } from "../AudioTimeline.js";
+import { dbToGain } from "../levels.js";
+import type { DuckRule } from "../types.js";
+import { assertRange, assertTime } from "./validation.js";
+
+/** One span a duck rule counts: a sound, or a `holdDuck` hold. */
+export interface DuckSpan {
+  start: number;
+  end: number;
+  /** The sound's first booked start, where a numeric window counts from. */
+  readonly bookedStart: number;
+  /** A hold: never cut by the rule's window. */
+  readonly fixed: boolean;
+}
+
+/** A validated rule with the spans that have ended and its open holds. */
+export interface DuckState {
+  readonly id: string;
+  readonly source: string;
+  readonly targets: readonly string[];
+  readonly floor: number;
+  readonly attack: number;
+  readonly release: number;
+  readonly hold: number;
+  readonly lead: number;
+  readonly window: "sound" | number;
+  /** Spans that ended, kept while they still shape the duck. */
+  ended: DuckSpan[];
+  readonly holds: Set<DuckSpan>;
+}
+
+/**
+ * Throw an authored error unless `rules` are valid: unique non-empty ids,
+ * known channels, no target under its source, and every number in range.
+ * `parentOf` returns a channel's parent, `exists` whether a channel exists.
+ */
+export function validateDucks(
+  context: string,
+  rules: readonly DuckRule[],
+  exists: (name: string) => boolean,
+  parentOf: (name: string) => string | undefined,
+): void {
+  const ids = new Set<string>();
+  for (const rule of rules) {
+    const id = (rule as { id?: unknown }).id;
+    if (typeof id !== "string" || !id.trim())
+      throw new Error(
+        `${context}: duck id must be a non-empty string, got ${String(id)}.`,
+      );
+    if (ids.has(id)) throw new Error(`${context}: duplicate duck id "${id}".`);
+    ids.add(id);
+    const where = `${context}: duck "${id}"`;
+    if (!exists(rule.source))
+      throw new Error(`${where}: unknown source channel "${rule.source}".`);
+    const targets = targetsOf(rule);
+    if (!targets.length) throw new Error(`${where}: needs a target channel.`);
+    for (const target of targets) {
+      if (!exists(target))
+        throw new Error(`${where}: unknown target channel "${target}".`);
+      for (
+        let name: string | undefined = target;
+        name !== undefined;
+        name = parentOf(name)
+      )
+        if (name === rule.source)
+          throw new Error(
+            `${where}: target "${target}" plays through its source "${rule.source}", so it would duck its own trigger.`,
+          );
+    }
+    assertRange(where, "amountDb", rule.amountDb, -60, 0);
+    assertTime(`${where}: attack`, rule.attack);
+    assertTime(`${where}: release`, rule.release);
+    assertTime(`${where}: hold`, rule.hold ?? 0);
+    assertTime(`${where}: lead`, rule.lead ?? 0);
+    const window = rule.window ?? "sound";
+    if (window !== "sound" && !(Number.isFinite(window) && window > 0))
+      throw new Error(
+        `${where}: window must be "sound" or a finite number > 0, got ${String(window)}.`,
+      );
+  }
+}
+
+function targetsOf(rule: DuckRule): readonly string[] {
+  return typeof rule.target === "string" ? [rule.target] : rule.target;
+}
+
+/** The runtime state of a validated rule. */
+export function createDuckState(rule: DuckRule): DuckState {
+  return {
+    id: rule.id,
+    source: rule.source,
+    targets: [...new Set(targetsOf(rule))],
+    floor: dbToGain(rule.amountDb),
+    attack: rule.attack,
+    release: rule.release,
+    hold: rule.hold ?? 0,
+    lead: rule.lead ?? 0,
+    window: rule.window ?? "sound",
+    ended: [],
+    holds: new Set(),
+  };
+}
+
+/** The span a rule counts for `span`, after its window; undefined if empty. */
+function counted(
+  rule: DuckState,
+  span: DuckSpan,
+): { start: number; end: number } | undefined {
+  const end =
+    rule.window === "sound" || span.fixed
+      ? span.end
+      : Math.min(span.end, span.bookedStart + rule.window);
+  return end > span.start || span.fixed
+    ? { start: span.start, end: Math.max(span.start, end) }
+    : undefined;
+}
+
+/**
+ * The duck gain over audio time for `spans`: lowered from `lead` before each
+ * start, held to `hold` after the last overlapping end, then released.
+ */
+export function duckTimeline(
+  rule: DuckState,
+  spans: readonly DuckSpan[],
+): AudioTimeline {
+  const windows = spans
+    .map((span) => counted(rule, span))
+    .filter((span) => span !== undefined)
+    .map(({ start, end }) => ({
+      start: Math.max(0, start - rule.lead),
+      end: end + rule.hold,
+    }))
+    .sort((a, b) => a.start - b.start);
+  const merged: Array<{ start: number; end: number }> = [];
+  for (const window of windows) {
+    const last = merged.at(-1);
+    if (last && window.start <= last.end)
+      last.end = Math.max(last.end, window.end);
+    else merged.push({ ...window });
+  }
+  const timeline = new AudioTimeline(1);
+  for (const { start, end } of merged) {
+    timeline.set(rule.floor, start, rule.attack);
+    if (Number.isFinite(end)) timeline.set(1, end, rule.release);
+  }
+  return timeline;
+}
+
+/** Drop ended spans that can no longer shape the duck at or after `now`. */
+export function pruneEnded(rule: DuckState, now: number): void {
+  const reach = rule.hold + rule.release + rule.attack + rule.lead + 1;
+  rule.ended = rule.ended.filter((span) => span.end + reach >= now);
+}

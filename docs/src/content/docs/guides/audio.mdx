@@ -459,6 +459,90 @@ A convolver's output is the reverb alone, without the dry sound. Put it on a
 channel that other channels send to rather than in the chain of a channel you
 also want to hear dry.
 
+## Ducking
+
+Ducking lowers one channel while another plays: the music drops a few dB
+under a voice line and comes back when the line ends, or dips for a moment
+after an explosion. Describe it as a rule in the configuration:
+
+```typescript yage-context="engine,scene-enter"
+import { AudioManagerKey, AudioPlugin } from "@yagejs/audio";
+
+engine.use(new AudioPlugin({
+  channels: {
+    voice: {},
+    "sfx/impact": { parent: "sfx" },
+  },
+  ducks: [
+    {
+      id: "dialogue",
+      source: "voice",
+      target: "music",
+      amountDb: -9,
+      attack: 0.08,
+      release: 0.6,
+      hold: 0.25,
+    },
+    {
+      id: "impact",
+      source: "sfx/impact",
+      target: "music",
+      amountDb: -6,
+      attack: 0.005,
+      release: 0.4,
+      window: 0.3,
+    },
+  ],
+}));
+
+// Big hits play through "sfx/impact", so only they dip the music.
+const audio = this.use(AudioManagerKey);
+audio.play("sfx/boom", { channel: "sfx/impact" });
+```
+
+While any sound of the `source` channel, or of one of its child channels,
+plays, every `target` is lowered by `amountDb`. The duck reaches its depth over
+`attack` seconds. Once the last sound ends it stays down for `hold` seconds,
+then recovers over `release`. `lead` starts the duck that many seconds before
+a booked start. By default a sound counts for as long as it plays; a numeric
+`window` counts it for that many seconds from its start instead, which suits
+short hits.
+
+The duck follows the audio clock, not the sound's output level: YAGE works it
+out from when each sound is booked to start and expected to end. It lines up
+exactly with booked sounds and renders the same in `renderAudio`. To duck on
+some sounds of a channel and not others, give those sounds a child channel of
+their own, like `sfx/impact` above, and make it the rule's source.
+
+Stopping, releasing or changing the speed of a source sound moves the end of
+the duck with it. Pausing a source sound or channel counts as the sound ending:
+the hold and release follow, and resuming starts the duck again. Pausing a
+target does not stop its duck. Ducks from several rules on one channel add up in dB.
+
+Two calls duck without a sound. `duck` lowers a channel for a fixed time, and
+`holdDuck` holds a rule down until you release it, for a trigger that plays no
+sound, such as dialogue shown as text:
+
+```typescript yage-context="scene-enter"
+import { AudioManagerKey } from "@yagejs/audio";
+
+const audio = this.use(AudioManagerKey);
+
+// Drop the music 12 dB for a second and a half.
+audio.duck("music", { amountDb: -12, hold: 1.5 });
+
+// Hold the dialogue duck while a text box is open.
+const releaseDuck = audio.holdDuck("dialogue");
+// …when the text box closes:
+releaseDuck();
+```
+
+`duck` takes `attack` (default 0.05 s) and `release` (default 0.3 s) too, and
+`at` to start later. A later `duck` on the same channel replaces the rest of an
+earlier one. A rule with an unknown channel, a target that plays through its
+own source, or a value out of range throws when the plugin is created.
+`audio.getDiagnostics()` lists each target's ducks with their current gain.
+
 ## Global Mute
 
 ```typescript yage-group="audio" yage-context="scene-enter"
