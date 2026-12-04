@@ -839,16 +839,21 @@ frame completed, is in no window: for input a frame already drained, it reads
 frame — a component that stores `isJustPressed("jump")` during its `update` —
 and read that record afterwards.
 
-Synthetic injection (`fireKeyDown`, `firePointerDown`, …) bypasses the queue
-and applies state synchronously, so existing tests using these helpers don't
-need to change. Tests that drive `dispatchEvent` directly need an explicit
+Synthetic injection (`fireKeyDown`, `firePointerDown`, …) made between frames,
+as in a test or an inspector probe, applies at once, so a test can assert right
+after the call. Made while a frame is running, it joins the same queue and
+applies at the next drain, as described under
+[Which frame a synthetic press lands in](#which-frame-a-synthetic-press-lands-in).
+Tests that drive `dispatchEvent` directly need an explicit
 `manager._drainInputQueue()` (or a frame step) before assertions.
 
 When the window loses focus, the page becomes hidden, or the operating system
 turns the app inactive, held keyboard, gamepad, and pointer input releases
 through the normal paths. Browser events queued before that boundary are
-discarded. Synthetic action-source holds remain owned
-by their source until it releases them.
+discarded, and so are queued synthetic key, gamepad and pointer changes.
+Synthetic stick and trigger values from `fireGamepadAxis` return to zero.
+Synthetic action-source holds, action pulses and wheel edges remain, and an
+action source keeps its holds until it releases them.
 
 ## Listener APIs
 
@@ -1228,6 +1233,23 @@ class TouchAttack extends Component {
 `setHeld(action, true)` throws if the action is not in the current map.
 Reasserting the same hold is idempotent. A press and release before frame clear
 preserve both edges.
+
+#### Which frame a synthetic press lands in
+
+A press you inject while a frame is running, from a component's `update` or a
+system, is read in the next frame. That way every reader sees it, including
+entities updated before the injecting one and other scenes. The `fire*`
+helpers, `fireAction` and action sources all behave this way. A press injected
+between frames, such as from an inspector probe or a test, is read in the
+coming frame. A `fireAction` pulse reads as pressed for one frame, and for one
+fixed step in `fixedUpdate`. A wrong argument, such as an unknown action name,
+still throws at the call.
+
+A press made in `update` reaches `onAction` and the other listeners at the
+next drain, not during the call. If the listener's scene pauses before then,
+a listener that ignores presses while its scene is paused never sees it.
+Once one synthetic change is queued, later ones queue behind it, even between
+frames, so a release can never overtake the press it ends.
 
 A hold-to-charge attack driven by a touch button, with zero keymap knowledge.
 `getReleaseDuration` holds the charge length on the release frame, so the
