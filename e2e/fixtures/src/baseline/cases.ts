@@ -138,7 +138,7 @@ function isCaseName(value: string): value is CaseName {
 export class BaselineScene extends Scene {
   readonly name = "baseline";
   /** Lit with the plugin's default renderer, for the lighting case. */
-  readonly lighting = {};
+  readonly lighting = true;
   readonly preload: readonly AssetHandle<unknown>[];
   readonly cases: readonly CaseName[];
   private readonly mounted = new Map<CaseName, CaseProbe>();
