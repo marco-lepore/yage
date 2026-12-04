@@ -40,9 +40,6 @@ describe("sends", () => {
     const send = muteOf(audio, "sfx").connections[1]!;
     expect(send.gain.value).toBe(0.5);
     expect(send.connections).toEqual([inputOf(audio, "reverb")]);
-    expect(inputOf(audio, "reverb")).toBe(
-      context.gains.find((g) => g.connections.includes(context.convolvers[0]!)),
-    );
     expect(audio.getChannelSend("sfx", "reverb")).toBe(0.5);
     expect(
       audio.getDiagnostics().channels.find((c) => c.name === "sfx")!.sends,
@@ -142,6 +139,7 @@ describe("sends", () => {
     expect(fromA.disconnected).toBe(true);
     audio.removeChannel("reverb");
     expect(fromB.disconnected).toBe(true);
+    expect(muteOf(audio, "b").connections).not.toContain(fromB);
     expect(audio.getChannelSend("b", "reverb")).toBe(0);
   });
 });
@@ -155,16 +153,22 @@ describe("convolver insert", () => {
         },
       },
     });
-  it("loads its impulse into one of two convolvers", () => {
+  const roomOf = (audio: AudioManager) =>
+    audio.getDiagnostics().channels.find((c) => c.name === "reverb")!
+      .inserts[0]!;
+  it("loads its impulse into a convolver; none without one", () => {
     const audio = room();
-    const [a, b] = context.convolvers;
-    expect(a!.buffer?.duration).toBe(1);
-    expect(b!.buffer).toBeNull();
-    expect(
-      audio.getDiagnostics().channels.find((c) => c.name === "reverb")!.inserts,
-    ).toEqual([{ id: "room", type: "convolver", impulse: "hall" }]);
+    expect(context.convolvers).toHaveLength(1);
+    expect(context.convolvers[0]!.buffer?.duration).toBe(1);
+    expect(roomOf(audio)).toEqual({
+      id: "room",
+      type: "convolver",
+      impulse: "hall",
+    });
+    fresh({ channels: { dry: { inserts: [{ id: "r", type: "convolver" }] } } });
+    expect(context.convolvers).toHaveLength(1);
   });
-  it("crossfades to a new impulse on the idle convolver", () => {
+  it("crossfades to a new impulse on a new convolver", () => {
     const audio = room();
     audio.setInsert(
       "reverb",
@@ -175,28 +179,46 @@ describe("convolver insert", () => {
     const [a, b] = context.convolvers;
     expect(a!.buffer?.duration).toBe(1);
     expect(b!.buffer?.duration).toBe(1.5);
-    const wetA = a!.connections[0]!;
-    const wetB = b!.connections[0]!;
-    expect(wetA.gain.events.at(-1)).toEqual({
+    expect(a!.connections[0]!.gain.events.at(-1)).toEqual({
       kind: "linear",
       value: 0,
       time: 1.5,
     });
-    expect(wetB.gain.events.at(-1)).toEqual({
+    expect(b!.connections[0]!.gain.events.at(-1)).toEqual({
       kind: "linear",
       value: 1,
       time: 1.5,
     });
-    audio.setInsert("reverb", "room", { impulse: "hall" }, { duration: 0.5 });
-    expect(wetA.gain.events.at(-1)).toEqual({
+    expect(roomOf(audio).impulse).toBe("cave");
+  });
+  it("never replaces a buffer that is still to be heard", () => {
+    const audio = room();
+    audio.setInsert(
+      "reverb",
+      "room",
+      { impulse: "cave" },
+      { at: 1, duration: 0.5 },
+    );
+    audio.setInsert(
+      "reverb",
+      "room",
+      { impulse: "hall" },
+      { at: 3, duration: 0.5 },
+    );
+    const [a, b, c] = context.convolvers;
+    expect([a, b, c].map((n) => n!.buffer?.duration)).toEqual([1, 1.5, 1]);
+    expect(b!.connections[0]!.gain.events.at(-1)).toEqual({
       kind: "linear",
-      value: 1,
-      time: 0.5,
+      value: 0,
+      time: 3.5,
     });
-    expect(
-      audio.getDiagnostics().channels.find((c) => c.name === "reverb")!
-        .inserts[0]!.impulse,
-    ).toBe("hall");
+    // Once both earlier impulses have faded out, the next change drops them.
+    context.currentTime = 5;
+    audio.setInsert("reverb", "room", { impulse: "cave" }, { duration: 0.5 });
+    expect(a!.disconnected).toBe(true);
+    expect(b!.disconnected).toBe(true);
+    expect(c!.disconnected).toBe(false);
+    expect(context.convolvers).toHaveLength(4);
   });
   it("rejects an unregistered impulse or one at another sample rate", () => {
     expect(() =>
@@ -220,6 +242,14 @@ describe("convolver insert", () => {
     expect(() =>
       audio.setInsert("reverb", "room", { frequency: 3 } as never),
     ).toThrow('convolver insert "room" has no setting "frequency"');
-    expect(context.convolvers[1]!.buffer).toBeNull();
+    expect(context.convolvers).toHaveLength(1);
+  });
+});
+
+describe("configured send targets", () => {
+  it("does not take inherited object keys for channels", () => {
+    expect(() =>
+      fresh({ channels: { a: { sends: { constructor: 1 } } } }),
+    ).toThrow('AudioManager channel a: send to unknown channel "constructor".');
   });
 });

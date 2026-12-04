@@ -345,8 +345,10 @@ a.` before any node.
   one the insert is silent. `AudioPlugin` builds the graph at install, before
   any scene preloads, so a configured `impulse` must be added with
   `registerSound` first; a preloaded impulse is set with `setInsert`. `setInsert(channel, id, { impulse }, automation?)`
-  loads it into the idle one of two convolvers and crossfades linearly over
-  `duration` (a zero duration switches at once and can click).
+  loads it into a new convolver and crossfades linearly over `duration` (a
+  zero duration switches at once and can click). Changes booked at different
+  times each keep their own impulse; convolvers that have faded out are
+  dropped at the next change.
 - `getDiagnostics().channels[i].sends`: `{ [target]: level }`; a convolver's
   insert entry carries `impulse` (its alias).
 

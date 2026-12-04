@@ -61,21 +61,74 @@ export interface InsertState {
   readonly type: ChannelInsert["type"];
   readonly input: AudioNode;
   readonly output: AudioNode;
-  readonly nodes: readonly AudioNode[];
-  /** Settings by name, plus a compressor's computed `trim`. */
-  readonly controls: ReadonlyMap<string, InsertControl>;
+  /** Every node the insert owns; a convolver adds and drops some. */
+  readonly nodes: AudioNode[];
+  /**
+   * Settings by name, plus a compressor's computed `trim` and a convolver's
+   * `wet:<n>` levels.
+   */
+  readonly controls: Map<string, InsertControl>;
   readonly compressor: DynamicsCompressorNode | undefined;
-  /** A convolver insert's two convolvers, each behind a `wet0`/`wet1` control. */
   readonly convolver: ConvolverState | undefined;
 }
 
-/** The crossfade state of a convolver insert. */
+/** One impulse of a convolver insert, behind its own wet level. */
+export interface ConvolverVoice {
+  readonly key: string;
+  readonly convolver: ConvolverNode;
+  readonly wet: GainNode;
+}
+
+/**
+ * The impulses of a convolver insert. Each impulse change adds a convolver
+ * and crossfades to it; one that has faded out for good is dropped, so a
+ * buffer that can still be heard is never replaced.
+ */
 export interface ConvolverState {
-  readonly nodes: readonly [ConvolverNode, ConvolverNode];
-  /** Index of the convolver that is faded in. */
-  active: 0 | 1;
-  /** The alias the faded-in convolver holds. */
+  readonly voices: ConvolverVoice[];
+  /** The alias of the impulse most recently set. */
   impulse: string | undefined;
+  nextKey: number;
+}
+
+/**
+ * Add a convolver holding `buffer` to a convolver insert, its wet level at
+ * `level`. Returns its voice; the level is the control `voice.key`.
+ */
+export function addConvolverVoice(
+  context: BaseAudioContext,
+  insert: InsertState,
+  buffer: AudioBuffer,
+  level: number,
+): ConvolverVoice {
+  const state = insert.convolver!;
+  const convolver = context.createConvolver();
+  convolver.buffer = buffer;
+  const wet = context.createGain();
+  insert.input.connect(convolver);
+  convolver.connect(wet);
+  wet.connect(insert.output);
+  const voice = { key: `wet:${state.nextKey++}`, convolver, wet };
+  state.voices.push(voice);
+  insert.nodes.push(convolver, wet);
+  insert.controls.set(voice.key, control(wet.gain, level));
+  return voice;
+}
+
+/** Drop the convolvers of an insert that are silent at `time` and stay silent. */
+export function dropSilentVoices(insert: InsertState, time: number): void {
+  const state = insert.convolver!;
+  for (const voice of [...state.voices]) {
+    const events = insert.controls.get(voice.key)!.timeline.events(time);
+    if (events.some((point) => point.value !== 0)) continue;
+    insert.input.disconnect(voice.convolver);
+    voice.convolver.disconnect();
+    voice.wet.disconnect();
+    state.voices.splice(state.voices.indexOf(voice), 1);
+    insert.controls.delete(voice.key);
+    for (const node of [voice.convolver, voice.wet])
+      insert.nodes.splice(insert.nodes.indexOf(node), 1);
+  }
 }
 
 const aliasOf = (ref: SoundRef): string =>
@@ -286,33 +339,21 @@ export function buildInsert(
   if (insert.type === "convolver") {
     const input = context.createGain();
     const output = context.createGain();
-    const convolvers = [
-      context.createConvolver(),
-      context.createConvolver(),
-    ] as const;
-    const wets = convolvers.map((convolver) => {
-      const wet = context.createGain();
-      input.connect(convolver);
-      convolver.connect(wet);
-      wet.connect(output);
-      return wet;
-    });
     const impulse =
       insert.impulse === undefined ? undefined : aliasOf(insert.impulse);
-    if (impulse !== undefined) convolvers[0].buffer = getSound(impulse)!;
-    return {
+    const state: InsertState = {
       id: insert.id,
       type: "convolver",
       input,
       output,
-      nodes: [input, ...convolvers, ...wets, output],
-      controls: new Map([
-        ["wet0", control(wets[0]!.gain, 1)],
-        ["wet1", control(wets[1]!.gain, 0)],
-      ]),
+      nodes: [input, output],
+      controls: new Map(),
       compressor: undefined,
-      convolver: { nodes: convolvers, active: 0, impulse },
+      convolver: { voices: [], impulse, nextKey: 0 },
     };
+    if (impulse !== undefined)
+      addConvolverVoice(context, state, getSound(impulse)!, 1);
+    return state;
   }
   if (insert.type === "filter") {
     const filter = context.createBiquadFilter();

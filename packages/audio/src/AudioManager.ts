@@ -17,6 +17,8 @@ import {
 import {
   buildInsert,
   compressorTrim,
+  addConvolverVoice,
+  dropSilentVoices,
   impulseBuffer,
   validateInsertValues,
   validateInserts,
@@ -166,7 +168,7 @@ export class AudioManager {
           0,
           MAX_SEND,
         );
-        if (!(target in definitions))
+        if (!Object.hasOwn(definitions, target))
           throw new Error(
             `AudioManager channel ${name}: send to unknown channel "${target}".`,
           );
@@ -451,6 +453,7 @@ export class AudioManager {
     for (const channel of this._channels.values())
       for (const [target, send] of channel.sends)
         if (!this._channels.has(target)) {
+          channel.mute.disconnect(send.node);
           send.node.disconnect();
           channel.sends.delete(target);
         }
@@ -581,7 +584,7 @@ export class AudioManager {
    * Change settings of the insert `id` on `channel`, now or at
    * `automation.at`. A filter ramps `frequency`, `q` and `gainDb` with the
    * automation's duration and curve. A compressor's settings step at `at`;
-   * a duration throws. A convolver loads `impulse` into its idle convolver
+   * a duration throws. A convolver loads `impulse` into a new convolver
    * and crossfades to it, linearly over the duration. Throws for an unknown channel or insert, or a setting
    * the insert does not have or out of its range, before anything changes.
    * A paused channel keeps the change for when it resumes.
@@ -970,16 +973,16 @@ export class AudioManager {
         impulse,
         this.context.sampleRate,
       );
-      const convolver = insert.convolver;
-      const next = convolver.active === 0 ? 1 : 0;
-      convolver.nodes[next].buffer = buffer;
-      const fadeIn = insert.controls.get(`wet${next}`)!;
-      const fadeOut = insert.controls.get(`wet${convolver.active}`)!;
+      dropSilentVoices(insert, pauseAt ?? this.currentTime);
       const fade = { ...timing, curve: "linear" as const };
-      this.automate(pauseAt, fadeIn.timeline, fadeIn.param, 1, fade);
-      this.automate(pauseAt, fadeOut.timeline, fadeOut.param, 0, fade);
-      convolver.active = next;
-      convolver.impulse = aliasOf(impulse);
+      for (const voice of insert.convolver.voices) {
+        const level = insert.controls.get(voice.key)!;
+        this.automate(pauseAt, level.timeline, level.param, 0, fade);
+      }
+      const added = addConvolverVoice(this.context, insert, buffer, 0);
+      const level = insert.controls.get(added.key)!;
+      this.automate(pauseAt, level.timeline, level.param, 1, fade);
+      insert.convolver.impulse = aliasOf(impulse);
       return;
     }
     if (insert.type === "filter") {

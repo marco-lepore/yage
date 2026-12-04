@@ -444,10 +444,10 @@ with the same `at`, `duration` and `curve` options as `setChannelVolume`, and
 `getChannelSend(name, target)` reads it. A channel in the configuration can
 send to a channel configured after it.
 
-Changing the impulse does not cut the reverb off. The insert holds two
-convolvers: the new impulse loads into the idle one, and the two crossfade over
-the `duration` you pass. Without a duration the switch is instant and can
-click.
+Changing the impulse does not cut the reverb off. The new impulse loads into a
+convolver of its own, and the old and new reverbs crossfade over the
+`duration` you pass. Without a duration the switch is instant and can click.
+Changes booked for later times each keep their own impulse until their turn.
 
 A send to an unknown channel, a level outside 0 to 4, or a send that would
 feed a channel back into itself, directly or through parents and other sends,
