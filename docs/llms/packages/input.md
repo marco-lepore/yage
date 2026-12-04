@@ -163,6 +163,13 @@ state, so two callers can repeat one action at different rates.
 - **Gamepad sticks repeat with no extra code.** A stick push past the
   threshold arrives as a `GamepadLeftStick*` key edge, so it carries an
   ordinary hold.
+- **Repeats count from the start of the hold.** A key held into a new context
+  (the key that opened a menu, still down when the menu reads it) repeats at
+  once. `input.rearm(action)` (e.g. in the menu scene's `onEnter`) restarts
+  the schedule from now: the next repeat comes after `repeatDelay`. It
+  affects every reader of that action on every clock, not only the caller. It produces or removes no press
+  edge and leaves `getHoldDuration` / `isJustHeldFor` alone. An action not in
+  the action map throws `InputManager.rearm(): unknown action "x".`
 - **Validation.** A `repeatDelay` or `repeatInterval` you pass is checked
   whether or not `repeat` is set, so a timing written without the flag still
   reports the bad number. A delay that is not finite or is negative, and an

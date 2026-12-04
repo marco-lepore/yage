@@ -156,6 +156,36 @@ pause menu repeating while the scene under it is paused. Pass a scene's
 repeats only — the initial press edge always falls in the caller's frame or
 fixed step.
 
+Repeats count from the moment the key went down. A key held into a new
+context therefore repeats at once: the key that opened a menu, still down when
+the menu starts reading it, moves the cursor straight away. Call
+`input.rearm(action)` when the new context starts. The next repeat then comes
+after `repeatDelay`, as if the key had just been pressed. Here an inventory
+scene rearms its navigation actions when it is pushed:
+
+```typescript
+import { Scene } from "@yagejs/core";
+import { InputManagerKey } from "@yagejs/input";
+
+class InventoryMenu extends Scene {
+  readonly name = "inventory";
+
+  onEnter() {
+    // The key that opened the inventory may still be held.
+    const input = this.use(InputManagerKey);
+    input.rearm("move-down");
+    input.rearm("move-up");
+  }
+}
+```
+
+`rearm` restarts the schedule for every reader of that action, on every
+clock, not only for the code that called it. A scene still running under the
+menu that repeats the same action also waits `repeatDelay` again. `rearm`
+changes the repeat schedule only. It adds or removes no press edge, and
+`getHoldDuration` still counts from the start of the hold. An action that is
+not in the action map throws.
+
 An action bound to a gamepad stick direction repeats the same way, with no
 stick-specific code: a stick push past the threshold arrives as a
 `GamepadLeftStick*` key edge, so it carries an ordinary hold. Menus built on
