@@ -1003,6 +1003,125 @@ describe("RigidBodyComponent", () => {
       expect(rb._kinematicTargetRotation).toBe(0.5);
     });
   });
+  describe("non-finite writes", () => {
+    async function setup() {
+      const { scene, physicsWorld } = await createPhysicsTestContext();
+      const entity = spawnEntityInScene(scene, "test");
+      entity.add(new Transform());
+      const rb = entity.add(new RigidBodyComponent({ type: "dynamic" }));
+      const body = physicsWorld.getBody(
+        rb._bodyHandle,
+      ) as unknown as InstanceType<typeof mocks.MockRigidBody>;
+      // Creating the body places it; only writes from here on count.
+      body.setTranslationSpy.mockClear();
+      body.setRotationSpy.mockClear();
+      return { rb, body };
+    }
+
+    it.each([
+      [
+        "applyForce",
+        "force.x",
+        (rb: RigidBodyComponent) => rb.applyForce({ x: NaN, y: 0 }),
+        "NaN",
+      ],
+      [
+        "applyForce",
+        "force.y",
+        (rb: RigidBodyComponent) => rb.applyForce({ x: 0, y: Infinity }),
+        "Infinity",
+      ],
+      [
+        "applyImpulse",
+        "impulse.x",
+        (rb: RigidBodyComponent) => rb.applyImpulse({ x: -Infinity, y: 0 }),
+        "-Infinity",
+      ],
+      [
+        "applyImpulse",
+        "impulse.y",
+        (rb: RigidBodyComponent) => rb.applyImpulse({ x: 0, y: NaN }),
+        "NaN",
+      ],
+      [
+        "setVelocity",
+        "velocity.x",
+        (rb: RigidBodyComponent) => rb.setVelocity({ x: NaN, y: 0 }),
+        "NaN",
+      ],
+      [
+        "setVelocity",
+        "velocity.y",
+        (rb: RigidBodyComponent) => rb.setVelocity({ x: 0, y: Infinity }),
+        "Infinity",
+      ],
+      [
+        "setVelocityX",
+        "vx",
+        (rb: RigidBodyComponent) => rb.setVelocityX(NaN),
+        "NaN",
+      ],
+      [
+        "setVelocityY",
+        "vy",
+        (rb: RigidBodyComponent) => rb.setVelocityY(Infinity),
+        "Infinity",
+      ],
+      [
+        "applyTorque",
+        "torque",
+        (rb: RigidBodyComponent) => rb.applyTorque(NaN),
+        "NaN",
+      ],
+      [
+        "setAngularVelocity",
+        "v",
+        (rb: RigidBodyComponent) => rb.setAngularVelocity(Infinity),
+        "Infinity",
+      ],
+      [
+        "setPosition",
+        "x",
+        (rb: RigidBodyComponent) => rb.setPosition(NaN, 0),
+        "NaN",
+      ],
+      [
+        "setPosition",
+        "y",
+        (rb: RigidBodyComponent) => rb.setPosition(0, Infinity),
+        "Infinity",
+      ],
+      [
+        "setRotation",
+        "radians",
+        (rb: RigidBodyComponent) => rb.setRotation(NaN),
+        "NaN",
+      ],
+    ] as const)(
+      "%s rejects a non-finite %s before it reaches the body",
+      async (method, name, write, got) => {
+        const { rb, body } = await setup();
+        expect(() => write(rb)).toThrow(
+          `RigidBodyComponent.${method}: ${name} must be finite, got ${got}.`,
+        );
+        expect(body.addForceSpy).not.toHaveBeenCalled();
+        expect(body.applyImpulseSpy).not.toHaveBeenCalled();
+        expect(body.setLinvelSpy).not.toHaveBeenCalled();
+        expect(body.addTorqueSpy).not.toHaveBeenCalled();
+        expect(body.setAngvelSpy).not.toHaveBeenCalled();
+        expect(body.setTranslationSpy).not.toHaveBeenCalled();
+        expect(body.setRotationSpy).not.toHaveBeenCalled();
+      },
+    );
+
+    it("rejects a non-finite write even before the body exists", () => {
+      const rb = new RigidBodyComponent({ type: "dynamic" });
+      expect(() => rb.setVelocity({ x: NaN, y: 0 })).toThrow(
+        "RigidBodyComponent.setVelocity: velocity.x must be finite, got NaN.",
+      );
+    });
+  });
+
   describe("activeness hooks", () => {
     it("leaves the body disabled when added to a dormant entity", async () => {
       const { scene, physicsWorld } = await createPhysicsTestContext();
