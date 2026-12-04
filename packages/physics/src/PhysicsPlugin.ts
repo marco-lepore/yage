@@ -9,6 +9,7 @@ import { PhysicsSystem } from "./PhysicsSystem.js";
 import { PhysicsInterpolationSystem } from "./PhysicsInterpolationSystem.js";
 import { ColliderFacetContributor } from "./ColliderFacetContributor.js";
 import { PhysicsDebugContributor } from "./PhysicsDebugContributor.js";
+import { assertRapierReady } from "./rapierReady.js";
 
 // @yagejs/debug owns this well-known service id. Re-declare it here so physics
 // can contribute diagnostics without adding a runtime dependency on debug.
@@ -24,7 +25,10 @@ const DebugRegistryKey = new ServiceKey<DebugRegistry>("debugRegistry");
  *
  * Per-scene worlds are created in a `beforeEnter` scene hook and destroyed
  * in `afterExit`. Components access the active scene's world via
- * `this.use(PhysicsWorldKey)`.
+ * `this.use(PhysicsWorldKey)`. *
+ * Install throws an authored error when Rapier's WebAssembly module did not
+ * load correctly (no `vite-plugin-wasm` in a Vite app, or a Vitest run
+ * without `physicsTestConfig()` from `@yagejs/physics/testing`).
  */
 export class PhysicsPlugin implements Plugin {
   readonly name = "physics";
@@ -44,6 +48,7 @@ export class PhysicsPlugin implements Plugin {
   }
 
   install(context: EngineContext): void {
+    assertRapierReady("PhysicsPlugin");
     this.context = context;
     this.manager = new PhysicsWorldManager(this.config);
     context.register(PhysicsWorldManagerKey, this.manager);

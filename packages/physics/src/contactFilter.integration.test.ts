@@ -1,20 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 
-// Real physics: which filter Rapier's hook consults first is its handle
-// order, so the both-filters-run rule can only be checked against the real
-// narrow phase. The `@dimforge/rapier2d` ESM build crashes when hooks are
-// passed to `world.step` under vitest's transform, so the factory swaps in
-// `@dimforge/rapier2d-compat` — the same library and version, instantiated
-// at runtime.
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = (await import("@dimforge/rapier2d-compat")) as {
-    default?: { init(): Promise<unknown> };
-  };
-  const RAPIER =
-    mod.default ?? (mod as unknown as { init(): Promise<unknown> });
-  await RAPIER.init();
-  return { default: RAPIER };
-});
+// Real physics: which filter Rapier's hook consults first is its handle order,
+// so the both-filters-run rule can only be checked against the real narrow
+// phase.
 
 import { Transform, Vec2 } from "@yagejs/core";
 import type { Scene } from "@yagejs/core";

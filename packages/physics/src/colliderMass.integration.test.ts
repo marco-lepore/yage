@@ -1,20 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 
 // Real physics: the mass a rounded box gets is Rapier's to compute, and the
-// density factor that corrects it has to be checked against the real
-// library. The `@dimforge/rapier2d` ESM build crashes when hooks are passed
-// to `world.step` under vitest's transform, so the factory swaps in
-// `@dimforge/rapier2d-compat` — the same library and version, instantiated
-// at runtime.
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = (await import("@dimforge/rapier2d-compat")) as {
-    default?: { init(): Promise<unknown> };
-  };
-  const RAPIER =
-    mod.default ?? (mod as unknown as { init(): Promise<unknown> });
-  await RAPIER.init();
-  return { default: RAPIER };
-});
+// density factor that corrects it has to be checked against the real library.
 
 import { Transform, Vec2 } from "@yagejs/core";
 import type { Scene } from "@yagejs/core";

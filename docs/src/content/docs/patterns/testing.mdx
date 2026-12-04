@@ -251,6 +251,89 @@ number of times with a fixed ~16.7ms delta, which the loop converts to
 delta: `advanceFrames(engine, 1, 100)` ticks one 100ms frame. No `setTimeout`
 or `requestAnimationFrame` involved.
 
+## Testing with Physics
+
+Tests can run real Rapier physics, so a test can check that a crate lands on
+the floor or that a sensor reports an overlap. Node cannot load the `.wasm`
+file that `@yagejs/physics` imports, so Vitest needs two additions.
+
+Install `@dimforge/rapier2d-compat` as a dev dependency. It is the same Rapier,
+at the same version, with the WebAssembly built into the JavaScript:
+
+```bash
+npm install -D @dimforge/rapier2d-compat@^0.20.0
+```
+
+Then merge `physicsTestConfig()` from `@yagejs/physics/testing` into your
+Vitest config:
+
+```typescript
+// vitest.config.ts
+import { defineConfig, mergeConfig } from "vitest/config";
+import { physicsTestConfig } from "@yagejs/physics/testing";
+
+export default mergeConfig(
+  defineConfig({ test: { environment: "node" } }),
+  physicsTestConfig(),
+);
+```
+
+`physicsTestConfig()` points `@dimforge/rapier2d` at the compat build and has
+Vitest load the YAGE packages through that setting. Your tests do not mock
+Rapier. Register a `PhysicsPlugin` with `createTestEngine` and step the
+engine with `advanceFrames`:
+
+```typescript
+import { describe, it, expect } from "vitest";
+import {
+  Entity,
+  Scene,
+  Transform,
+  Vec2,
+  advanceFrames,
+  createTestEngine,
+} from "@yagejs/core";
+import {
+  ColliderComponent,
+  PhysicsPlugin,
+  RigidBodyComponent,
+} from "@yagejs/physics";
+
+class Crate extends Entity {
+  setup(): void {
+    this.add(new Transform({ position: new Vec2(0, 0) }));
+    this.add(new RigidBodyComponent({ type: "dynamic" }));
+    this.add(
+      new ColliderComponent({ shape: { type: "box", width: 10, height: 10 } }),
+    );
+  }
+}
+
+class TestScene extends Scene {
+  readonly name = "test";
+}
+
+describe("Crate", () => {
+  it("falls under gravity", async () => {
+    const engine = await createTestEngine(undefined, [new PhysicsPlugin()]);
+    const scene = new TestScene();
+    await engine.scenes.push(scene);
+    const crate = scene.spawn(Crate);
+
+    advanceFrames(engine, 30);
+
+    expect(crate.get(Transform).position.y).toBeGreaterThan(0);
+    engine.destroy();
+  });
+});
+```
+
+Without this setup, Vitest cannot resolve `@dimforge/rapier2d` when a test
+imports `@yagejs/physics`. A setup that loads the `.wasm` file another way
+makes `engine.start()` throw an error that starts with `PhysicsPlugin: the
+Rapier WebAssembly module did not load correctly` and names
+`physicsTestConfig()`.
+
 ## Testing Processes and Tweens
 
 The engine ticks an entity's processes every frame, so a test engine plus

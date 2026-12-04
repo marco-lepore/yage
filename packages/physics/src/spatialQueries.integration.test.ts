@@ -1,20 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 
 // Real physics, not the usual mocks: these tests observe which colliders
-// Rapier's query pipeline reports and when its index catches up with a
-// change. The `@dimforge/rapier2d` ESM build crashes when hooks are passed
-// to `world.step` under vitest's transform, so the factory swaps in
-// `@dimforge/rapier2d-compat` — the same library and version, instantiated
-// at runtime.
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = (await import("@dimforge/rapier2d-compat")) as {
-    default?: { init(): Promise<unknown> };
-  };
-  const RAPIER =
-    mod.default ?? (mod as unknown as { init(): Promise<unknown> });
-  await RAPIER.init();
-  return { default: RAPIER };
-});
+// Rapier's query pipeline reports and when its index catches up with a change.
 
 import { Entity, EntityPool, Transform, Vec2 } from "@yagejs/core";
 import type { Scene } from "@yagejs/core";

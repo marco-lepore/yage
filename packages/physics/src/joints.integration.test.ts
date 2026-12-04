@@ -1,19 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 
 // Real physics, not the usual mocks: joint tests must observe Rapier's actual
-// constraint solver. The `@dimforge/rapier2d` ESM build can crash under
-// vitest's transform when wasm-bindgen is initialized there, so the factory
-// swaps in `@dimforge/rapier2d-compat` — the same library and version,
-// instantiated at runtime — which runs the solver in Node.
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = (await import("@dimforge/rapier2d-compat")) as {
-    default?: { init(): Promise<unknown> };
-  };
-  const RAPIER =
-    mod.default ?? (mod as unknown as { init(): Promise<unknown> });
-  await RAPIER.init();
-  return { default: RAPIER };
-});
+// constraint solver.
 
 import { Entity, EntityPool, Transform, Vec2 } from "@yagejs/core";
 import type { Scene } from "@yagejs/core";

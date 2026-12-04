@@ -1,22 +1,10 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 
 // Real physics, not the usual mocks: these tests observe what a body or
 // collider switched off while it has a contact does to the rest of the world.
 // Its contacts must end with it. Rapier 0.19 kept them and solved them on the
 // body that took the switched-off body's slot among the awake bodies, which
-// stopped that body in mid-air. The `@dimforge/rapier2d` ESM build crashes
-// when hooks are passed to `world.step` under vitest's transform, so the
-// factory swaps in `@dimforge/rapier2d-compat` — the same library and
-// version, instantiated at runtime.
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = (await import("@dimforge/rapier2d-compat")) as {
-    default?: { init(): Promise<unknown> };
-  };
-  const RAPIER =
-    mod.default ?? (mod as unknown as { init(): Promise<unknown> });
-  await RAPIER.init();
-  return { default: RAPIER };
-});
+// stopped that body in mid-air.
 
 import RAPIER from "@dimforge/rapier2d";
 import { Transform, Vec2 } from "@yagejs/core";

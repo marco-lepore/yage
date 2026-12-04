@@ -1,10 +1,4 @@
-import { assert, describe, expect, it, vi } from "vitest";
-
-vi.mock("@dimforge/rapier2d", async () => {
-  const { default: rapier } = await import("@dimforge/rapier2d-compat");
-  await rapier.init();
-  return { default: rapier };
-});
+import { assert, describe, expect, it } from "vitest";
 
 import { Transform } from "@yagejs/core";
 import { ColliderComponent } from "./ColliderComponent.js";

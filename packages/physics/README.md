@@ -8,7 +8,7 @@ Rapier 2D physics integration - rigid bodies, colliders, and joints for the [YAG
 npm install @yagejs/physics
 ```
 
-Bundles [Rapier 2D](https://rapier.rs/) - no separate install required. Rapier uses WebAssembly; if you use Vite, install `vite-plugin-wasm`.
+Bundles [Rapier 2D](https://rapier.rs/) - no separate install required. Rapier uses WebAssembly; if you use Vite, install `vite-plugin-wasm`. To run physics in Vitest, install `@dimforge/rapier2d-compat` as a dev dependency and merge `physicsTestConfig()` from `@yagejs/physics/testing` into `vitest.config.ts` (see the [testing guide](https://yage.dev/patterns/testing/#testing-with-physics)).
 
 ## Usage
 
