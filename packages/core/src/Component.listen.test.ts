@@ -264,6 +264,23 @@ describe("Component.listenAction", () => {
     expect(jumper.jumps).toEqual(["jump"]);
   });
 
+  it("skips presses while the component is disabled or its entity inactive", () => {
+    const { scene, input } = setup();
+    const entity = scene.spawn("player");
+    const jumper = entity.add(new Jumper());
+
+    jumper.enabled = false;
+    input.press("jump");
+    jumper.enabled = true;
+    entity.setActive(false);
+    input.press("jump");
+    entity.setActive(true);
+    expect(jumper.jumps).toEqual([]);
+
+    input.press("jump");
+    expect(jumper.jumps).toEqual(["jump"]);
+  });
+
   it("unsubscribes when the component is removed or its entity destroyed", () => {
     const { scene, input } = setup();
     const removed = scene.spawn("a");

@@ -153,7 +153,7 @@ class Turret extends Component {
     this.listen(this.entity, DamagedEvent, ({ amount }) => {}); // any entity's token events
     this.listenScene(WaveStartEvent, (data, entity) => {}); // scene.emit + every entity's bubbled emit
     this.listenBus("entity:destroyed", ({ entity }) => {}); // the engine EventBus
-    this.listenAction("fire", () => {}); // an @yagejs/input action, skipped while the scene is paused
+    this.listenAction("fire", () => {}); // an @yagejs/input action, skipped while disabled or the scene is paused
     this.addCleanup(score.subscribe(() => {})); // anything else
   }
 }
@@ -161,7 +161,7 @@ class Turret extends Component {
 
 - `listen(entity, token, handler)` takes any entity, not only the component's own.
 - `listenScene`, `listenBus` and `listenAction` throw when the entity is not in a scene; call them from `onAdd()` or later.
-- `listenAction(action, handler)` needs `InputPlugin` (it throws without it). Unlike `input.onAction`, it drops presses while the component's scene is paused.
+- `listenAction(action, handler)` needs `InputPlugin` (it throws without it). Unlike `input.onAction`, it drops presses while the component is not `effectiveEnabled` or its scene is paused, matching when `update` runs.
 - `addCleanup(fn)` registers any other release. Cleanups run in registration order.
 
 ### Component enable/disable hooks
