@@ -89,6 +89,14 @@ vi.mock("pixi.js", () => {
     TextStyle,
     CanvasTextMetrics: {
       measureText: (text: string, style: StyleBag) => {
+        // Pixi's font string builder quotes `fontFamily` array entries in
+        // place, rewriting the array the style holds.
+        const families = style.fontFamily;
+        if (Array.isArray(families)) {
+          families.forEach((f: string, i) => {
+            if (!f.startsWith('"')) families[i] = `"${f}"`;
+          });
+        }
         const weight = String(style.fontWeight);
         const bold =
           weight === "bold" || weight === "bolder" || Number(weight) >= 600;
@@ -417,13 +425,12 @@ describe("measureWrappedText with the drawn style", () => {
 describe("measureWrappedText metrics cache key", () => {
   const styleKey = () => {
     let key: unknown;
+    const measure = CanvasTextMetrics.measureText.bind(CanvasTextMetrics);
     const spy = vi
       .spyOn(CanvasTextMetrics, "measureText")
-      .mockImplementation((_text, style) => {
+      .mockImplementation((text, style) => {
         key = (style as unknown as { styleKey: unknown }).styleKey;
-        return { width: 0, height: 0, lines: [] } as unknown as ReturnType<
-          typeof CanvasTextMetrics.measureText
-        >;
+        return measure(text, style);
       });
     return {
       read: () => key,
@@ -447,6 +454,25 @@ describe("measureWrappedText metrics cache key", () => {
     } finally {
       probe.restore();
     }
+  });
+
+  it("leaves the game's fontFamily array alone and keeps the style key", () => {
+    const families = ["Lora", "serif"];
+    measureWrappedText("ab", { style: { fontSize: 16, fontFamily: families } });
+    const probe = styleKey();
+    try {
+      measureWrappedText("ab", {
+        style: { fontSize: 16, fontFamily: families },
+      });
+      const first = probe.read();
+      measureWrappedText("cd", {
+        style: { fontSize: 16, fontFamily: families },
+      });
+      expect(probe.read()).toBe(first);
+    } finally {
+      probe.restore();
+    }
+    expect(families).toEqual(["Lora", "serif"]);
   });
 
   it("changes the style key when a field changes", () => {
