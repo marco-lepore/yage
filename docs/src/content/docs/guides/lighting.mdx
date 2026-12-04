@@ -49,12 +49,13 @@ import { Scene } from "@yagejs/core";
 
 class CaveScene extends Scene {
   readonly name = "cave";
-  readonly lighting = {}; // lit, with the plugin's default renderer
+  readonly lighting = true; // lit, with the plugin's default renderer
 }
 ```
 
-`{}` is enough; the same object can name a renderer and set bounced light, as
-the sections below show. A scene that declares no `lighting` is not lit at all.
+`true` uses the plugin's defaults. To name a renderer or set bounced light for
+this scene, declare an options object instead, as the sections below show. A
+scene that declares no `lighting` is not lit at all.
 That is what a HUD, a pause menu or the debug overlay wants: drawn above a lit
 scene, it leaves that scene's lights as they are instead of darkening the
 screen with an ambient-only light buffer of its own.
@@ -62,7 +63,7 @@ screen with an ambient-only light buffer of its own.
 An unlit scene also has no lighting world, so lights, occluders and light-level
 queries are not available in it. Adding a `LightSource` or a `LightOccluder`
 there, or resolving `LightingWorldKey`, throws an error that says to declare
-`lighting`.
+`readonly lighting = true`.
 
 ## Add a light
 

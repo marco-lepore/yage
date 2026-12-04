@@ -252,7 +252,7 @@ describe("sprite materials", () => {
     entity.add(sprite);
     // No lighting renderer at all: the scene is told to declare `lighting`.
     expect(() => sprite.setMaterial(litMaterial())).toThrow(
-      'Sprite material: scene "test-scene" has no lighting renderer. Declare `lighting` on the scene and select surfaceLighting() to use a lit material.',
+      'Sprite material: scene "test-scene" has no lighting renderer. Declare `readonly lighting = true` on the scene and make surfaceLighting() its renderer to use a lit material.',
     );
     expect(sprite.material).toBeUndefined();
     scene.registerScoped(SpriteLightingKey, { kind: "composite" });

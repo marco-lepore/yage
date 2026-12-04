@@ -61,7 +61,7 @@ class Lamp extends Entity {
 }
 class MaterialScene extends Scene {
   readonly name = "materials";
-  readonly lighting = {}; // opt in; drawn by the default, "surface"
+  readonly lighting = true; // opt in; drawn by the default, "surface"
   readonly preload = Object.values(images);
   onEnter(): void {
     this.spawn(Orb);
@@ -104,8 +104,8 @@ material it draws in its own colors, and with a lit material it throws.
 In a scene with no lighting renderer, one that declares no `lighting` or
 selects a `null` renderer, sprites are not lit either. Their normal, specular
 and emission maps are ignored and they draw in their own colors. A lit
-material there throws an error that says to declare `lighting` and select
-`surfaceLighting()`.
+material there throws an error that says to declare `readonly lighting = true`
+and make `surfaceLighting()` the scene's renderer.
 
 ## Prepare companion images
 
@@ -233,7 +233,7 @@ class Hero extends Entity {
 }
 class WalkScene extends Scene {
   readonly name = "walk";
-  readonly lighting = {}; // opt in; drawn by the default, "surface"
+  readonly lighting = true; // opt in; drawn by the default, "surface"
   readonly preload = [sheet, normals];
   onEnter(): void { this.spawn(Hero); }
 }

@@ -9,7 +9,7 @@ export const LightingWorldKey = new ServiceKey<LightingWorld>("lightingWorld", {
   scope: "scene",
   missingHint:
     "A scene has a lighting world only when it declares `lighting` " +
-    "(`readonly lighting = {}` for the default renderer) and LightingPlugin " +
+    "(`readonly lighting = true` for the plugin's defaults) and LightingPlugin " +
     "is installed.",
 });
 
@@ -69,8 +69,8 @@ export interface BounceLightOptions {
 }
 
 /**
- * How one scene's lighting is drawn. Declaring it, even as `{}`, is what gives
- * a scene lighting.
+ * How one lit scene's lighting is drawn, overriding the plugin's defaults.
+ * `Scene.lighting = true` lights a scene with the defaults unchanged.
  */
 export interface SceneLightingOptions {
   /**

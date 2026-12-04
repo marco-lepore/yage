@@ -9,6 +9,7 @@ import type {
   LightingRenderer,
   LightingRendererFactory,
   LightingSceneDiagnostics,
+  SceneLightingOptions,
 } from "./types.js";
 import { assertBounce } from "./validation.js";
 
@@ -50,14 +51,15 @@ export class LightingWorldManager {
    * this returns `undefined` for it.
    */
   getOrCreateWorld(scene: Scene): LightingWorld | undefined {
-    if (scene.lighting === undefined) return undefined;
+    const lighting = sceneLighting(scene);
+    if (lighting === undefined) return undefined;
     const existing = this.worlds.get(scene);
     if (existing) return existing.world;
 
     const errorBoundary = this.options.errorBoundary;
     const world = new LightingWorld(scene, this.options.ambient, errorBoundary);
-    const { name, factory } = this.resolveFactory(scene);
-    const bounce = this.resolveBounce(scene);
+    const { name, factory } = this.resolveFactory(scene, lighting);
+    const bounce = this.resolveBounce(scene, lighting);
     if (factory) {
       let backend: LightingRenderer | undefined;
       const create = (): void => {
@@ -164,12 +166,15 @@ export class LightingWorldManager {
   }
 
   /** The factory the scene names, or the configured default, and its name. */
-  private resolveFactory(scene: Scene): {
+  private resolveFactory(
+    scene: Scene,
+    lighting: SceneLightingOptions,
+  ): {
     readonly name: string;
     readonly factory: LightingRendererFactory | null;
   } {
     const { renderers, defaultRenderer } = this.options;
-    const name = scene.lighting?.renderer ?? defaultRenderer;
+    const name = lighting.renderer ?? defaultRenderer;
     if (!Object.hasOwn(renderers, name)) {
       throw new Error(
         `Scene "${scene.name}" asks for lighting renderer "${name}", which is ` +
@@ -183,13 +188,37 @@ export class LightingWorldManager {
    * The scene's own bounce setting, or the configured default. An absent
    * property takes the default; `null` turns bounce off for this scene.
    */
-  private resolveBounce(scene: Scene): BounceLightOptions | null {
-    const own = scene.lighting?.bounce;
+  private resolveBounce(
+    scene: Scene,
+    lighting: SceneLightingOptions,
+  ): BounceLightOptions | null {
+    const own = lighting.bounce;
     if (own === undefined) return this.options.bounce;
     if (own !== null)
       assertBounce(own, `Scene "${scene.name}" lighting bounce`);
     return own;
   }
+}
+
+/**
+ * A scene's `lighting` declaration as options: `true` is lit with the plugin's
+ * defaults, an object overrides them, and an absent field is unlit
+ * (`undefined`). Any other value throws: a scene class compiled without this
+ * package's types, or plain JavaScript, can declare `false` or `null`, and
+ * neither may light the scene. Every read of `Scene.lighting` goes through
+ * here.
+ */
+function sceneLighting(scene: Scene): SceneLightingOptions | undefined {
+  const declared: unknown = scene.lighting;
+  if (declared === undefined) return undefined;
+  if (declared === true) return {};
+  if (typeof declared !== "object" || declared === null) {
+    throw new Error(
+      `Scene "${scene.name}" lighting: expected true or an options object, ` +
+        `got ${String(declared)}.`,
+    );
+  }
+  return declared as SceneLightingOptions;
 }
 
 /** The configured renderer names, quoted, for an error message. */

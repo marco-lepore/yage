@@ -20,23 +20,28 @@ engine.use(
 );
 ```
 
-Lighting is opt-in per scene. A scene is lit only when it declares `lighting`;
-`{}` lights it with the plugin's `defaultRenderer`:
+Lighting is opt-in per scene. A scene is lit only when it declares `lighting`:
+`true` lights it with the plugin's `defaultRenderer` and `bounce`, and a
+`SceneLightingOptions` object (`{ renderer?, bounce? }`, below) overrides
+either:
 
 ```ts
 import { Scene } from "@yagejs/core";
 
 class CaveScene extends Scene {
   readonly name = "cave";
-  readonly lighting = {};
+  readonly lighting = true;
 }
 ```
+
+Any other value (`false`, `null`, a string) throws when the scene enters:
+`Scene "<name>" lighting: expected true or an options object, got false.`
 
 A scene without `lighting` (a HUD, a pause menu, the `DebugPlugin` overlay) gets
 no lighting world and no renderer, so a `transparentBelow` scene drawn over a
 lit one never darkens it. Lights, occluders and queries are unavailable there:
 adding a `LightSource` or `LightOccluder`, or resolving `LightingWorldKey`,
-throws a "not registered" error whose hint says to declare `lighting`.
+throws a "not registered" error whose hint says to declare `readonly lighting = true`.
 `LightingWorldManager.getWorld(scene)` and `getOrCreateWorld(scene)` return `undefined` for such a scene.
 
 The default `OverlayLightingRenderer` draws a half-resolution light buffer on
