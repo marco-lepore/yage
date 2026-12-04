@@ -207,7 +207,8 @@ audio.outputLatency; // seconds from audio clock to speakers; 0 offline
 - `setChannelGain(name, gain, automation?)`: same timing, curve and pause rules
   as `setChannelVolume`; creates an unknown channel. Throws
   `AudioManager.setChannelGain: gain must be a finite number from 0 to 16, got <x>.`
-  before any change. `createChannel(name, { gain })`, configured channels
+  before any change, as does an exponential ramp from or to 0.
+  `createChannel(name, { gain })`, configured channels
   and `master.gain` validate the same range.
 - `getDiagnostics().channels[i].gain`: current gain.
 - `dbToGain(db)`: `10 ** (db / 20)`; `-Infinity` → 0; throws for `NaN` and

@@ -10,7 +10,10 @@ import {
   type SoundMetadata,
 } from "./assets.js";
 import { AudioTimeline } from "./AudioTimeline.js";
-import { automationTiming } from "./internal/Automation.js";
+import {
+  assertExponentialRamp,
+  automationTiming,
+} from "./internal/Automation.js";
 import {
   buildInsert,
   compressorTrim,
@@ -400,6 +403,13 @@ export class AudioManager {
       this.currentTime,
       options,
     );
+    const existing = this._channels.get(name);
+    assertExponentialRamp(
+      "AudioManager.setChannelVolume",
+      timing,
+      this.rampStart(existing, existing?.automation, timing, 1),
+      volume,
+    );
     const state = this._ensureChannel(name);
     this.automateChannel(
       state,
@@ -431,6 +441,13 @@ export class AudioManager {
       "AudioManager.setChannelGain",
       this.currentTime,
       options,
+    );
+    const existing = this._channels.get(name);
+    assertExponentialRamp(
+      "AudioManager.setChannelGain",
+      timing,
+      this.rampStart(existing, existing?.gain, timing, 1),
+      gain,
     );
     const state = this._ensureChannel(name);
     // A channel without a trim node is at unity gain, so 1 changes nothing.
@@ -711,6 +728,24 @@ export class AudioManager {
         this.currentTime,
       );
     return trim;
+  }
+  /**
+   * The value a channel control ramps from at `timing.at`: where its
+   * timeline stands at that time (relative to a pause), or `fallback` for a
+   * control that does not exist yet.
+   */
+  private rampStart(
+    state: ChannelState | undefined,
+    timeline: AudioTimeline | undefined,
+    timing: { at: number },
+    fallback: number,
+  ): number {
+    if (!state || !timeline) return fallback;
+    const at =
+      state.pauseAt === undefined
+        ? timing.at
+        : timing.at - (this.currentTime - state.pauseAt);
+    return timeline.valueAt(at);
   }
   /**
    * Write `value` into one of the channel's automated controls. A paused
