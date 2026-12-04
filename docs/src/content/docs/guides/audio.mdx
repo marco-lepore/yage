@@ -510,13 +510,17 @@ While any sound of the `source` channel, or of one of its child channels,
 plays, every `target` is lowered by `amountDb`. The duck reaches its depth over
 `attack` seconds. Once the last sound ends it stays down for `hold` seconds,
 then recovers over `release`. `lead` starts the duck that many seconds before
-a booked start. By default a sound counts for as long as it plays; a numeric
+a start booked ahead with `at`. A sound that plays now, a resumed sound and
+`holdDuck` start their duck from the call, ramping down over `attack`, since
+there is no earlier moment to start from. By default a sound counts for as long as it plays; a numeric
 `window` counts it for that many seconds from its start instead, which suits
 short hits.
 
 The duck follows the audio clock, not the sound's output level: YAGE works it
 out from when each sound is booked to start and expected to end. It lines up
-exactly with booked sounds and renders the same in `renderAudio`. To duck on
+exactly with booked sounds and renders the same in `renderAudio`. A muted or
+silent source sound still ducks its targets, because it is still booked. To
+duck on
 some sounds of a channel and not others, give those sounds a child channel of
 their own, like `sfx/impact` above, and make it the rule's source.
 
