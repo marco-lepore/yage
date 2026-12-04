@@ -169,7 +169,7 @@ Step kinds: `say` | `choice` | `command` | `goto` | `select` | `detour` |
   whose `meta.lastline` is `true` keeps that line on screen as its prompt: the
   text and chrome stay as the line left them, and `ChoiceContext.prompt`,
   `speaker` and `view` (unless the choice sets one) come from the line. The
-  line plays once, with its voice, markers and `onLine`. After `skip()` passed
+  line plays once, with its voice, markers and `onLine`; `skip()` while it is still typing finishes it first (its remaining markers fire with `viaSkip`), then opens the options. After `skip()` passed
   over that line, the choice shows it whole as its prompt, without its pauses,
   markers, voice or `onLine`. Only the `say` the run reached right before the
   choice counts: one followed by a choice that was shown or had no selectable

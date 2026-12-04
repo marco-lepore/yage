@@ -1417,6 +1417,13 @@ export class DialogueSession {
 
     // The kept line as it played, or a skipped one built for the prompt.
     const keptLine = played ? this.currentPresented : undefined;
+    // `skip()` while the kept line is still typing: finish it first, as a skip
+    // finishes a line (remaining markers fire with `viaSkip`), so its options
+    // never open under a half-shown question. Mode is already "choosing", so
+    // the reveal-complete handler doesn't run the line's hooks again.
+    if (keptLine && this.channels.text.isRevealing()) {
+      this.channels.text.completeReveal();
+    }
     const skippedLine =
       kept && !played
         ? this.keptSayLine(kept.step, kept.speaker, view, true)

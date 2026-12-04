@@ -656,6 +656,34 @@ describe("DialogueSession — the line before a choice (meta.lastline)", () => {
     expect(ctx.view).toBe("bubble");
   });
 
+  for (const owns of [false, true]) {
+    it(`skip() while the line is typing finishes it before its options open${owns ? " (presenter owns the prompt)" : ""}`, async () => {
+      const order: string[] = [];
+      const h = makeHarness({
+        onRevealMarker: (m, viaSkip) =>
+          order.push(`marker:${m.name}:${viaSkip}`),
+        onChoiceShown: () => order.push("choices"),
+      });
+      h.choices.setOwnsPrompt(owns);
+      // The typewriter drains the line's remaining markers when completed.
+      const complete = h.text.completeReveal.bind(h.text);
+      h.text.completeReveal = () => {
+        const marker = h.text.presented.at(-1)!.text.tokens[0] as MarkerToken;
+        h.text.fireBeat({ kind: "marker", marker, viaSkip: true });
+        complete();
+      };
+      h.session.play(script());
+      expect(h.text.isRevealing()).toBe(true);
+      h.session.skip();
+      await flush();
+      await flush();
+      expect(h.session.isChoosing()).toBe(true);
+      expect(h.text.completeRevealCalls).toBe(1);
+      expect(order).toEqual(["marker:sfx:true", "choices"]);
+      expect(h.text.presented).toHaveLength(1);
+    });
+  }
+
   it("a presenter that owns the prompt gets the line; its markers fired once, while it played", async () => {
     const onRevealMarker = vi.fn();
     const h = makeHarness({ onRevealMarker });

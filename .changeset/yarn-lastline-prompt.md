@@ -9,7 +9,9 @@ every option group this way), the session leaves that line's text and chrome
 as they are instead of clearing them, and passes the line to the choice
 presenter as `ChoiceContext.prompt`, with its speaker and `view`. The line
 plays once as a normal line, with its voice, markers, `onLine` and
-`DialogueLineEvent`. When `skip()` passed over the line, the choice shows it
+`DialogueLineEvent`. `skip()` while that line is still typing finishes it
+first, with its remaining markers firing with `viaSkip`, and then opens the
+options. When `skip()` passed over the line, the choice shows it
 whole as its prompt, without its pauses, markers, voice or `onLine`.
 Behaviour change: such a choice no longer clears the text and nameplate when
 it appears.
