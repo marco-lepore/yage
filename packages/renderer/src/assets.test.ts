@@ -50,7 +50,22 @@ const { mocks } = vi.hoisted(() => {
     width: number;
     height: number;
     frame: MockRectangle | undefined;
-    destroy = vi.fn();
+    private readonly listeners = new Map<string, Array<() => void>>();
+    destroy = vi.fn(() => {
+      const list = this.listeners.get("destroy") ?? [];
+      this.listeners.delete("destroy");
+      for (const fn of list) fn();
+    });
+    once(event: string, fn: () => void): void {
+      this.listeners.set(event, [...(this.listeners.get(event) ?? []), fn]);
+    }
+    off(event: string, fn: () => void): void {
+      const list = this.listeners.get(event) ?? [];
+      this.listeners.set(
+        event,
+        list.filter((other) => other !== fn),
+      );
+    }
     constructor(opts?: {
       source?: MockTexture["source"];
       frame?: MockRectangle;
@@ -774,6 +789,33 @@ describe("registerTexture() / unregisterTexture()", () => {
     expect(
       (tex as unknown as InstanceType<typeof mocks.MockTexture>).destroy,
     ).not.toHaveBeenCalled();
+  });
+
+  it("destroying a registered texture unregisters every key still holding it", () => {
+    const tex = makeTexture();
+    const next = makeTexture();
+    registerTexture("lamp", tex);
+    registerTexture("lamp.alt", tex);
+    registerTexture("stroke", tex);
+    registerTexture("stroke", next);
+
+    tex.destroy();
+
+    expect(mocks.cacheMap.has("lamp")).toBe(false);
+    expect(mocks.cacheMap.has("lamp.alt")).toBe(false);
+    expect(resolveTextureInput("stroke")).toBe(next);
+  });
+
+  it("destroying a texture after its key was unregistered changes nothing", () => {
+    const tex = makeTexture();
+    const next = makeTexture();
+    registerTexture("lamp", tex);
+    unregisterTexture("lamp", tex);
+    registerTexture("lamp", next);
+
+    tex.destroy();
+
+    expect(resolveTextureInput("lamp")).toBe(next);
   });
 
   it("unregister is a no-op for keys it never registered", () => {

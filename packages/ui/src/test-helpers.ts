@@ -186,6 +186,9 @@ class MockSceneRenderTreeProvider implements SceneRenderTreeProvider {
         );
       },
       renderWithEffects: () => undefined,
+      createTexture: () => {
+        throw new Error("createTexture is not used by this test");
+      },
     };
     this.entries.set(scene, { manager, tree, root });
     return tree;

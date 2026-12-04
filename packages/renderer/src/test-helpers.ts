@@ -246,6 +246,11 @@ export class MockSceneRenderTreeProvider implements SceneRenderTreeProvider {
       renderWithEffects(node): void {
         aboveNodes.delete(node as never);
       },
+      createTexture(): never {
+        throw new Error(
+          "SceneRenderTree.createTexture: the mock render tree cannot bake textures.",
+        );
+      },
     };
 
     const destroyEffects = (): void => {

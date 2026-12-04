@@ -139,7 +139,11 @@ import {
 
 /** Register a fake texture under `key` and return it. */
 function registerFakeTexture(key: string): TextureResource {
-  const tex = { label: key } as unknown as TextureResource;
+  const tex = {
+    label: key,
+    once: () => undefined,
+    off: () => undefined,
+  } as unknown as TextureResource;
   registerTexture(key, tex);
   return tex;
 }

@@ -506,7 +506,13 @@ export function uninstallBitmapFont(name: string): void {
  *
  * @internal
  */
-const registeredTextures = new Map<string, TextureResource>();
+const registeredTextures = new Map<string, Registration>();
+
+/** A key's texture, and the listener that unregisters the key on destroy. */
+interface Registration {
+  readonly texture: TextureResource;
+  readonly onDestroy: () => void;
+}
 
 /**
  * Register a runtime-created texture under an asset key, so every key-based
@@ -520,6 +526,9 @@ const registeredTextures = new Map<string, TextureResource>();
  * re-register runtime textures under the same keys during boot before it
  * reconstructs scenes and components. Resolving a missing key throws and
  * names the key.
+ *
+ * Destroying a registered texture unregisters every key that still holds
+ * it, so a key never resolves a destroyed texture.
  *
  * Re-registering a key this API still owns replaces the cache entry;
  * components constructed before the replacement keep the old texture instance
@@ -542,17 +551,22 @@ const registeredTextures = new Map<string, TextureResource>();
  */
 export function registerTexture(key: string, texture: TextureResource): void {
   assertTextureKeyFree(`registerTexture("${key}")`, key);
-  if (holdsRegistration(key)) {
+  const previous = registeredTextures.get(key);
+  if (previous?.texture === texture && holdsRegistration(key)) return;
+  if (previous !== undefined) {
     // Development builds remember a key one owner took from another, so a
     // cleanup that would remove the newer owner's texture can say so.
-    if (isDev() && registeredTextures.get(key) !== texture) {
-      replacedKeys.add(key);
-    }
-    // Replacing our own prior registration.
-    Assets.cache.remove(key);
+    if (isDev() && holdsRegistration(key)) replacedKeys.add(key);
+    previous.texture.off("destroy", previous.onDestroy);
   }
+  // Replacing our own prior registration.
+  if (holdsRegistration(key)) Assets.cache.remove(key);
+  const onDestroy = (): void => {
+    unregisterTexture(key, texture);
+  };
+  texture.once("destroy", onDestroy);
   Assets.cache.set(key, texture);
-  registeredTextures.set(key, texture);
+  registeredTextures.set(key, { texture, onDestroy });
 }
 
 /**
@@ -564,7 +578,9 @@ const replacedKeys = new Set<string>();
 /** Whether the asset cache entry for `key` is a texture this API registered. */
 function holdsRegistration(key: string): boolean {
   const registered = registeredTextures.get(key);
-  return registered !== undefined && Assets.cache.get(key) === registered;
+  return (
+    registered !== undefined && Assets.cache.get(key) === registered.texture
+  );
 }
 
 /**
@@ -583,7 +599,7 @@ export function assertTextureKeyFree(context: string, key: string): void {
 
 /** The texture registered under `key`, if any. @internal */
 export function registeredTexture(key: string): TextureResource | undefined {
-  return registeredTextures.get(key);
+  return registeredTextures.get(key)?.texture;
 }
 
 /**
@@ -615,9 +631,11 @@ export function unregisterTexture(
   key: string,
   texture?: TextureResource,
 ): boolean {
-  const registered = registeredTextures.get(key);
-  if (registered === undefined) return false;
+  const registration = registeredTextures.get(key);
+  if (registration === undefined) return false;
+  const registered = registration.texture;
   if (texture !== undefined && registered !== texture) return false;
+  registered.off("destroy", registration.onDestroy);
   if (texture === undefined && replacedKeys.has(key)) {
     devWarn(
       `unregisterTexture("${key}"): the key was registered again with a ` +
@@ -635,7 +653,8 @@ export function unregisterTexture(
 
 /** Drop every registered texture entry — test isolation only. @internal */
 export function clearRegisteredTextures(): void {
-  for (const [key, texture] of registeredTextures) {
+  for (const [key, { texture, onDestroy }] of registeredTextures) {
+    texture.off("destroy", onDestroy);
     if (Assets.cache.get(key) === texture) Assets.cache.remove(key);
   }
   registeredTextures.clear();

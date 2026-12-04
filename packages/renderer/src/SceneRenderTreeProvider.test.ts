@@ -154,6 +154,8 @@ import type { MaskFactory } from "./masks/MaskFactory.js";
 import { SceneRenderTreeProviderImpl } from "./SceneRenderTreeProvider.js";
 import type { LayerTargetFactory, RenderTargetHandle } from "./RenderTarget.js";
 import { Assets } from "pixi.js";
+import { registerTexture } from "./assets.js";
+import type { TextureResource } from "./public-types.js";
 
 function makeFakeScene(name: string, layers?: LayerDef[]): Scene {
   return { name, layers } as unknown as Scene;
@@ -826,7 +828,11 @@ describe("render-target layers", () => {
     const steps: string[] = [];
     const built: { source: unknown; handle: RenderTargetHandle }[] = [];
     const factory: LayerTargetFactory = (source) => {
-      const texture = { label: `texture:${built.length}` };
+      const texture = {
+        label: `texture:${built.length}`,
+        once: () => undefined,
+        off: () => undefined,
+      };
       const handle = {
         texture,
         destroy: () => steps.push(`destroy ${texture.label}`),
@@ -1126,5 +1132,102 @@ describe("scene alpha, visibility and offset", () => {
 
     expect(canvasRoot.position).toMatchObject({ x: 90, y: -30 });
     expect(tree.offset).toEqual({ x: 30, y: -10 });
+  });
+});
+
+describe("scene-owned textures", () => {
+  /** A texture that records what the scene's root looked like when destroyed. */
+  function fakeBake(rootOf: () => { destroyed: boolean } | undefined) {
+    const handlers = new Map<string, Array<() => void>>();
+    const record = { destroyCalls: 0, rootGone: false };
+    const texture = {
+      once(event: string, fn: () => void) {
+        handlers.set(event, [...(handlers.get(event) ?? []), fn]);
+      },
+      off(event: string, fn: () => void) {
+        handlers.set(
+          event,
+          (handlers.get(event) ?? []).filter((other) => other !== fn),
+        );
+      },
+      destroy() {
+        record.destroyCalls++;
+        record.rootGone = rootOf()?.destroyed ?? false;
+        const list = handlers.get("destroy") ?? [];
+        handlers.delete("destroy");
+        for (const fn of list) fn();
+      },
+    };
+    return { texture: texture as unknown as TextureResource, record };
+  }
+
+  function setup() {
+    const baked: ReturnType<typeof fakeBake>[] = [];
+    const provider = new SceneRenderTreeProviderImpl(
+      new MockContainer() as never,
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        // Called only after `tree` below exists.
+        const bake = fakeBake(
+          () => tree.root as unknown as { destroyed: boolean },
+        );
+        baked.push(bake);
+        return bake.texture;
+      },
+    );
+    const scene = makeFakeScene("stage");
+    const tree = provider.createForScene(scene);
+    return { provider, scene, tree, baked };
+  }
+
+  beforeEach(() => {
+    (Assets.cache as unknown as Map<string, unknown>).clear();
+  });
+
+  it("destroys a texture baked through the tree when the scene exits, after its render tree", () => {
+    const { provider, scene, tree, baked } = setup();
+    const texture = tree.createTexture(() => {});
+
+    provider.destroyForScene(scene);
+
+    expect(baked[0]!.texture).toBe(texture);
+    expect(baked[0]!.record.destroyCalls).toBe(1);
+    expect(baked[0]!.record.rootGone).toBe(true);
+  });
+
+  it("does not destroy a texture again that the game destroyed first", () => {
+    const { provider, scene, tree, baked } = setup();
+    tree.createTexture(() => {}).destroy();
+
+    provider.destroyForScene(scene);
+
+    expect(baked[0]!.record.destroyCalls).toBe(1);
+  });
+
+  it("unregisters a baked texture's key at exit and leaves a key another texture took", () => {
+    const { provider, scene, tree } = setup();
+    const lamp = tree.createTexture(() => {});
+    const stroke = tree.createTexture(() => {});
+    const next = fakeBake(() => undefined).texture;
+    registerTexture("stage.lamp", lamp);
+    registerTexture("stage.stroke", stroke);
+    registerTexture("stage.stroke", next);
+
+    provider.destroyForScene(scene);
+
+    expect(Assets.cache.has("stage.lamp")).toBe(false);
+    expect(Assets.cache.get("stage.stroke")).toBe(next);
+  });
+
+  it("throws, naming the cause, when the tree has no renderer to bake with", () => {
+    const provider = new SceneRenderTreeProviderImpl(
+      new MockContainer() as never,
+    );
+    const tree = provider.createForScene(makeFakeScene("stage"));
+    expect(() => tree.createTexture(() => {})).toThrow(
+      "SceneRenderTree.createTexture: this render tree has no renderer to bake with.",
+    );
   });
 });

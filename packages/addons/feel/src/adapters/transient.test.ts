@@ -47,6 +47,9 @@ function createRenderedHost() {
       throw new Error("This test tree does not support renderAboveEffects.");
     },
     renderWithEffects: () => undefined,
+    createTexture: () => {
+      throw new Error("createTexture is not used by this test");
+    },
   };
   setup.scene._registerScoped(SceneRenderTreeKey, tree);
   setup.entity.add(new Transform({ position: { x: 100, y: 80 } }));
