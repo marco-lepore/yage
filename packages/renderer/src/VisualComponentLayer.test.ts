@@ -235,3 +235,16 @@ describe("VisualComponent.renderAboveEffects", () => {
     expect(provider.aboveNodesFor(scene).size).toBe(0);
   });
 });
+
+describe("a second visual of one class", () => {
+  it("is pointed to a ContainerComponent or a child entity", () => {
+    const { scene } = createRendererTestContext();
+    const entity = spawnEntityInScene(scene, "torch");
+    entity.add(new Transform({ position: new Vec2(0, 0) }));
+    entity.add(new SpriteComponent({ texture: {} as never }));
+
+    expect(() =>
+      entity.add(new SpriteComponent({ texture: {} as never })),
+    ).toThrow(/ContainerComponent.*child entity/);
+  });
+});

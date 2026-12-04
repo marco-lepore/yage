@@ -109,6 +109,11 @@ export interface ParticleEmissionHandle {
  * key a layer sort such as `ySort` reads.
  */
 export class ParticleEmitterComponent extends Component implements SortSource {
+  /** Appended to `entity.add()`'s error for a second emitter on one entity. */
+  static duplicateHint =
+    "ParticleSystem ticks one emitter per entity: spawn one child entity " +
+    "per emitter, each with its own Transform offset.";
+
   private readonly positionScratch = new Vec2Buffer();
   /**
    * The Pixi container the particles draw in. Game code does not write to it:

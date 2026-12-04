@@ -23,6 +23,28 @@ interface EntityPoolOwner {
   _isLeased(member: Entity): boolean;
 }
 
+/**
+ * The `entity.add()` error for a second component of one class: what core
+ * knows (a child entity; a subclass only for a self-updating component), plus
+ * the class's own `duplicateHint`.
+ */
+function duplicateComponentMessage(
+  entityName: string,
+  cls: ComponentClass,
+): string {
+  const hint = (cls as typeof Component).duplicateHint;
+  return (
+    `Entity "${entityName}" already has component ${cls.name}. ` +
+    `An entity holds one component per class; give the second one its own ` +
+    `child entity (entity.spawnChild(name)).` +
+    (hint ? ` ${hint}` : "") +
+    ` A subclass (class Extra${cls.name} extends ${cls.name} {}) can sit ` +
+    `beside it only if the component runs its own update: a system that ` +
+    `looks the component up by its class finds the base instance, not the ` +
+    `subclass.`
+  );
+}
+
 /** Auto-incrementing entity ID counter. */
 let nextEntityId = 1;
 
@@ -564,13 +586,20 @@ export class Entity {
     return this._children?.get(name);
   }
 
-  /** Add a component instance. Returns the component for chaining. */
+  /**
+   * Add a component instance. Returns the component for chaining.
+   *
+   * An entity holds one component per exact class, so a second instance of
+   * the same class throws. The error says to give the second one its own
+   * child entity, adds the class's `static duplicateHint` when it has one,
+   * and notes that a subclass beside the base only works for a component
+   * that runs its own update: a system that looks a component up by its
+   * class finds the base instance, not the subclass.
+   */
   add<C extends Component>(component: C): C {
     const cls = component.constructor as ComponentClass;
     if (this.components.has(cls)) {
-      throw new Error(
-        `Entity "${this.name}" already has component ${cls.name}.`,
-      );
+      throw new Error(duplicateComponentMessage(this.name, cls));
     }
     if (component._isTornDown()) {
       throw new Error(
