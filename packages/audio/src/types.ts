@@ -7,8 +7,10 @@ export type SoundRef = string | AssetHandle<AudioBuffer>;
 
 /** `AudioPlugin` configuration. */
 export interface AudioConfig {
-  /** Initial master volume, 0–1. Default 1. */
+  /** Initial master volume, 0–1: the player's overall setting. Default 1. */
   masterVolume?: number;
+  /** The master output's authored settings. */
+  master?: MasterConfig;
   /** Extra channels. The `sfx` (1) and `music` (0.7) defaults remain. */
   channels?: Record<string, ChannelConfig>;
   /**
@@ -22,10 +24,23 @@ export interface AudioConfig {
   /** Timer interval in seconds. Default 0.025; must be shorter than lookahead. */
   tickInterval?: number;
 }
+/** Authored settings of the master output. */
+export interface MasterConfig {
+  /**
+   * Authored linear gain from 0 to 16 (+24 dB), applied with `masterVolume`.
+   * Default 1.
+   */
+  gain?: number;
+}
 /** Options for a configured or created channel. */
 export interface ChannelConfig {
-  /** Channel volume, 0–1. Default 1. */
+  /** Channel volume, 0–1: the player's setting for this channel. Default 1. */
   volume?: number;
+  /**
+   * Authored linear gain from 0 to 16 (+24 dB), applied with `volume`: the
+   * level the game's mix gives this channel. Default 1.
+   */
+  gain?: number;
   /** Existing channel through which this channel is mixed. */
   parent?: string;
 }
@@ -117,6 +132,7 @@ export interface AudioDiagnostics {
   readonly channels: readonly {
     name: string;
     volume: number;
+    gain: number;
     muted: boolean;
     paused: boolean;
     voices: number;

@@ -3,6 +3,7 @@ import { ErrorBoundary, Logger, createRandomService } from "@yagejs/core";
 import { AudioManager } from "./AudioManager.js";
 import { registerSound, clearRegisteredSounds, sound } from "./assets.js";
 import { FakeAudioContext, fakeBuffer } from "./test-helpers.js";
+import { dbToGain, gainToDb } from "./levels.js";
 let context: FakeAudioContext;
 let audio: AudioManager;
 beforeEach(() => {
@@ -353,5 +354,131 @@ describe("autoPause", () => {
     audio.dispose();
     context.setState("running");
     expect(cb).not.toHaveBeenCalled();
+  });
+});
+describe("channel gain", () => {
+  it("builds a fader and a mute per channel when no gain is set", () => {
+    // master, then sfx and music: fader and mute each.
+    expect(context.gains).toHaveLength(5);
+    const [master, fader, mute] = context.gains;
+    expect(fader!.connections).toEqual([mute]);
+    expect(mute!.connections).toEqual([master]);
+    audio.setChannelGain("sfx", 1);
+    expect(context.gains).toHaveLength(5);
+    expect(audio.getDiagnostics().channels[0]!.gain).toBe(1);
+  });
+  it("puts a configured gain between the fader and the mute", () => {
+    const manager = new AudioManager(new FakeAudioContext().asContext(), {
+      channels: { voice: { volume: 0.5, gain: 4 } },
+    });
+    const ctx = (manager as unknown as { context: FakeAudioContext }).context;
+    const [, , , , , fader, mute, trim] = ctx.gains;
+    expect(fader!.connections).toEqual([trim]);
+    expect(trim!.connections).toEqual([mute]);
+    expect(trim!.gain.value).toBe(4);
+    expect(manager.getChannelGain("voice")).toBe(4);
+    expect(manager.getChannelVolume("voice")).toBe(0.5);
+    expect(
+      manager.getDiagnostics().channels.find((c) => c.name === "voice")?.gain,
+    ).toBe(4);
+  });
+  it("ramps gain on the audio clock and keeps volume separate", () => {
+    audio.setChannelGain("music", 2, { at: 1, duration: 2 });
+    const trim = context.gains[5]!;
+    expect(context.gains[3]!.connections).toEqual([trim]);
+    expect(trim.gain.events[0]).toEqual({ kind: "set", value: 1, time: 0 });
+    expect(trim.gain.events.at(-1)).toEqual({
+      kind: "linear",
+      value: 2,
+      time: 3,
+    });
+    context.currentTime = 2;
+    expect(audio.getChannelGain("music")).toBeCloseTo(1.5);
+    expect(audio.getChannelVolume("music")).toBe(0.7);
+    expect(audio.getChannelGain("missing")).toBe(1);
+    expect(audio.getChannelNames()).not.toContain("missing");
+  });
+  it("holds gain automation while the channel is paused", () => {
+    audio.setChannelGain("music", 3, { duration: 2 });
+    context.currentTime = 1;
+    audio.pauseChannel("music");
+    context.currentTime = 5;
+    expect(audio.getChannelGain("music")).toBeCloseTo(2);
+    audio.resumeChannel("music");
+    context.currentTime = 5.5;
+    expect(audio.getChannelGain("music")).toBeCloseTo(2.5);
+    expect(context.gains[5]!.gain.events.at(-1)).toEqual({
+      kind: "linear",
+      value: 3,
+      time: 6,
+    });
+  });
+  it("multiplies master volume by the master gain", () => {
+    const ctx = new FakeAudioContext();
+    const manager = new AudioManager(ctx.asContext(), {
+      masterVolume: 0.5,
+      master: { gain: 4 },
+    });
+    expect(ctx.gains[0]!.gain.value).toBe(2);
+    manager.masterVolume = 0.25;
+    expect(ctx.gains[0]!.gain.value).toBe(1);
+    expect(manager.masterVolume).toBe(0.25);
+  });
+  it("rejects gains outside 0 to 16 before creating anything", () => {
+    for (const gain of [-0.1, 16.5, NaN, Infinity]) {
+      expect(() => audio.createChannel("bad", { gain })).toThrow(
+        `AudioManager.createChannel: gain must be a finite number from 0 to 16, got ${gain}.`,
+      );
+      expect(() => audio.setChannelGain("other", gain)).toThrow(
+        "AudioManager.setChannelGain: gain must",
+      );
+      expect(
+        () =>
+          new AudioManager(new FakeAudioContext().asContext(), {
+            channels: { bad: { gain } },
+          }),
+      ).toThrow("AudioManager channel bad: gain must");
+      expect(
+        () =>
+          new AudioManager(new FakeAudioContext().asContext(), {
+            master: { gain },
+          }),
+      ).toThrow("AudioManager.master: gain must");
+    }
+    expect(audio.getChannelNames()).toEqual(["sfx", "music"]);
+    expect(context.gains).toHaveLength(5);
+  });
+  it("disconnects the gain node with its channel", () => {
+    audio.createChannel("voice", { gain: 2 });
+    const trim = context.gains.at(-1)!;
+    audio.removeChannel("voice");
+    expect(trim.disconnected).toBe(true);
+  });
+});
+describe("levels and latency", () => {
+  it("converts between decibels and linear gain", () => {
+    expect(dbToGain(0)).toBe(1);
+    expect(dbToGain(-6)).toBeCloseTo(0.501, 3);
+    expect(dbToGain(24)).toBeCloseTo(15.85, 2);
+    expect(dbToGain(-Infinity)).toBe(0);
+    expect(gainToDb(1)).toBe(0);
+    expect(gainToDb(0.5)).toBeCloseTo(-6.02, 2);
+    expect(gainToDb(0)).toBe(-Infinity);
+    expect(gainToDb(dbToGain(-12))).toBeCloseTo(-12);
+    expect(() => dbToGain(NaN)).toThrow("dbToGain: db must");
+    expect(() => dbToGain(Infinity)).toThrow("got Infinity");
+    expect(() => gainToDb(-1)).toThrow("gainToDb: gain must");
+    expect(() => gainToDb(NaN)).toThrow("got NaN");
+  });
+  it("reports the context's output latency, else its base latency, else 0", () => {
+    expect(audio.outputLatency).toBe(0);
+    const ctx = context as unknown as {
+      outputLatency?: number;
+      baseLatency?: number;
+    };
+    ctx.baseLatency = 0.01;
+    expect(audio.outputLatency).toBe(0.01);
+    ctx.outputLatency = 0.04;
+    expect(audio.outputLatency).toBe(0.04);
   });
 });

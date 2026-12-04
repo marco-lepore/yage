@@ -17,6 +17,7 @@ export type {
   AudioCrossfadeOptions,
   AudioFadeOptions,
   ChannelConfig,
+  MasterConfig,
   AudioPlayOptions,
   SoundComponentOptions,
   SoundRef,
@@ -28,6 +29,7 @@ export type {
 // Asset factories
 export { sound, registerSound, unregisterSound } from "./assets.js";
 export { renderAudio, measureAudio } from "./offline.js";
+export { dbToGain, gainToDb } from "./levels.js";
 export type { OfflineAudioOptions, AudioMeasurements } from "./offline.js";
 export type { AudioAutomationOptions, AudioDiagnostics } from "./types.js";
 

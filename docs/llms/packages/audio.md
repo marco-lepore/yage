@@ -127,8 +127,8 @@ stop; the ramp continues.
 
 `AudioConfig.masterVolume?: number` sets the initial master volume (default 1).
 `AudioManager.masterVolume` accepts finite values from 0 to 1 and throws before
-changing state for invalid inputs. Playback volume is `masterVolume × every
-ancestor channel volume × channel volume × SoundHandle.volume`. Master volume affects this manager's playing and
+changing state for invalid inputs. Playback level is `masterVolume × master.gain
+× (volume × gain of the channel and every ancestor) × SoundHandle.volume`. Master volume affects this manager's playing and
 future sounds, including channels created later. It preserves channel and
 sound volumes, active fades, and mute/pause state. It does not control external
 audio contexts or playback outside this manager.
@@ -172,6 +172,52 @@ the sound stops or ends. A released request receives no `onEnd` callback,
 including if the recording ends during its fade. A new `requestOnce` or
 `playOnce` call during the fade starts a fresh recording. Channel controls still
 apply to both recordings.
+
+## Mix levels: gain beside volume
+
+`volume` (0–1) is the player's setting: a Music slider. `gain` (linear 0–16,
+that is up to +24 dB; default 1) is the authored level the game's mix gives a channel or the
+master output. The two multiply; a mix change never takes the player's slider
+away from where they left it.
+
+```ts yage-context="engine,scene-enter"
+import {
+  AudioManagerKey,
+  AudioPlugin,
+  dbToGain,
+  gainToDb,
+} from "@yagejs/audio";
+
+engine.use(
+  new AudioPlugin({
+    master: { gain: dbToGain(-3) }, // MasterConfig
+    channels: {
+      voice: { volume: 1, gain: dbToGain(6) }, // ChannelConfig.gain: 0–16
+    },
+  }),
+);
+
+const audio = this.use(AudioManagerKey);
+audio.setChannelGain("music", dbToGain(-6), { duration: 1 }); // automation options
+audio.getChannelGain("music"); // number; unknown channels report 1
+gainToDb(audio.getChannelGain("voice")); // ≈ 6
+audio.outputLatency; // seconds from audio clock to speakers; 0 offline
+```
+
+- `setChannelGain(name, gain, automation?)`: same timing, curve and pause rules
+  as `setChannelVolume`; creates an unknown channel. Throws
+  `AudioManager.setChannelGain: gain must be a finite number from 0 to 16, got <x>.`
+  before any change. `createChannel(name, { gain })`, configured channels
+  and `master.gain` validate the same range.
+- `getDiagnostics().channels[i].gain`: current gain.
+- `dbToGain(db)`: `10 ** (db / 20)`; `-Infinity` → 0; throws for `NaN` and
+  `Infinity`. `gainToDb(gain)`: `20 * log10(gain)`; 0 → `-Infinity`; throws for
+  a negative or non-finite gain.
+- `outputLatency`: `AudioContext.outputLatency`, else `baseLatency`, else 0
+  (offline renders report 0). Add it to `currentTime` to time a visual to what
+  the player hears.
+- Master gain is fixed at construction; `masterVolume` stays the runtime master
+  control.
 
 ## Runtime sounds
 

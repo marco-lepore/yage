@@ -227,6 +227,7 @@ audio.getChannelNames(); // ["sfx", "music"]
 
 Playback volume is master volume × every parent channel volume × sound volume. For example,
 master volume 0.5, channel volume 0.7 and sound volume 0.8 produce volume 0.28.
+A channel's authored gain, described below, multiplies in too.
 Changing master volume immediately affects playing sounds and applies to future
 sounds, including channels created later. Channel and sound volumes, ongoing
 fades, and mute/pause state keep their own values.
@@ -259,6 +260,45 @@ audio.resumeChannel("music");
 // Stop all sounds in a channel
 audio.stopChannel("sfx");
 ```
+
+### Channel gain: the mix level beside the player's volume
+
+A channel's `volume` is the player's setting, the value behind a Music or
+Effects slider, and it stays from 0 to 1. Its `gain` is the level your mix
+gives the channel. Gain goes from 0 to 16 (+24 dB) and defaults to 1. The two
+multiply, so you can bring up a quiet voice stem or pull the music down under a
+cutscene without moving the player's slider.
+
+```typescript yage-context="engine,scene-enter"
+import { AudioManagerKey, AudioPlugin, dbToGain } from "@yagejs/audio";
+
+engine.use(new AudioPlugin({
+  master: { gain: dbToGain(-3) },
+  channels: {
+    voice: { volume: 1, gain: dbToGain(6) },
+  },
+}));
+
+// Later, from a scene: pull the music down 6 dB over one second.
+const audio = this.use(AudioManagerKey);
+audio.setChannelGain("music", dbToGain(-6), { duration: 1 });
+audio.getChannelGain("music"); // 1 now, about 0.5 once the ramp ends
+```
+
+`setChannelGain` takes the same `at`, `duration` and `curve` options as
+`setChannelVolume`, and a paused channel holds the ramp until it resumes. A
+gain outside 0 to 16 throws before anything changes. `dbToGain(db)` and
+`gainToDb(gain)` convert between decibels and the linear values the API
+takes. `gainToDb(0)` is `-Infinity`.
+
+`master.gain` is the same authored level for the whole output. It is set once
+in the configuration; `masterVolume` stays the runtime control for the
+player's overall Sound setting.
+
+`audio.outputLatency` is how far behind the audio clock the speakers are, in
+seconds, as the browser reports it. Add it to `audio.currentTime` when a
+visual has to line up with what the player hears. It is 0 in an offline render
+and when the browser reports nothing.
 
 ## Global Mute
 
@@ -493,7 +533,8 @@ Native rendering can differ by small floating-point amounts between runs or
 browsers, so compare measurements with a numerical tolerance.
 
 `audio.getDiagnostics()` reports context state, current time, active and booked
-voices, scheduler count, late starts, channels and callback failures. With an
+voices, scheduler count, late starts, channels (with their volume and gain) and
+callback failures. With an
 Inspector installed, the same data is available through its `audio` extension.
 Unlock, scheduler and completion callbacks use YAGE's error boundary; failures
 are reported and rethrown.
