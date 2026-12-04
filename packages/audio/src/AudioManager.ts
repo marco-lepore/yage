@@ -12,6 +12,13 @@ import {
 import { AudioTimeline } from "./AudioTimeline.js";
 import { automationTiming } from "./internal/Automation.js";
 import {
+  buildInsert,
+  compressorTrim,
+  validateInsertValues,
+  validateInserts,
+  type InsertState,
+} from "./internal/inserts.js";
+import {
   assertFadeDuration,
   assertGain,
   assertPan,
@@ -25,8 +32,11 @@ import type {
   AudioConfig,
   AudioCrossfadeOptions,
   AudioDiagnostics,
+  AudioInsertDiagnostics,
   AudioPlayOptions,
   ChannelConfig,
+  ChannelInsert,
+  InsertValues,
   SoundRef,
   SoundRequestHandle,
   SoundRequestReleaseOptions,
@@ -48,7 +58,10 @@ interface ChannelState {
   paused: boolean;
   pauseAt: number | undefined;
   parent: string | undefined;
-  /** The volume fader; voices and child channels connect here. */
+  /** Where voices and child channels connect: the first insert, else `node`. */
+  input: AudioNode;
+  inserts: InsertState[];
+  /** The volume fader. */
   node: GainNode;
   /** The authored gain, created once the channel's gain leaves 1. */
   trim: GainNode | undefined;
@@ -71,6 +84,9 @@ export class AudioManager {
   private readonly _channels = new Map<string, ChannelState>();
   private readonly _random: RandomService;
   private readonly master: GainNode;
+  /** Where channels connect: the first master insert, else `master`. */
+  private readonly masterInput: AudioNode;
+  private readonly masterInserts: InsertState[];
   private _masterVolume: number;
   private readonly masterGain: number;
   private _autoPause: boolean;
@@ -124,9 +140,19 @@ export class AudioManager {
     for (const [name, definition] of Object.entries(definitions)) {
       assertVolume(`AudioManager channel ${name}`, definition.volume ?? 1);
       assertGain(`AudioManager channel ${name}`, definition.gain ?? 1);
+      validateInserts(
+        `AudioManager channel ${name}`,
+        definition.inserts ?? [],
+        context.sampleRate,
+      );
     }
     this.masterGain = config.master?.gain ?? 1;
     assertGain("AudioManager.master", this.masterGain);
+    validateInserts(
+      "AudioManager.master",
+      config.master?.inserts ?? [],
+      context.sampleRate,
+    );
     this._random = random;
     this._masterVolume = config.masterVolume ?? 1;
     this._autoPause = config.autoPause ?? true;
@@ -134,6 +160,8 @@ export class AudioManager {
     this.master = context.createGain();
     this.master.gain.value = this._masterVolume * this.masterGain;
     this.master.connect(context.destination);
+    this.masterInserts = this.buildChain(config.master?.inserts, this.master);
+    this.masterInput = this.masterInserts[0]?.input ?? this.master;
     for (const [name, definition] of Object.entries(definitions))
       this.createChannel(name, definition);
   }
@@ -296,6 +324,11 @@ export class AudioManager {
     assertVolume("AudioManager.createChannel", volume);
     const gain = config.gain ?? 1;
     assertGain("AudioManager.createChannel", gain);
+    validateInserts(
+      "AudioManager.createChannel",
+      config.inserts ?? [],
+      this.context.sampleRate,
+    );
     const parent =
       config.parent === undefined
         ? undefined
@@ -308,9 +341,12 @@ export class AudioManager {
     const mute = this.context.createGain();
     node.gain.value = volume;
     node.connect(mute);
-    mute.connect(parent?.node ?? this.master);
+    mute.connect(parent?.input ?? this.masterInput);
+    const inserts = this.buildChain(config.inserts, node);
     const state: ChannelState = {
       parent: config.parent,
+      input: inserts[0]?.input ?? node,
+      inserts,
       node,
       trim: undefined,
       mute,
@@ -407,6 +443,49 @@ export class AudioManager {
     const state = this._channels.get(name);
     return state?.gain.valueAt(state.pauseAt ?? this.currentTime) ?? 1;
   }
+  /**
+   * Change settings of the insert `id` on `channel`, now or at
+   * `automation.at`. A filter ramps `frequency`, `q` and `gainDb` with the
+   * automation's duration and curve. A compressor's settings step at `at`;
+   * a duration throws. Throws for an unknown channel or insert, or a setting
+   * the insert does not have or out of its range, before anything changes.
+   * A paused channel keeps the change for when it resumes.
+   */
+  setInsert(
+    channel: string,
+    id: string,
+    values: InsertValues,
+    automation?: AudioAutomationOptions,
+  ): void {
+    this.assertActive();
+    const state = this._channels.get(channel);
+    if (!state)
+      throw new Error(`AudioManager.setInsert: unknown channel "${channel}".`);
+    this.applyInsert(
+      "AudioManager.setInsert",
+      state.inserts,
+      state.pauseAt,
+      id,
+      values,
+      automation,
+    );
+  }
+  /** `setInsert` for an insert on the master output. */
+  setMasterInsert(
+    id: string,
+    values: InsertValues,
+    automation?: AudioAutomationOptions,
+  ): void {
+    this.assertActive();
+    this.applyInsert(
+      "AudioManager.setMasterInsert",
+      this.masterInserts,
+      undefined,
+      id,
+      values,
+      automation,
+    );
+  }
   /** Silence a channel without changing its volume. */
   muteChannel(name: string): void {
     const state = this._ensureChannel(name);
@@ -496,7 +575,13 @@ export class AudioManager {
         muted: c.muted,
         paused: c.paused,
         voices: c.handles.size,
+        inserts: c.inserts.map(insertDiagnostics),
       })),
+      master: {
+        volume: this._masterVolume,
+        gain: this.masterGain,
+        inserts: this.masterInserts.map(insertDiagnostics),
+      },
       failures: this.failures.map((f) => ({ ...f })),
     };
   }
@@ -556,6 +641,8 @@ export class AudioManager {
     this.context.removeEventListener("statechange", this.onStateChange);
     for (const state of this._channels.values()) disconnectChannel(state);
     this._channels.clear();
+    for (const insert of this.masterInserts)
+      for (const node of insert.nodes) node.disconnect();
     this.master.disconnect();
     this.disposed = true;
   }
@@ -636,14 +723,89 @@ export class AudioManager {
     value: number,
     timing: ReturnType<typeof automationTiming>,
   ): void {
+    this.automate(state.pauseAt, timeline, param, value, timing);
+  }
+  /**
+   * Write `value` into `timeline` and its parameter. `pauseAt` is where a
+   * paused owner's automation stopped; the write is booked relative to it.
+   */
+  private automate(
+    pauseAt: number | undefined,
+    timeline: AudioTimeline,
+    param: AudioParam | undefined,
+    value: number,
+    timing: ReturnType<typeof automationTiming>,
+  ): void {
     const { at, duration, curve } = timing;
     const effectiveAt =
-      state.pauseAt === undefined
-        ? at
-        : at - (this.currentTime - state.pauseAt);
+      pauseAt === undefined ? at : at - (this.currentTime - pauseAt);
     timeline.set(value, effectiveAt, duration, curve);
-    timeline.prune(state.pauseAt ?? this.currentTime);
-    if (state.pauseAt === undefined) timeline.apply(param, this.currentTime);
+    timeline.prune(pauseAt ?? this.currentTime);
+    if (param && pauseAt === undefined) timeline.apply(param, this.currentTime);
+  }
+  /** Build validated inserts in order, the last one feeding `output`. */
+  private buildChain(
+    inserts: readonly ChannelInsert[] | undefined,
+    output: AudioNode,
+  ): InsertState[] {
+    const built = (inserts ?? []).map((insert) =>
+      buildInsert(this.context, insert),
+    );
+    built.forEach((insert, i) =>
+      insert.output.connect(built[i + 1]?.input ?? output),
+    );
+    return built;
+  }
+  private applyInsert(
+    method: string,
+    inserts: readonly InsertState[],
+    pauseAt: number | undefined,
+    id: string,
+    values: InsertValues,
+    automation: AudioAutomationOptions | undefined,
+  ): void {
+    const insert = inserts.find((candidate) => candidate.id === id);
+    if (!insert) throw new Error(`${method}: unknown insert "${id}".`);
+    validateInsertValues(method, insert, values, this.context.sampleRate);
+    const timing = automationTiming(method, this.currentTime, automation);
+    const entries = Object.entries(values).filter(
+      (entry): entry is [string, number] => entry[1] !== undefined,
+    );
+    if (insert.type === "filter") {
+      for (const [name, value] of entries) {
+        const control = insert.controls.get(name)!;
+        this.automate(pauseAt, control.timeline, control.param, value, timing);
+      }
+      return;
+    }
+    if (timing.duration !== 0)
+      throw new Error(
+        `${method}: compressor settings step, so duration must be 0, got ${timing.duration}.`,
+      );
+    const step = { ...timing, curve: "linear" as const };
+    for (const [name, value] of entries) {
+      const control = insert.controls.get(name)!;
+      this.automate(pauseAt, control.timeline, control.param, value, step);
+    }
+    const at =
+      pauseAt === undefined
+        ? timing.at
+        : timing.at - (this.currentTime - pauseAt);
+    const read = (name: string): number =>
+      insert.controls.get(name)!.timeline.valueAt(at);
+    const trim = insert.controls.get("trim")!;
+    this.automate(
+      pauseAt,
+      trim.timeline,
+      trim.param,
+      compressorTrim(
+        read("threshold"),
+        read("knee"),
+        read("ratio"),
+        read("makeupDb"),
+      ),
+      step,
+    );
   }
   private reconcilePauses(): void {
     for (const [name, state] of this._channels) {
@@ -652,6 +814,7 @@ export class AudioManager {
       if (paused && state.pauseAt === undefined) {
         state.pauseAt = this.currentTime;
         for (const [timeline, param] of automatedParams(state)) {
+          if (!param) continue;
           const value = timeline.valueAt(this.currentTime);
           param.cancelScheduledValues(this.currentTime);
           param.setValueAtTime(value, this.currentTime);
@@ -660,7 +823,7 @@ export class AudioManager {
         const delta = this.currentTime - state.pauseAt;
         for (const [timeline, param] of automatedParams(state)) {
           timeline.shift(state.pauseAt, delta);
-          timeline.apply(param, this.currentTime);
+          if (param) timeline.apply(param, this.currentTime);
         }
         state.pauseAt = undefined;
       }
@@ -702,7 +865,7 @@ export class AudioManager {
       this.context,
       buffer,
       options,
-      channel.node,
+      channel.input,
     );
     channel.handles.add(handle);
     handle._onFinish(() => channel.handles.delete(handle));
@@ -839,14 +1002,28 @@ export class AudioManager {
 /** Each automated control of a channel with the parameter it drives. */
 function automatedParams(
   state: ChannelState,
-): Array<readonly [AudioTimeline, AudioParam]> {
-  const params: Array<readonly [AudioTimeline, AudioParam]> = [
+): Array<readonly [AudioTimeline, AudioParam | undefined]> {
+  const params: Array<readonly [AudioTimeline, AudioParam | undefined]> = [
     [state.automation, state.node.gain],
   ];
   if (state.trim) params.push([state.gain, state.trim.gain]);
+  for (const insert of state.inserts)
+    for (const { timeline, param } of insert.controls.values())
+      params.push([timeline, param]);
   return params;
 }
+function insertDiagnostics(insert: InsertState): AudioInsertDiagnostics {
+  return insert.compressor
+    ? {
+        id: insert.id,
+        type: insert.type,
+        reduction: insert.compressor.reduction,
+      }
+    : { id: insert.id, type: insert.type };
+}
 function disconnectChannel(state: ChannelState): void {
+  for (const insert of state.inserts)
+    for (const node of insert.nodes) node.disconnect();
   state.node.disconnect();
   state.trim?.disconnect();
   state.mute.disconnect();

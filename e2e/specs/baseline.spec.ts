@@ -1,5 +1,6 @@
 import { chromium, expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import type { MixMeasurement } from "../fixtures/src/baseline/cases/audio.js";
 import { gotoFixture, setPixelRatio } from "./helpers.js";
 import {
   CASE_NAMES,
@@ -84,6 +85,19 @@ test.describe("baseline fixture", () => {
     const reading = await readCase(page, "audio");
     expect(reading["played"]).toBe(true);
     expect(reading["refusal"]).toBeNull();
+  });
+
+  test("audio: offline renders apply the configured mix", async ({ page }) => {
+    const reading = await readCase(page, "audio");
+    expect(reading["mixFailure"]).toBeNull();
+    const mix = reading["mix"] as Record<string, MixMeasurement>;
+    // A 500 Hz low-pass removes most of the noise's high-band energy.
+    expect(mix["lowpass"]!.edgeRms).toBeLessThan(mix["dry"]!.edgeRms * 0.2);
+    expect(mix["lowpass"]!.rms).toBeGreaterThan(0.01);
+    // The master limiter holds two sines at +12 dB near its -3 dB threshold.
+    expect(mix["unlimited"]!.peak).toBeGreaterThan(4);
+    expect(mix["limited"]!.peak).toBeLessThan(1);
+    expect(mix["limited"]!.rms).toBeGreaterThan(0.3);
   });
 
   test("input: nothing is pressed before a driver presses it", async ({
