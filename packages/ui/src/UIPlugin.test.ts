@@ -1,6 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { EventBus, EventBusKey } from "@yagejs/core";
 import type {
   EngineContext,
+  EngineEvents,
   Scene,
   SceneHooks,
   ServiceKey,
@@ -9,6 +11,7 @@ import type {
 } from "@yagejs/core";
 import type { DisplayContainer } from "@yagejs/renderer";
 import { UIPlugin } from "./UIPlugin.js";
+import { FloatingOverlayKey } from "./floating.js";
 import { UIFocusRelayoutSystem, UILayoutSystem } from "./UILayoutSystem.js";
 import { FloatingOverlaySystem } from "./FloatingOverlaySystem.js";
 import { UIFocusSystem } from "./UIFocusSystem.js";
@@ -25,7 +28,7 @@ import { getUIFocusStyle, setUIFocusStyle } from "./internal/focus-outline.js";
 // Yoga. This stub is enough to exercise the text-style lifecycle.
 const stubContext = {
   tryResolve: () => undefined,
-  resolve: () => ({ register: () => () => {} }),
+  resolve: () => ({ register: () => () => {}, on: () => () => {} }),
 } as unknown as EngineContext;
 
 /** A scene with nothing but the scoped registry the plugin writes into. */
@@ -41,16 +44,21 @@ function makeScene(): Scene {
 }
 
 /** Install the plugin and hand back the scene hooks it registered. */
-async function installed(): Promise<SceneHooks> {
+async function installed(
+  events = new EventBus<EngineEvents>(),
+): Promise<SceneHooks> {
   let hooks: SceneHooks | undefined;
   const context = {
     tryResolve: () => undefined,
-    resolve: () => ({
-      register: (registered: SceneHooks) => {
-        hooks = registered;
-        return () => {};
-      },
-    }),
+    resolve: (key: unknown) =>
+      key === EventBusKey
+        ? events
+        : {
+            register: (registered: SceneHooks) => {
+              hooks = registered;
+              return () => {};
+            },
+          },
   } as unknown as EngineContext;
   await new UIPlugin().install(context);
   if (hooks === undefined) throw new Error("UIPlugin registered no hooks.");
@@ -149,6 +157,25 @@ describe("UIPlugin focus stacks", () => {
     stack._drive(null);
 
     expect(stack.active).toBeNull();
+  });
+});
+
+describe("UIPlugin floating overlays", () => {
+  it("tells a scene's floats when a face loads, until the scene exits", async () => {
+    const events = new EventBus<EngineEvents>();
+    const hooks = await installed(events);
+    const scene = makeScene();
+    hooks.beforeEnter?.(scene);
+    const overlay = scene._resolveScoped(FloatingOverlayKey)!;
+    const fontsLoaded = vi.spyOn(overlay, "_fontsLoaded");
+
+    // Whether or not the scene is active or paused: no system is involved.
+    events.emit("fonts:loaded", { families: ["inter"] });
+    expect(fontsLoaded).toHaveBeenCalledWith(["inter"]);
+
+    hooks.afterExit?.(scene);
+    events.emit("fonts:loaded", { families: ["inter"] });
+    expect(fontsLoaded).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -13,15 +13,17 @@ vi.mock(
   async () => (await import("../../ui/src/test-pixi.js")).pixiMock,
 );
 
-import { getPointerConsumePolicy } from "@yagejs/core";
+import { EventBusKey, getPointerConsumePolicy } from "@yagejs/core";
+import type { EngineContext, EngineEvents, EventBus } from "@yagejs/core";
 import Yoga from "yoga-layout";
 import { createElement, Fragment } from "react";
 import { UIFocusStack, UIPanel, setYoga } from "@yagejs/ui";
+import type { UIText } from "@yagejs/ui";
 import { MockContainer } from "../../ui/src/test-pixi.js";
 import { UIRoot } from "./UIRoot.js";
 import type { UIRootOptions } from "./UIRoot.js";
 import { getRootInstances } from "./reconciler.js";
-import { Button, Panel } from "./components.js";
+import { Button, Panel, UIText as Text } from "./components.js";
 import { driveFocus, mountTestUIRoot } from "./test-focus-helpers.js";
 
 beforeAll(() => {
@@ -368,5 +370,46 @@ describe("UIRoot focus option", () => {
     expect(root.focusScope).toBeNull();
     expect(stack._observe()).toBe(false);
     expect(stack.active).toBeNull();
+  });
+});
+
+describe("UIRoot when a font face loads", () => {
+  function events(root: UIRoot): EventBus<EngineEvents> {
+    return (root as unknown as { context: EngineContext }).context.resolve(
+      EventBusKey,
+    );
+  }
+
+  it("reaches the tree's text even while the entity is dormant", () => {
+    const { root, layer } = mountUIRoot("hud");
+    root.render(
+      createElement(Text, { style: { fontFamily: "Inter" } }, "Ready"),
+    );
+    const label = getRootInstances(
+      outerContainer(layer) as never,
+    )![0]! as UIText;
+    const fontsLoaded = vi.spyOn(label, "_fontsLoaded");
+    root.entity.setActive(false);
+
+    events(root).emit("fonts:loaded", { families: ["inter"] });
+    expect(fontsLoaded).toHaveBeenCalledTimes(1);
+    expect(fontsLoaded).toHaveBeenCalledWith(["inter"]);
+  });
+
+  it("stops once the root is removed", () => {
+    const { root, layer } = mountUIRoot("hud");
+    root.render(
+      createElement(Text, { style: { fontFamily: "Inter" } }, "Ready"),
+    );
+    const label = getRootInstances(
+      outerContainer(layer) as never,
+    )![0]! as UIText;
+    const fontsLoaded = vi.spyOn(label, "_fontsLoaded");
+    const bus = events(root);
+    root.entity.remove(UIRoot);
+    mounted.splice(mounted.indexOf(root), 1);
+
+    bus.emit("fonts:loaded", { families: ["inter"] });
+    expect(fontsLoaded).not.toHaveBeenCalled();
   });
 });

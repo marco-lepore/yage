@@ -2,10 +2,13 @@ import {
   EngineContext,
   ErrorBoundary,
   ErrorBoundaryKey,
+  EventBus,
+  EventBusKey,
   Logger,
   LogLevel,
   Scene,
 } from "@yagejs/core";
+import type { EngineEvents } from "@yagejs/core";
 import { FloatingOverlayKey, UIFocusStackKey } from "@yagejs/ui";
 import type { UIFocusStack } from "@yagejs/ui";
 import { SceneRenderTreeKey } from "@yagejs/renderer";
@@ -34,6 +37,7 @@ export function mountTestUIRoot(
     new ErrorBoundary(new Logger({ level: LogLevel.Debug })),
   );
   context.register(UIReactPluginKey, new UIReactPlugin());
+  context.register(EventBusKey, new EventBus<EngineEvents>());
 
   const scene = new TestScene();
   scene._setContext(context);

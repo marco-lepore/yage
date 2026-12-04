@@ -141,8 +141,7 @@ class SpeechBubble extends Component {
 
   private measure(): void {
     const size = measureWrappedText("Hello there", {
-      fontFamily: this.fontFamily,
-      fontSize: 16,
+      style: { fontFamily: this.fontFamily, fontSize: 16 },
       wordWrapWidth: 200,
     });
     this.width = size.width;

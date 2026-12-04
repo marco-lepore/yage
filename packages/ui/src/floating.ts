@@ -1,6 +1,6 @@
 import { Container } from "pixi.js";
 import { ServiceKey } from "@yagejs/core";
-import type { ErrorBoundary } from "@yagejs/core";
+import type { EngineEvents, ErrorBoundary, EventBus } from "@yagejs/core";
 import type { DisplayContainer, SceneRenderTree } from "@yagejs/renderer";
 import type { UIElement } from "./types.js";
 import { fontsLoaded } from "./internal/fonts.js";
@@ -68,6 +68,8 @@ interface Entry {
   config: FloatConfig;
   /** The elements shown as content, stacked and laid out shrink-to-content. */
   elements: () => readonly UIElement[];
+  /** The shown elements, in order, the last layout stacked. */
+  stacked: UIElement[];
   active: boolean;
   z: number;
   dirty: boolean;
@@ -82,18 +84,30 @@ const EMPTY_SIZE: Dimensions = { width: 0, height: 0 };
 const NO_ELEMENTS = (): readonly UIElement[] => [];
 
 /**
- * Whether a shown element of the float has a layout change pending. Yoga
- * marks a node and its ancestors dirty when the node's content changes, and
- * `layoutFloat` clears the flag; hidden elements are skipped there, so they
- * are skipped here too.
+ * Whether the float's content changed since its last layout. The shown
+ * elements are stacked one under another, so the content changed when the
+ * shown elements or their order differ from the last stack, or when one of
+ * them has a layout change pending (Yoga marks a node and its ancestors dirty
+ * when its content changes, and `layoutFloat` clears the flag). Hidden
+ * elements are skipped, as `layoutFloat` skips them.
  */
-function contentNeedsLayout(elements: readonly UIElement[]): boolean {
+function contentChanged(entry: Entry, elements: readonly UIElement[]): boolean {
+  let i = 0;
   for (const element of elements) {
-    if (element.displayObject.visible && element.yogaNode.isDirty()) {
+    if (!element.displayObject.visible) continue;
+    if (entry.stacked[i++] !== element || element.yogaNode.isDirty()) {
       return true;
     }
   }
-  return false;
+  return i !== entry.stacked.length;
+}
+
+/** Record the shown elements, in order, that the float was just laid out with. */
+function recordStack(entry: Entry, elements: readonly UIElement[]): void {
+  entry.stacked.length = 0;
+  for (const element of elements) {
+    if (element.displayObject.visible) entry.stacked.push(element);
+  }
 }
 
 /** Destroy an entry's content element, then its container. */
@@ -136,7 +150,22 @@ export class FloatingOverlay {
   };
   private zSeq = 1;
 
-  constructor(private readonly errorBoundary?: ErrorBoundary) {}
+  /** Removes the `fonts:loaded` listener; `undefined` without an event bus. */
+  private readonly stopFontWatch: (() => void) | undefined;
+
+  /**
+   * `events` is the engine's event bus. With it, the overlay tells every
+   * float's content when a font face loads, for as long as the overlay lives,
+   * whether or not its scene is active.
+   */
+  constructor(
+    private readonly errorBoundary?: ErrorBoundary,
+    events?: EventBus<EngineEvents>,
+  ) {
+    this.stopFontWatch = events?.on("fonts:loaded", ({ families }) =>
+      this._fontsLoaded(families),
+    );
+  }
 
   /** Idempotently ensure the overlay layer exists in this scene's tree. */
   attach(tree: SceneRenderTree): void {
@@ -163,6 +192,7 @@ export class FloatingOverlay {
       getReference: () => null,
       config: {},
       elements: NO_ELEMENTS,
+      stacked: [],
       active: false,
       z: 0,
       dirty: true,
@@ -232,7 +262,7 @@ export class FloatingOverlay {
       const elements = e.elements();
       const inputsChanged =
         e.dirty ||
-        contentNeedsLayout(elements) ||
+        contentChanged(e, elements) ||
         !sameRect(e.referenceRect, triggerRect) ||
         e.viewportWidth !== viewport.width ||
         e.viewportHeight !== viewport.height;
@@ -267,6 +297,7 @@ export class FloatingOverlay {
       e.referenceRect.height = triggerRect.height;
       e.viewportWidth = viewport.width;
       e.viewportHeight = viewport.height;
+      recordStack(e, elements);
       e.dirty = false;
     }
   }
@@ -283,6 +314,7 @@ export class FloatingOverlay {
   }
 
   destroy(): void {
+    this.stopFontWatch?.();
     for (const e of this.entries) disposeEntry(e);
     this.entries.clear();
     this.layer = null;

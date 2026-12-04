@@ -1,4 +1,4 @@
-import { EventBusKey, System, Phase, SceneManagerKey } from "@yagejs/core";
+import { System, Phase, SceneManagerKey } from "@yagejs/core";
 import type { EngineContext, SceneManager } from "@yagejs/core";
 import { RendererKey, SceneRenderTreeKey } from "@yagejs/renderer";
 import { FloatingOverlayKey } from "./floating.js";
@@ -20,23 +20,9 @@ export class FloatingOverlaySystem extends System {
   readonly priority = 201;
 
   private sceneManager!: SceneManager;
-  private stopFontWatch: (() => void) | undefined;
 
   onRegister(context: EngineContext): void {
     this.sceneManager = context.resolve(SceneManagerKey);
-    // A face that loads changes the size of the float texts that name it.
-    this.stopFontWatch = context
-      .resolve(EventBusKey)
-      .on("fonts:loaded", ({ families }) => {
-        for (const scene of this.sceneManager.activeScenes) {
-          scene._resolveScoped(FloatingOverlayKey)?._fontsLoaded(families);
-        }
-      });
-  }
-
-  onUnregister(): void {
-    this.stopFontWatch?.();
-    this.stopFontWatch = undefined;
   }
 
   update(): void {

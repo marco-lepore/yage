@@ -84,6 +84,8 @@ const { mocks } = vi.hoisted(() => {
 
 vi.mock("pixi.js", () => ({ Container: mocks.MockContainer }));
 
+import { EventBus } from "@yagejs/core";
+import type { EngineEvents } from "@yagejs/core";
 import { FloatingOverlay, FloatingOverlayKey } from "./floating.js";
 import { attachTooltip } from "./attachTooltip.js";
 import { UISurface } from "./UISurface.js";
@@ -316,6 +318,77 @@ describe("attachTooltip", () => {
     expect(handle.container.position.x).toBe(initialX - 40);
     overlay.update(VIEWPORT);
     expect(content.layouts()).toBe(2);
+  });
+
+  it("tells every float's content when a face loads, shown or not, until destroyed", () => {
+    const events = new EventBus<EngineEvents>();
+    const watched = new FloatingOverlay(undefined, events);
+    const content = makeChangingContent();
+    const fontsLoaded = vi.fn();
+    Object.assign(content.element, { _fontsLoaded: fontsLoaded });
+    const handle = watched.acquire();
+    handle.setElements(() => [content.element]);
+
+    events.emit("fonts:loaded", { families: ["inter"] });
+    expect(fontsLoaded).toHaveBeenCalledWith(["inter"]);
+
+    watched.destroy();
+    events.emit("fonts:loaded", { families: ["inter"] });
+    expect(fontsLoaded).toHaveBeenCalledTimes(1);
+  });
+
+  describe("when the shown elements change without a pending layout", () => {
+    function stackOfTwo(): {
+      handle: ReturnType<FloatingOverlay["acquire"]>;
+      a: ReturnType<typeof makeChangingContent>;
+      b: ReturnType<typeof makeChangingContent>;
+      list: UIElement[];
+      y: (c: ReturnType<typeof makeChangingContent>) => number;
+    } {
+      makeScene(overlay);
+      const anchor = makeAnchor();
+      const handle = overlay.acquire();
+      const a = makeChangingContent();
+      const b = makeChangingContent();
+      const list = [a.element, b.element];
+      handle.setReference(() => anchor);
+      handle.setElements(() => list);
+      handle.setConfig({ placement: "top", shift: false, flip: false });
+      handle.setActive(true);
+      overlay.update(VIEWPORT);
+      const y = (c: ReturnType<typeof makeChangingContent>): number =>
+        (c.element.displayObject as unknown as { position: { y: number } })
+          .position.y;
+      return { handle, a, b, list, y };
+    }
+
+    it("restacks and repositions when an element is hidden", () => {
+      const { handle, a, b, y } = stackOfTwo();
+      expect(y(b)).toBe(24);
+      const top = handle.container.position.y;
+
+      (a.element.displayObject as unknown as { visible: boolean }).visible =
+        false;
+      overlay.update(VIEWPORT);
+
+      expect(y(b)).toBe(0);
+      expect(handle.container.position.y).toBe(top + 24);
+    });
+
+    it("restacks when an element is removed", () => {
+      const { list, b, y } = stackOfTwo();
+      list.splice(0, 1);
+      overlay.update(VIEWPORT);
+      expect(y(b)).toBe(0);
+    });
+
+    it("restacks when the elements are reordered", () => {
+      const { list, a, b, y } = stackOfTwo();
+      list.reverse();
+      overlay.update(VIEWPORT);
+      expect(y(b)).toBe(0);
+      expect(y(a)).toBe(24);
+    });
   });
 
   it("setContent shows a UI element and destroys it on replace and release", () => {

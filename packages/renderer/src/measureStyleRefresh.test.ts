@@ -12,7 +12,7 @@ describe("refreshMeasureStyle", () => {
         return { width: 10, height: 10, lines: ["a"] } as unknown as Metrics;
       },
     );
-    const options = { fontFamily: "Inter", fontSize: 16 };
+    const options = { style: { fontFamily: "Inter", fontSize: 16 } };
 
     measureWrappedText("Ready", options);
     measureWrappedText("Ready", options);

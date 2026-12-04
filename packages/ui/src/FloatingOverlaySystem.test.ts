@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { EventBus, EventBusKey, SceneManagerKey } from "@yagejs/core";
-import type { EngineContext, EngineEvents, Scene } from "@yagejs/core";
+import { SceneManagerKey } from "@yagejs/core";
+import type { EngineContext, Scene } from "@yagejs/core";
 import { RendererKey, SceneRenderTreeKey } from "@yagejs/renderer";
 import type { SceneRenderTree } from "@yagejs/renderer";
 import { FloatingOverlay, FloatingOverlayKey } from "./floating.js";
@@ -23,13 +23,9 @@ function makeScene(
   } as unknown as Scene;
 }
 
-function makeContext(
-  scenes: Scene[],
-  bus = new EventBus<EngineEvents>(),
-): EngineContext {
+function makeContext(scenes: Scene[]): EngineContext {
   return {
     resolve: (key: { id: string }) => {
-      if (key === (EventBusKey as unknown as { id: string })) return bus;
       if (key === (SceneManagerKey as unknown as { id: string }))
         return { activeScenes: scenes };
       if (key === (RendererKey as unknown as { id: string }))
@@ -74,20 +70,5 @@ describe("FloatingOverlaySystem", () => {
     sys.onRegister(ctx);
     (sys as unknown as { context: EngineContext }).context = ctx;
     expect(() => sys.update()).not.toThrow();
-  });
-
-  it("tells each active scene's floats when faces load, until unregistered", () => {
-    const overlay = new FloatingOverlay();
-    const fontsLoaded = vi.spyOn(overlay, "_fontsLoaded");
-    const bus = new EventBus<EngineEvents>();
-    const sys = new FloatingOverlaySystem();
-    sys.onRegister(makeContext([makeScene(overlay, undefined)], bus));
-
-    bus.emit("fonts:loaded", { families: ["inter"] });
-    expect(fontsLoaded).toHaveBeenCalledWith(["inter"]);
-
-    sys.onUnregister();
-    bus.emit("fonts:loaded", { families: ["inter"] });
-    expect(fontsLoaded).toHaveBeenCalledTimes(1);
   });
 });

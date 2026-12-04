@@ -1,5 +1,4 @@
-import { EventBusKey, System, Phase, QueryCacheKey } from "@yagejs/core";
-import { fontsLoaded } from "@yagejs/ui";
+import { System, Phase, QueryCacheKey } from "@yagejs/core";
 import type { EngineContext, QueryResult } from "@yagejs/core";
 import { UIRoot } from "./UIRoot.js";
 
@@ -16,26 +15,10 @@ export class UIRootLayoutSystem extends System {
   readonly priority = 200;
 
   private rootQuery!: QueryResult;
-  private stopFontWatch: (() => void) | undefined;
 
   onRegister(context: EngineContext): void {
     const queryCache = context.resolve(QueryCacheKey);
     this.rootQuery = queryCache.register([UIRoot]);
-    // A face that loads changes the size of the texts that name it.
-    this.stopFontWatch = context
-      .resolve(EventBusKey)
-      .on("fonts:loaded", ({ families }) => {
-        for (const entity of this.rootQuery) {
-          for (const element of entity.get(UIRoot)._rootElements()) {
-            fontsLoaded(element, families);
-          }
-        }
-      });
-  }
-
-  onUnregister(): void {
-    this.stopFontWatch?.();
-    this.stopFontWatch = undefined;
   }
 
   update(): void {
