@@ -11,6 +11,11 @@ export interface DuckSpan {
   readonly bookedStart: number;
   /** A hold: never cut by the rule's window. */
   readonly fixed: boolean;
+  /**
+   * When the span began to be counted. The duck never starts before it, so
+   * `lead` cannot reach back past the call that booked the sound.
+   */
+  from: number;
 }
 
 /** A validated rule with the spans that have ended and its open holds. */
@@ -27,6 +32,8 @@ export interface DuckState {
   /** Spans that ended, kept while they still shape the duck. */
   ended: DuckSpan[];
   readonly holds: Set<DuckSpan>;
+  /** The windows the targets were last scheduled with, to skip a repeat. */
+  scheduled: string | undefined;
 }
 
 /**
@@ -98,11 +105,16 @@ export function createDuckState(rule: DuckRule): DuckState {
     window: rule.window ?? "sound",
     ended: [],
     holds: new Set(),
+    scheduled: undefined,
   };
 }
 
-/** The span a rule counts for `span`, after its window; undefined if empty. */
-function counted(
+/**
+ * The window a rule lowers its targets for `span`: from `lead` before the
+ * start (never before the span was first counted) to `hold` after its end,
+ * cut by a numeric window. Undefined when nothing is lowered.
+ */
+function windowOf(
   rule: DuckState,
   span: DuckSpan,
 ): { start: number; end: number } | undefined {
@@ -110,26 +122,23 @@ function counted(
     rule.window === "sound" || span.fixed
       ? span.end
       : Math.min(span.end, span.bookedStart + rule.window);
-  return end > span.start || span.fixed
-    ? { start: span.start, end: Math.max(span.start, end) }
-    : undefined;
+  const start = Math.max(0, span.start - rule.lead, span.from);
+  if (!(start < end) && !(span.fixed && start <= end)) return undefined;
+  return { start, end: end + rule.hold };
 }
 
 /**
- * The duck gain over audio time for `spans`: lowered from `lead` before each
- * start, held to `hold` after the last overlapping end, then released.
+ * The duck gain over audio time for `spans`, and a key of the merged windows
+ * it was built from: lowered from `lead` before each start, held to `hold`
+ * after the last overlapping end, then released.
  */
 export function duckTimeline(
   rule: DuckState,
   spans: readonly DuckSpan[],
-): AudioTimeline {
+): { timeline: AudioTimeline; key: string } {
   const windows = spans
-    .map((span) => counted(rule, span))
-    .filter((span) => span !== undefined)
-    .map(({ start, end }) => ({
-      start: Math.max(0, start - rule.lead),
-      end: end + rule.hold,
-    }))
+    .map((span) => windowOf(rule, span))
+    .filter((window) => window !== undefined)
     .sort((a, b) => a.start - b.start);
   const merged: Array<{ start: number; end: number }> = [];
   for (const window of windows) {
@@ -143,7 +152,10 @@ export function duckTimeline(
     timeline.set(rule.floor, start, rule.attack);
     if (Number.isFinite(end)) timeline.set(1, end, rule.release);
   }
-  return timeline;
+  return {
+    timeline,
+    key: merged.map(({ start, end }) => `${start}:${end}`).join(","),
+  };
 }
 
 /** Drop ended spans that can no longer shape the duck at or after `now`. */

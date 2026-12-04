@@ -95,6 +95,13 @@ interface ChannelState {
   shared: Map<string, SharedPlaybackState>;
   pauseListeners: Set<(paused: boolean) => void>;
 }
+/** What duck rules last counted for one voice. */
+interface VoiceDuck {
+  /** Its span as last counted; undefined while it cannot sound. */
+  span: DuckSpan | undefined;
+  /** The part that already sounded, extended while it stays contiguous. */
+  piece: DuckSpan | undefined;
+}
 interface DuckStage {
   readonly node: GainNode;
   timeline: AudioTimeline;
@@ -142,7 +149,7 @@ export class AudioManager {
   >();
   private readonly duckRules = new Map<string, DuckState>();
   /** Each voice's span as ducks last counted it. */
-  private readonly voiceSpans = new Map<SoundHandle, DuckSpan | undefined>();
+  private readonly voiceDucks = new WeakMap<SoundHandle, VoiceDuck>();
   private nextId = 1;
   private disposed = false;
   private lateStarts = 0;
@@ -212,7 +219,7 @@ export class AudioManager {
       (name) => Object.hasOwn(definitions, name),
       (name) =>
         Object.hasOwn(definitions, name)
-          ? definitions[name]!.parent
+          ? definitions[name]?.parent
           : undefined,
     );
     for (const rule of config.ducks ?? [])
@@ -466,7 +473,7 @@ export class AudioManager {
     if (gain !== 1) this.ensureGainNode(state);
     this._channels.set(name, state);
     for (const rule of this.duckRules.values())
-      if (rule.targets.includes(name)) this.ensureDuckStage(state, rule.id);
+      if (rule.targets.includes(name)) this.ensureDuckStage(state, rule);
     // A new channel has no incoming edges, so its sends cannot form a cycle.
     for (const [target, level] of Object.entries(config.sends ?? {}))
       if (level !== 0) this.ensureSend(state, target, level);
@@ -836,7 +843,6 @@ export class AudioManager {
     this.schedulers.clear();
     this.unlockListeners.clear();
     this.context.removeEventListener("statechange", this.onStateChange);
-    this.voiceSpans.clear();
     for (const state of this._channels.values()) disconnectChannel(state);
     this._channels.clear();
     for (const insert of this.masterInserts)
@@ -904,7 +910,11 @@ export class AudioManager {
     state.stages.push(node);
     return node;
   }
-  private ensureDuckStage(state: ChannelState, key: string | null): DuckStage {
+  private ensureDuckStage(
+    state: ChannelState,
+    rule: DuckState | null,
+  ): DuckStage {
+    const key = rule?.id ?? null;
     const existing = state.ducks.get(key);
     if (existing) return existing;
     const stage = {
@@ -912,28 +922,35 @@ export class AudioManager {
       timeline: new AudioTimeline(1),
     };
     state.ducks.set(key, stage);
-    if (key !== null) {
-      // A re-created target picks up where the rule's duck stands.
-      const rule = this.duckRules.get(key)!;
-      this.applyDuck(rule);
-    }
+    // A re-created target picks up where the rule's duck stands.
+    if (rule) this.applyDuck(rule, true);
     return stage;
   }
   /**
    * Start counting `handle` for the duck rules whose source it plays
-   * through, and recount whenever its span changes or it ends.
+   * through, and recount whenever its span changes or it ends. Runs before
+   * the game's `onEnd` is attached, so a throwing `onEnd` cannot skip it.
    */
   private trackVoice(handle: SoundHandle): void {
-    if (!this.rulesFor(handle.channel).length) return;
+    const rules = this.rulesFor(handle.channel);
+    if (!rules.length) return;
     handle._onTimingChange(() => this.voiceChanged(handle, false));
     handle._onFinish(() => this.voiceChanged(handle, true));
-    this.voiceSpans.set(handle, this.spanOf(handle));
-    for (const rule of this.rulesFor(handle.channel)) this.applyDuck(rule);
+    this.voiceDucks.set(handle, {
+      span: this.spanOf(handle),
+      piece: undefined,
+    });
+    for (const rule of rules) this.applyDuck(rule);
   }
   private spanOf(handle: SoundHandle): DuckSpan | undefined {
     const window = handle._window();
     return (
-      window && { ...window, bookedStart: handle._bookedStart, fixed: false }
+      window && {
+        ...window,
+        bookedStart: handle._bookedStart,
+        fixed: false,
+        from: this.currentTime,
+      }
     );
   }
   private rulesFor(channel: string): DuckState[] {
@@ -942,28 +959,49 @@ export class AudioManager {
     );
   }
   /**
-   * Keep the part of the voice's previous span that already sounded, then
-   * count its new span and rebuild the ducks it drives.
+   * Keep the part of the voice's previous span that was already counted,
+   * extending the piece kept last time when it continues it, then count its
+   * new span and rebuild the ducks it drives.
    */
   private voiceChanged(handle: SoundHandle, finished: boolean): void {
+    const record = this.voiceDucks.get(handle);
+    if (!record) return;
     const now = this.currentTime;
-    const previous = this.voiceSpans.get(handle);
+    const previous = record.span;
     const rules = this.rulesFor(handle.channel);
-    if (previous && previous.start < now)
-      for (const rule of rules)
-        rule.ended.push({ ...previous, end: Math.min(previous.end, now) });
-    if (finished) this.voiceSpans.delete(handle);
-    else this.voiceSpans.set(handle, this.spanOf(handle));
+    if (previous && previous.from < now) {
+      const end = Math.min(previous.end, now);
+      const piece = record.piece;
+      if (piece && piece.end >= previous.start) {
+        piece.end = Math.max(piece.end, end);
+        for (const rule of rules)
+          if (!rule.ended.includes(piece)) rule.ended.push(piece);
+      } else {
+        record.piece = { ...previous, end };
+        for (const rule of rules) rule.ended.push(record.piece);
+      }
+    }
+    record.span = finished ? undefined : this.spanOf(handle);
+    if (finished) this.voiceDucks.delete(handle);
     for (const rule of rules) this.applyDuck(rule);
   }
-  /** Rebuild a rule's duck from every span it counts and apply it to its targets. */
-  private applyDuck(rule: DuckState): void {
+  /**
+   * Rebuild a rule's duck from every span it counts and schedule it on its
+   * targets, unless the windows are the ones already scheduled.
+   */
+  private applyDuck(rule: DuckState, force = false): void {
     const now = this.currentTime;
     pruneEnded(rule, now);
     const spans: DuckSpan[] = [...rule.ended, ...rule.holds];
-    for (const [handle, span] of this.voiceSpans)
-      if (span && this.belongsTo(handle.channel, rule.source)) spans.push(span);
-    const timeline = duckTimeline(rule, spans);
+    for (const [name, state] of this._channels)
+      if (this.belongsTo(name, rule.source))
+        for (const handle of state.handles) {
+          const span = this.voiceDucks.get(handle)?.span;
+          if (span) spans.push(span);
+        }
+    const { timeline, key } = duckTimeline(rule, spans);
+    if (!force && key === rule.scheduled) return;
+    rule.scheduled = key;
     for (const target of rule.targets) {
       const stage = this._channels.get(target)?.ducks.get(rule.id);
       if (!stage) continue;
@@ -1017,6 +1055,7 @@ export class AudioManager {
       end: Infinity,
       bookedStart: now,
       fixed: true,
+      from: now,
     };
     rule.holds.add(span);
     this.applyDuck(rule);
@@ -1231,12 +1270,12 @@ export class AudioManager {
     );
     channel.handles.add(handle);
     handle._onFinish(() => channel.handles.delete(handle));
+    this.trackVoice(handle);
     if (attachOnEnd && options.onEnd)
       handle._onFinish((natural) => {
         if (natural) this._runCallback(options.onEnd!, "Audio onEnd callback");
       });
     if (this.isChannelPaused(channelName)) handle._setChannelPaused(true);
-    this.trackVoice(handle);
     return { alias, channel, handle };
   }
   private _startSharedPlayback(

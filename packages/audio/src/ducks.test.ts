@@ -182,6 +182,96 @@ describe("duck recomputation", () => {
   });
 });
 
+describe("lead and the time a sound is booked", () => {
+  const leadRule = (lead: number): AudioConfig => ({
+    channels: { voice: {} },
+    ducks: [{ ...rule, lead }],
+  });
+  it("starts from the play call for a sound that plays now", () => {
+    audio = fresh(leadRule(0.3));
+    context.currentTime = 1;
+    audio.play("line", { channel: "voice" });
+    expect(duckAt(1)).toBe(1);
+    expect(duckAt(1.05)).toBeCloseTo(1 - (1 - FLOOR) / 2);
+  });
+  it("starts from the call for holdDuck", () => {
+    audio = fresh(leadRule(0.3));
+    context.currentTime = 1;
+    audio.holdDuck("voice-over");
+    expect(duckAt(1)).toBe(1);
+    expect(duckAt(1.2)).toBeCloseTo(FLOOR);
+  });
+  it("starts from the resume for a resumed sound", () => {
+    audio = fresh(leadRule(0.3));
+    const line = audio.play("line", { channel: "voice" });
+    context.currentTime = 0.5;
+    line.paused = true;
+    context.currentTime = 5;
+    line.paused = false;
+    expect(duckAt(5)).toBe(1);
+    expect(duckAt(5.2)).toBeCloseTo(FLOOR);
+  });
+  it("keeps the lead already applied when a booked sound is cancelled", () => {
+    audio = fresh(leadRule(0.5));
+    const line = audio.play("line", { channel: "voice", at: 2 });
+    context.currentTime = 1.8;
+    line.stop();
+    expect(duckAt(1.8)).toBeCloseTo(FLOOR);
+    expect(duckAt(1.95)).toBeCloseTo(FLOOR); // hold 0.2
+    expect(duckAt(2.25)).toBeCloseTo(FLOOR + (1 - FLOOR) / 2);
+    expect(duckAt(2.6)).toBe(1);
+  });
+  it("ducks a sound played into a paused source once it resumes", () => {
+    audio = fresh({
+      channels: { voice: {} },
+      ducks: [{ ...rule, window: 0.3 }],
+    });
+    audio.pauseChannel("voice");
+    audio.play("line", { channel: "voice", loop: true });
+    context.currentTime = 5;
+    audio.resumeChannel("voice");
+    expect(duckAt(5.2)).toBeCloseTo(FLOOR);
+    expect(duckAt(6.1)).toBe(1);
+  });
+});
+
+describe("duck bookkeeping", () => {
+  it("still counts a sound's end when its onEnd throws", () => {
+    const line = audio.play("line", {
+      channel: "voice",
+      onEnd: () => {
+        throw new Error("boom");
+      },
+    });
+    context.currentTime = 2;
+    expect(() => context.sources[0]!.end()).toThrow("boom");
+    expect(
+      (
+        audio as unknown as { voiceDucks: WeakMap<object, unknown> }
+      ).voiceDucks.has(line),
+    ).toBe(false);
+    expect(duckAt(2.1)).toBeCloseTo(FLOOR);
+    expect(duckAt(2.8)).toBe(1);
+  });
+  it("keeps one ended piece and reschedules nothing for per-frame speed changes", () => {
+    const line = audio.play("line", { channel: "voice", loop: true });
+    const duck = context.gains[5]!;
+    const events = duck.gain.events.length;
+    for (let i = 1; i <= 600; i++) {
+      context.currentTime = i / 60;
+      line.speed = 1 + (i % 5) * 0.01;
+    }
+    const state = (
+      audio as unknown as {
+        duckRules: Map<string, { ended: unknown[] }>;
+      }
+    ).duckRules.get("voice-over")!;
+    expect(state.ended).toHaveLength(1);
+    expect(duck.gain.events).toHaveLength(events);
+    expect(duckAt(10)).toBeCloseTo(FLOOR);
+  });
+});
+
 describe("duck() and holdDuck()", () => {
   it("ducks a channel for a hold on the audio clock", () => {
     audio.duck("sfx", {
