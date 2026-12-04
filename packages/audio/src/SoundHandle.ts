@@ -234,8 +234,8 @@ export class SoundHandle {
   private naturalEnd(): number {
     const remaining = this.buffer.duration - this.offset;
     if (remaining <= 0) return this.startAt;
-    const last = this.rate.events(this.startAt).at(-1)!;
-    if (last.at <= this.startAt)
+    const last = this.rate.events(this.startAt).at(-1);
+    if (!last || last.at <= this.startAt)
       return this.startAt + remaining / this.rate.valueAt(this.startAt);
     // The speed changes later: find the time the integral covers the rest.
     let low = this.startAt;

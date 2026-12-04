@@ -487,6 +487,9 @@ describe("levels and latency", () => {
     expect(gainToDb(dbToGain(-12))).toBeCloseTo(-12);
     expect(() => dbToGain(NaN)).toThrow("dbToGain: db must");
     expect(() => dbToGain(Infinity)).toThrow("got Infinity");
+    expect(() => dbToGain(7000)).toThrow(
+      "dbToGain: db must give a finite gain, got 7000.",
+    );
     expect(() => gainToDb(-1)).toThrow("gainToDb: gain must");
     expect(() => gainToDb(NaN)).toThrow("got NaN");
   });

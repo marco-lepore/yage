@@ -387,6 +387,11 @@ A limiter is a compressor with a high ratio, no knee and a fast attack. It
 keeps the output close to its threshold, but it is not a true-peak limiter:
 a very fast transient can still pass slightly over it.
 
+Master inserts come before the master volume and `master.gain`. A
+`master.gain` above 1 raises the level after the limiter, so the output can go
+past the limiter's threshold and clip. Keep it at 1 or below when the master
+has a limiter.
+
 A channel paused with `pauseChannel` holds its insert ramps until it resumes,
 like its volume. A setting the insert does not have, a value out of range, an
 unknown channel or an unknown insert id throws before anything changes.
@@ -444,10 +449,11 @@ with the same `at`, `duration` and `curve` options as `setChannelVolume`, and
 `getChannelSend(name, target)` reads it. A channel in the configuration can
 send to a channel configured after it.
 
-Changing the impulse does not cut the reverb off. The new impulse loads into a
-convolver of its own, and the old and new reverbs crossfade over the
-`duration` you pass. Without a duration the switch is instant and can click.
-Changes booked for later times each keep their own impulse until their turn.
+Changing the impulse does not cut the reverb off. The old reverb keeps
+sounding and crossfades to the new one over the `duration` you pass. Without a
+duration the switch is instant and can click. Changes booked for later times
+each play their own impulse when their turn comes, and setting the impulse the
+insert is already changing to does nothing.
 
 A send to an unknown channel, a level outside 0 to 4, or a send that would
 feed a channel back into itself, directly or through parents and other sends,
@@ -504,13 +510,17 @@ While any sound of the `source` channel, or of one of its child channels,
 plays, every `target` is lowered by `amountDb`. The duck reaches its depth over
 `attack` seconds. Once the last sound ends it stays down for `hold` seconds,
 then recovers over `release`. `lead` starts the duck that many seconds before
-a booked start. By default a sound counts for as long as it plays; a numeric
+a start booked ahead with `at`. A sound that plays now, a resumed sound and
+`holdDuck` start their duck from the call, ramping down over `attack`, since
+there is no earlier moment to start from. By default a sound counts for as long as it plays; a numeric
 `window` counts it for that many seconds from its start instead, which suits
 short hits.
 
 The duck follows the audio clock, not the sound's output level: YAGE works it
 out from when each sound is booked to start and expected to end. It lines up
-exactly with booked sounds and renders the same in `renderAudio`. To duck on
+exactly with booked sounds and renders the same in `renderAudio`. A muted or
+silent source sound still ducks its targets, because it is still booked. To
+duck on
 some sounds of a channel and not others, give those sounds a child channel of
 their own, like `sfx/impact` above, and make it the rule's source.
 
@@ -776,13 +786,19 @@ it cannot reconstruct gameplay parameter changes that were never recorded.
 Native rendering can differ by small floating-point amounts between runs or
 browsers, so compare measurements with a numerical tolerance.
 
+A render runs at 44100 samples per second unless you pass `sampleRate`. A
+convolver impulse must match that rate, and a sound decoded for the live
+audio context has the device's rate, often 48000. When the mix has a
+convolver with a loaded impulse, pass the live rate, `sampleRate:
+audio.sampleRate`, or the render throws the sample-rate error.
+
 The render plan runs at audio time 0, before any sound has played. A call
 that acts "now" acts at time 0: `handle.stop()`, `stopAll()`, or `release()`
 without `at` in the plan silences the sound from the first sample. Book the
 time instead, with `stop(at)`, `release({ at })` or the `stopAt` play option,
 or run the call at a checkpoint. `checkpoints` lists audio times at which the
-render pauses and calls `onCheckpoint`; there, `audio.currentTime` is the
-checkpoint's time and "now" calls act at that point of the render.
+render pauses and calls `onCheckpoint`; there, "now" calls act at that point
+of the render.
 
 `random` sets the random service `playRandom` picks with. A seeded one renders
 the same picks every time, so two renders of one plan can be compared:
@@ -809,9 +825,12 @@ const buffer = await renderAudio(
 );
 ```
 
-Checkpoints must increase, lie from 0 to below `duration`, and be at least 128
-samples apart, the size of one render block. An error thrown in
-`onCheckpoint` rejects the render.
+A render can only pause between blocks of 128 samples, so a checkpoint runs at
+the first block boundary at or after its time, and `audio.currentTime` reads
+that boundary: at 44100 samples per second, a checkpoint at 0.2 runs at about
+0.20027. Checkpoints must be in increasing order, fall on different
+boundaries, and end before the render does; otherwise `renderAudio` throws
+before rendering. An error thrown in `onCheckpoint` rejects the render.
 
 `audio.getDiagnostics()` reports context state, current time, active and booked
 voices, scheduler count, late starts, channels (with their volume and gain) and
