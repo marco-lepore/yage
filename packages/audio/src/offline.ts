@@ -76,7 +76,10 @@ export async function renderAudio(
       context
         .suspend(time)
         .then(() => {
-          options.onCheckpoint!(audio, time);
+          audio._runCallback(
+            () => options.onCheckpoint!(audio, time),
+            "Audio checkpoint callback",
+          );
           return context.resume();
         })
         // A failed checkpoint leaves the render suspended; it never settles.

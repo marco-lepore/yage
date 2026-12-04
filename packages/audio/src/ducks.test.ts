@@ -102,6 +102,18 @@ describe("duck rules", () => {
     expect(duckAt(6.3)).toBeCloseTo(FLOOR);
     expect(duckAt(7.3)).toBe(1);
   });
+  it("ducks a sound played into a paused source once it resumes", () => {
+    audio = fresh({
+      channels: { voice: {} },
+      ducks: [{ ...rule, window: 0.3 }],
+    });
+    audio.pauseChannel("voice");
+    audio.play("line", { channel: "voice", loop: true });
+    context.currentTime = 5;
+    audio.resumeChannel("voice");
+    expect(duckAt(5.2)).toBeCloseTo(FLOOR);
+    expect(duckAt(6.1)).toBe(1);
+  });
   it("rejects re-creating a target under its rule's source", () => {
     audio.removeChannel("music");
     const count = context.gains.length;

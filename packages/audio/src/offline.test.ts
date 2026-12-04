@@ -103,6 +103,27 @@ describe("renderAudio", () => {
       ),
     ).rejects.toThrow("checkpoint failed");
   });
+  it("records a checkpoint failure in the manager's diagnostics", async () => {
+    let failures: readonly { operation: string; message: string }[] = [];
+    await expect(
+      renderAudio(
+        {
+          duration: 1,
+          checkpoints: [0.5],
+          onCheckpoint: (audio) => {
+            queueMicrotask(() => {
+              failures = audio.getDiagnostics().failures;
+            });
+            throw new Error("checkpoint failed");
+          },
+        },
+        () => {},
+      ),
+    ).rejects.toThrow("checkpoint failed");
+    expect(failures).toEqual([
+      { operation: "Audio checkpoint callback", message: "checkpoint failed" },
+    ]);
+  });
   it("rejects invalid checkpoints before creating a context", async () => {
     FakeOfflineContext.last = undefined;
     const onCheckpoint = (): void => {};

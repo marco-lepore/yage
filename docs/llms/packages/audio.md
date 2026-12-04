@@ -576,7 +576,8 @@ const buffer = await renderAudio(
   render pauses at each time (`OfflineAudioContext.suspend`), calls back, then
   continues. Invalid times, times in the same 128-sample block, or checkpoints
   without `onCheckpoint` throw before rendering. A throw in `onCheckpoint`
-  rejects the render. Call `audio.updateSchedule()` there to advance
+  rejects the render and is recorded as an `Audio checkpoint callback`
+  failure. Call `audio.updateSchedule()` there to advance
   schedulers.
 
 ## Custom automation and pause-aware sequencing
