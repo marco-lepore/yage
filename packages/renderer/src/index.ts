@@ -10,6 +10,7 @@ export type {
   FitMode,
   RendererBackend,
   RendererFitOptions,
+  RendererFontFace,
 } from "./types.js";
 export type { CanvasRect, VirtualRect } from "./Fit.js";
 export type {
@@ -241,6 +242,9 @@ export { SceneRenderTreeProviderImpl } from "./SceneRenderTreeProvider.js";
 
 // Transitions
 export * from "./transitions/index.js";
+
+// Fonts
+export { fontFamilyNames } from "./internal/fontFaces.js";
 
 // Asset factories
 export {

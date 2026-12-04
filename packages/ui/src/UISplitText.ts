@@ -1,5 +1,6 @@
 import {
   buildTextOptions,
+  fontFamilyNames,
   initialAutoSplit,
   setSplitText,
   splitIfNotEmpty,
@@ -270,6 +271,17 @@ export class UISplitText extends UIElementBase {
     splitIfNotEmpty(this._splitText);
     this.yogaNode.markDirty();
     this.emitSplit();
+  }
+
+  /**
+   * A canvas split text whose `fontFamily` names a loaded face splits again,
+   * so its glyphs take the face's spacing, and measures again.
+   * @internal
+   */
+  _fontsLoaded(families: readonly string[]): void {
+    if (this._destroyed || this.isBitmap) return;
+    const names = fontFamilyNames(this._splitText.style.fontFamily);
+    if (names.some((name) => families.includes(name))) this.resplit();
   }
 
   /** Transform origin (0–1) each character rotates / scales about. */

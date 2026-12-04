@@ -19,6 +19,7 @@ import {
   UIFocusScope,
   UIFocusStackKey,
   bindUIErrorBoundary,
+  fontsLoaded,
   placeElement,
 } from "@yagejs/ui";
 import type {
@@ -150,6 +151,13 @@ export class UIRoot extends Component {
     }
 
     bindUIErrorBoundary(this._container, this.use(ErrorBoundaryKey));
+    // A face that loads changes the size of the texts that name it, whether
+    // or not the entity is active right now.
+    this.listenBus("fonts:loaded", ({ families }) => {
+      for (const element of this.rootElements()) {
+        fontsLoaded(element, families);
+      }
+    });
     const tree = this.use(SceneRenderTreeKey);
     const layerName = this._layer ?? UI_DEFAULT_LAYER;
     let layer = tree.tryGet(layerName);
@@ -193,6 +201,11 @@ export class UIRoot extends Component {
       this._layoutAndAnchor();
     };
     addOnCommit(this._onCommit);
+  }
+
+  /** The elements React rendered at the top of this root. */
+  private rootElements(): readonly UIElement[] {
+    return getRootInstances(this._container) ?? [];
   }
 
   /**

@@ -1,7 +1,7 @@
 import { Container, Graphics, Text } from "pixi.js";
 import type { Node as YogaNode } from "yoga-layout";
 import { Display, MeasureMode } from "yoga-layout";
-import { buildTextOptions } from "@yagejs/renderer";
+import { buildTextOptions, fontFamilyNames } from "@yagejs/renderer";
 import type { DisplayContainer } from "@yagejs/renderer";
 import type { UICheckboxProps } from "./types.js";
 import { UIElementBase } from "./UIElementBase.js";
@@ -335,6 +335,18 @@ export class UICheckbox extends UIElementBase {
   }
 
   /** Idempotent — a second call is a no-op. */
+  /**
+   * A label whose `fontFamily` names a loaded face measures again.
+   * @internal
+   */
+  _fontsLoaded(families: readonly string[]): void {
+    if (this._destroyed || !this.label) return;
+    const names = fontFamilyNames(this.label.style.fontFamily);
+    if (names.some((name) => families.includes(name))) {
+      this.yogaNode.markDirty();
+    }
+  }
+
   destroy(): void {
     if (this._destroyed) return;
     this._destroyed = true;

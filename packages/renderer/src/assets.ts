@@ -1061,3 +1061,13 @@ export function sliceTextureFrames(
     "sliceTextureFrames",
   );
 }
+
+/**
+ * Give the shared measurement style a new key, so the next
+ * `measureWrappedText` call measures again instead of reading what Pixi
+ * cached under the old key. The renderer calls this when a font face loads.
+ * @internal
+ */
+export function refreshMeasureStyle(): void {
+  measureStyle?.update();
+}

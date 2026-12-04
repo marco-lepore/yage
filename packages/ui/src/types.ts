@@ -249,6 +249,13 @@ export interface UIElement {
    * @internal
    */
   _detachFromTree?(): void;
+  /**
+   * Faces of `families` (unquoted, lower case) finished loading. A text
+   * element that names one of them measures again. Containers need not
+   * implement it: the caller walks `children`.
+   * @internal
+   */
+  _fontsLoaded?(families: readonly string[]): void;
 }
 
 /** A container element that can hold child UIElements. */

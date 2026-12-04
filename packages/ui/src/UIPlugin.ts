@@ -1,5 +1,9 @@
 import type { EngineContext, Plugin, SystemScheduler } from "@yagejs/core";
-import { ErrorBoundaryKey, SceneHookRegistryKey } from "@yagejs/core";
+import {
+  ErrorBoundaryKey,
+  EventBusKey,
+  SceneHookRegistryKey,
+} from "@yagejs/core";
 import type { TextStyle } from "@yagejs/renderer";
 import { UIFocusRelayoutSystem, UILayoutSystem } from "./UILayoutSystem.js";
 import { FloatingOverlay, FloatingOverlayKey } from "./floating.js";
@@ -70,6 +74,7 @@ export class UIPlugin implements Plugin {
     this._prevFocusStyle = getUIFocusStyle();
     setUIFocusStyle(this._options.focusStyle);
     const errorBoundary = context.resolve(ErrorBoundaryKey);
+    const events = context.resolve(EventBusKey);
 
     // Provision one scene-scoped FloatingOverlay per scene — the top-most
     // screen-space surface tooltips/popovers/menus portal into. Owned here
@@ -81,7 +86,7 @@ export class UIPlugin implements Plugin {
       beforeEnter: (scene) => {
         scene.registerScoped(
           FloatingOverlayKey,
-          new FloatingOverlay(errorBoundary),
+          new FloatingOverlay(errorBoundary, events),
         );
         scene.registerScoped(UIFocusStackKey, new UIFocusStack());
       },

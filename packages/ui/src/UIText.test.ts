@@ -820,3 +820,68 @@ describe("UIText bitmap-in-style warning", () => {
     );
   });
 });
+
+describe("UIText when its face loads", () => {
+  afterEach(() => {
+    mocks.MockText.charWidth = 10;
+  });
+
+  it("measures the text again when a face it names loads", () => {
+    const t = new UIText({
+      children: "hello",
+      style: { fontFamily: ["Inter", "sans-serif"] },
+    });
+    const parent = Yoga.Node.create();
+    parent.insertChild(t.yogaNode, 0);
+    parent.calculateLayout(undefined, undefined, Direction.LTR);
+    expect(t.yogaNode.getComputedWidth()).toBe(50);
+
+    // The loaded face is wider than the fallback the first layout used.
+    mocks.MockText.charWidth = 14;
+    t._fontsLoaded(["lora"]);
+    expect(t.yogaNode.isDirty()).toBe(false);
+    t._fontsLoaded(["inter"]);
+    expect(t.yogaNode.isDirty()).toBe(true);
+    parent.calculateLayout(undefined, undefined, Direction.LTR);
+    expect(t.yogaNode.getComputedWidth()).toBe(70);
+
+    parent.removeChild(t.yogaNode);
+    parent.free();
+    t.destroy();
+  });
+
+  it("cuts a truncated text again from its full source", () => {
+    const t = new UIText({
+      children: "abcdefghij",
+      style: { fontFamily: "Inter" },
+      truncate: "ellipsis",
+      truncateWith: ".",
+    });
+    layoutInContainer(t, 60);
+    expect(renderedText(t)).toBe("abcde.");
+
+    mocks.MockText.charWidth = 20;
+    t._fontsLoaded(["inter"]);
+    layoutInContainer(t, 60);
+    expect(renderedText(t)).toBe("ab.");
+    t.destroy();
+  });
+
+  it("ignores the face once destroyed", () => {
+    const t = new UIText({ children: "hello", style: { fontFamily: "Inter" } });
+    t.destroy();
+    expect(() => t._fontsLoaded(["inter"])).not.toThrow();
+  });
+
+  it("leaves a bitmap text alone", () => {
+    const t = new UIText({
+      children: "hello",
+      bitmap: true,
+      style: { fontFamily: "Inter" },
+    });
+    layoutInContainer(t, undefined);
+    t._fontsLoaded(["inter"]);
+    expect(t.yogaNode.isDirty()).toBe(false);
+    t.destroy();
+  });
+});

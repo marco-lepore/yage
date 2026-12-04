@@ -137,7 +137,7 @@ vi.mock("pixi.js", () => ({
 import Yoga from "yoga-layout";
 import { setYoga } from "./yoga-helpers.js";
 import { UISurface } from "./UISurface.js";
-import { Transform, Vec2 } from "@yagejs/core";
+import { EventBusKey, Transform, Vec2 } from "@yagejs/core";
 import { SceneRenderTreeKey } from "@yagejs/renderer";
 import { UIFocusRelayoutSystem, UILayoutSystem } from "./UILayoutSystem.js";
 import { Anchor } from "./types.js";
@@ -162,6 +162,60 @@ describe("UILayoutSystem", () => {
     system.onRegister!(ctx.context);
     return ctx;
   }
+
+  describe("when a font face loads", () => {
+    it("re-measures a surface's text even while its entity is dormant", () => {
+      const { scene, context } = setup();
+      const entity = spawnEntityInScene(scene);
+      entity.setActive(false);
+      const surface = entity.add(new UISurface({ anchor: Anchor.TopLeft }));
+      const label = surface.text("Ready", { fontFamily: "Inter" });
+      entity.setActive(true);
+      system.update(16);
+      expect(label.yogaNode.getComputedWidth()).toBe(50);
+
+      entity.setActive(false);
+      // The loaded face is wider than the fallback the layout measured.
+      (label.displayObject as unknown as { width: number }).width = 90;
+      context
+        .resolve(EventBusKey)
+        .emit("fonts:loaded", { families: ["inter"] });
+      expect(label.yogaNode.isDirty()).toBe(true);
+
+      entity.setActive(true);
+      system.update(16);
+      expect(label.yogaNode.getComputedWidth()).toBe(90);
+    });
+
+    it("reaches each surface once with both layout systems registered", () => {
+      const ctx = setup();
+      const relayout = new UIFocusRelayoutSystem();
+      relayout._setContext(ctx.context);
+      relayout.onRegister!(ctx.context);
+      const entity = spawnEntityInScene(ctx.scene);
+      const surface = entity.add(new UISurface({ anchor: Anchor.TopLeft }));
+      const label = surface.text("Ready", { fontFamily: "Inter" });
+      const fontsLoaded = vi.spyOn(label, "_fontsLoaded");
+
+      ctx.context
+        .resolve(EventBusKey)
+        .emit("fonts:loaded", { families: ["inter"] });
+      expect(fontsLoaded).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops reaching a surface once it is removed", () => {
+      const { scene, context } = setup();
+      const entity = spawnEntityInScene(scene);
+      const surface = entity.add(new UISurface({ anchor: Anchor.TopLeft }));
+      const label = surface.text("Ready", { fontFamily: "Inter" });
+      const fontsLoaded = vi.spyOn(label, "_fontsLoaded");
+      entity.remove(UISurface);
+      context
+        .resolve(EventBusKey)
+        .emit("fonts:loaded", { families: ["inter"] });
+      expect(fontsLoaded).not.toHaveBeenCalled();
+    });
+  });
 
   describe("anchor resolution", () => {
     it("positions panel at TopLeft (0,0)", () => {

@@ -86,6 +86,69 @@ new RendererPlugin({
 });
 ```
 
+### Fonts declared in CSS: `fonts`
+
+`fonts?: readonly RendererFontFace[]` — `RendererFontFace` is `{ family: string; weight?: number | TextStyle["fontWeight"]; style?: TextStyle["fontStyle"] }` (weight and style default to `"normal"`). The renderer loads each face before the first frame, so text in the first scene draws in it. Use it for faces a stylesheet declares, such as an `@fontsource` package:
+
+```ts yage-check="syntax" yage-reason="Imports a CSS file from an npm font package, which the type checker cannot resolve."
+// main.ts: the stylesheet declares the @font-face rules for each weight.
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/700.css";
+```
+
+```ts
+import { Engine } from "@yagejs/core";
+import { RendererPlugin } from "@yagejs/renderer";
+
+const engine = new Engine();
+engine.use(
+  new RendererPlugin({
+    width: 800,
+    height: 600,
+    fonts: [
+      { family: "Inter", weight: 400 },
+      { family: "Inter", weight: 700 },
+    ],
+  }),
+);
+// Every text whose style names `fontFamily: "Inter"` draws in it from the first frame.
+await engine.start();
+```
+
+- `engine.start()` waits for the listed faces for at most 3 seconds. A face that fails to load, that no `@font-face` rule declares, or that is still loading after 3 seconds logs a dev warning and the engine starts anyway; texts in it draw in a fallback until it loads.
+- `weight` is a number from 1 to 1000 or a `TextStyle` `fontWeight` (`"normal"`, `"bold"`, `"bolder"`, `"lighter"`, `"100"` to `"900"`). `style` is `"normal"`, `"italic"` or `"oblique"`. An empty `family` or any other weight or style throws when the plugin is constructed, naming `fonts[i].family`, `.weight` or `.style`.
+- Ignored on a page without `document.fonts`.
+
+**A face that loads later is picked up.** When a face finishes loading (one you did not list, or one that took longer than the cap), every canvas text whose `fontFamily` names it is measured and drawn again at its new size: `TextComponent`, `UIText`, a `UICheckbox` label, and the texts in a render target's source. `SplitTextComponent` and `UISplitText` split again, so their segments are replaced. A `UIText` that was truncated is cut again from its full string. Bitmap texts are not affected.
+
+**`fonts:loaded` event.** Then the engine's event bus carries `fonts:loaded` with `{ families: readonly string[] }`, the loaded families unquoted and in lower case. `fontFamilyNames(fontFamily)` returns a style's families in the same form. Text the engine measures for you is handled already; measure again on this event when your own code sized something from a measurement, such as a panel sized with `measureWrappedText`:
+
+```ts
+import { Component } from "@yagejs/core";
+import { fontFamilyNames, measureWrappedText } from "@yagejs/renderer";
+
+class SpeechBubble extends Component {
+  private readonly fontFamily = "Inter";
+  width = 0;
+
+  onAdd(): void {
+    this.measure();
+    this.listenBus("fonts:loaded", ({ families }) => {
+      const names = fontFamilyNames(this.fontFamily);
+      if (names.some((name) => families.includes(name))) this.measure();
+    });
+  }
+
+  private measure(): void {
+    const size = measureWrappedText("Hello there", {
+      style: { fontFamily: this.fontFamily, fontSize: 16 },
+      wordWrapWidth: 200,
+    });
+    this.width = size.width;
+  }
+}
+```
+
 Registers `RendererKey`, `SceneRenderTreeProviderKey`, and the cross-package `RendererAdapterKey` (from `@yagejs/core`, consumed by `@yagejs/input`) in `EngineContext`, plus a `beforeEnter` scene hook that materializes a per-scene `SceneRenderTree` (accessible via the scene-scoped `SceneRenderTreeKey`).
 
 The adapter contract (`RendererAdapter` in `@yagejs/core`) carries `canvas`, `canvasToVirtual`, `hitTestUI`, `hitTestUIPath` (the same test, reporting the container chain it crossed), `dispatchPointerEvent` (deliver a pointer event at a virtual-space point, which `inspector.pointer` drives the user interface through), and the optional `visibleVirtualRect` — the on-screen region of virtual space CLAMPED to the declared virtual rect. Renderer-agnostic overlays (e.g. `@yagejs-addons/virtual-controls`) lay out against `visibleVirtualRect`, NOT against `canvasToVirtual`-mapped canvas corners: under letterbox the corners map into the masked bars, where drawn content is clipped but pointer input still registers.
@@ -2191,7 +2254,8 @@ const pixelFont = bitmapFont("fonts/press-start.fnt");
 // AssetHandle<FontFace[]> — a plain .ttf/.woff/.woff2 for canvas Text. The
 // face registers under `family` (pass that as `style.fontFamily`); omit to let
 // Pixi derive it from the file name. Preload it so the face is ready before the
-// first draw — Pixi caches fallback metrics on first paint otherwise.
+// first draw; a text drawn earlier shows a fallback until the face loads. For a
+// face a stylesheet declares (`@fontsource`), use `RendererConfig.fonts`.
 const uiFont = webFont("fonts/Inter.woff2", { family: "Inter" });
 // Pass `bitmap` to ALSO bake a BitmapText atlas under the same family, so the
 // one declared font works as canvas Text (no `bitmap`) and as a bitmap atlas

@@ -86,6 +86,8 @@ export type { UITreeContext } from "./internal/tree-context.js";
 // Custom elements and containers
 export { UIElementBase } from "./UIElementBase.js";
 export { placeElement } from "./internal/element-transform.js";
+/** @internal Tells a UI tree that font faces loaded; used by `@yagejs/ui-react`'s layout system. */
+export { fontsLoaded } from "./internal/fonts.js";
 
 // Plugin
 export { UIPlugin } from "./UIPlugin.js";

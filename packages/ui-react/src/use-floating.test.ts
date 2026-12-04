@@ -9,8 +9,7 @@ const { mocks } = vi.hoisted(() => {
     container: {},
     setReference: vi.fn(),
     setConfig: vi.fn(),
-    setLayout: vi.fn(),
-    invalidateLayout: vi.fn(),
+    setElements: vi.fn(),
     setActive: vi.fn(),
     bringToFront: vi.fn(),
     release: vi.fn(),
@@ -22,12 +21,6 @@ vi.mock("./reconciler.js", () => ({
   createPortal: vi.fn(() => null),
   getRootInstances: vi.fn(() => []),
 }));
-
-vi.mock("@yagejs/ui", async () => {
-  const actual =
-    await vi.importActual<typeof import("@yagejs/ui")>("@yagejs/ui");
-  return { ...actual, layoutFloat: vi.fn(() => ({ width: 0, height: 0 })) };
-});
 
 import { FloatingOverlayCtx } from "./floating.js";
 import { useFloating } from "./use-floating.js";
@@ -79,6 +72,39 @@ describe("useFloating", () => {
       );
     });
     expect(mocks.handle.setConfig).toHaveBeenCalledTimes(2);
+
+    act(() => root.unmount());
+  });
+
+  it("shows the portaled roots as the float's content", async () => {
+    const { getRootInstances } = await import("./reconciler.js");
+    const overlay = {
+      acquire: () => mocks.handle,
+    };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    function Probe() {
+      useFloating({ open: true });
+      return null;
+    }
+
+    act(() => {
+      root.render(
+        createElement(
+          FloatingOverlayCtx.Provider,
+          { value: overlay as never },
+          createElement(Probe),
+        ),
+      );
+    });
+    const call = mocks.handle.setElements.mock.calls[0] as unknown[];
+    const elements = call[0] as () => unknown[];
+    const portaled = [{}];
+    vi.mocked(getRootInstances).mockReturnValueOnce(portaled as never);
+    expect(elements()).toBe(portaled);
+    expect(getRootInstances).toHaveBeenLastCalledWith(mocks.handle.container);
 
     act(() => root.unmount());
   });

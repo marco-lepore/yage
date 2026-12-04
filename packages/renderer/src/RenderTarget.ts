@@ -191,9 +191,17 @@ export interface RenderTargetDrawing {
   /**
    * Every target built with this policy and not yet destroyed. Before Pixi
    * destroys the runners these targets joined, the renderer calls `release()`
-   * on each one.
+   * on each one. When a font face loads, the renderer redraws the texts in
+   * each target's source and invalidates the target.
    */
-  readonly live: Set<{ release(): void }>;
+  readonly live: Set<LiveRenderTarget>;
+}
+
+/** @internal A target the renderer follows from creation until it is destroyed. */
+export interface LiveRenderTarget {
+  readonly source: DisplayContainer;
+  invalidate(): void;
+  release(): void;
 }
 
 class RenderTargetImpl implements RenderTargetHandle, LayerRenderTarget {

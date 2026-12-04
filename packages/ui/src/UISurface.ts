@@ -19,6 +19,7 @@ import type {
 } from "./types.js";
 import type { Anchor } from "./types.js";
 import { bindUIErrorBoundary } from "./error-boundary.js";
+import { fontsLoaded } from "./internal/fonts.js";
 
 /** A non-finite offset would reach the tree's position on every layout pass. */
 function finiteOffset(value: number, name: string): number {
@@ -188,6 +189,11 @@ export class UISurface extends Component {
     const focusStack = this.scene.tryResolveScoped(UIFocusStackKey) ?? null;
     this.root._attachToTree({ label: this.entity.name, focusStack });
     bindUIErrorBoundary(this.root.displayObject, this.use(ErrorBoundaryKey));
+    // A face that loads changes the size of the texts that name it, whether
+    // or not the entity is active right now.
+    this.listenBus("fonts:loaded", ({ families }) => {
+      fontsLoaded(this.root, families);
+    });
     const tree = this.use(SceneRenderTreeKey);
     const layerName = this._layer ?? UI_DEFAULT_LAYER;
     let layer = tree.tryGet(layerName);

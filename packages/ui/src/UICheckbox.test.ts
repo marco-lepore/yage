@@ -405,3 +405,28 @@ describe("UICheckbox", () => {
     });
   });
 });
+
+describe("UICheckbox when its face loads", () => {
+  it("measures its label again when a face the label names loads", () => {
+    const cb = new UICheckbox({
+      label: "Accept",
+      labelStyle: { fontFamily: "Inter" },
+    });
+    const parent = Yoga.Node.create();
+    parent.insertChild(cb.yogaNode, 0);
+    parent.calculateLayout(undefined, undefined);
+    cb._fontsLoaded(["lora"]);
+    expect(cb.yogaNode.isDirty()).toBe(false);
+    cb._fontsLoaded(["inter"]);
+    expect(cb.yogaNode.isDirty()).toBe(true);
+    parent.removeChild(cb.yogaNode);
+    parent.free();
+    cb.destroy();
+  });
+
+  it("does nothing without a label", () => {
+    const cb = new UICheckbox({});
+    expect(() => cb._fontsLoaded(["inter"])).not.toThrow();
+    cb.destroy();
+  });
+});
