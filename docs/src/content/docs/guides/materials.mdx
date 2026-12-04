@@ -61,6 +61,7 @@ class Lamp extends Entity {
 }
 class MaterialScene extends Scene {
   readonly name = "materials";
+  readonly lighting = {}; // opt in; drawn by the default, "surface"
   readonly preload = Object.values(images);
   onEnter(): void {
     this.spawn(Orb);
@@ -95,7 +96,7 @@ brightness while its sprites are lit.
 
 `surfaceLighting()` uses the existing ambient light, radial lights, spotlight
 cones, and occluders. It requires WebGL2 or WebGPU and rejects `bounce` settings.
-The default lighting backend remains the overlay. A sprite with a material or
+A scene uses it only when its `lighting` declaration selects it, by name or as the plugin's `defaultRenderer`. A sprite with a material or
 companion maps in an overlay or shader scene throws an error asking for
 `surfaceLighting()`. A sprite on a screen-space layer is not lit: without a
 material it draws in its own colors, and with a lit material it throws.

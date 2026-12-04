@@ -7,6 +7,10 @@ import type { LightingWorldManager } from "./LightingWorldManager.js";
 /** Scene-scoped lighting state registered by {@link LightingPlugin}. */
 export const LightingWorldKey = new ServiceKey<LightingWorld>("lightingWorld", {
   scope: "scene",
+  missingHint:
+    "A scene has a lighting world only when it declares `lighting` " +
+    "(`readonly lighting = {}` for the default renderer) and LightingPlugin " +
+    "is installed.",
 });
 
 /** Engine-scoped owner of every live scene's lighting world. */
@@ -64,7 +68,10 @@ export interface BounceLightOptions {
   blend?: BounceBlend;
 }
 
-/** How one scene's lighting is drawn. */
+/**
+ * How one scene's lighting is drawn. Declaring it, even as `{}`, is what gives
+ * a scene lighting.
+ */
 export interface SceneLightingOptions {
   /**
    * Name of an entry in {@link LightingConfig.renderers}. Omit for the
@@ -151,12 +158,13 @@ export interface LightingConfig {
    */
   renderers?: Readonly<Record<string, LightingRendererFactory | null>>;
   /**
-   * Which entry of {@link renderers} draws a scene that names none. Default
-   * `"overlay"`, and it must be a key of {@link renderers}.
+   * Which entry of {@link renderers} draws a scene that declares `lighting`
+   * without naming a renderer. Default `"overlay"`, and it must be a key of
+   * {@link renderers}. A scene that declares no `lighting` has no lighting.
    */
   defaultRenderer?: string;
   /**
-   * Bounced light for every scene that sets none of its own through
+   * Bounced light for every lit scene that sets none of its own through
    * `Scene.lighting`. Default off.
    */
   bounce?: BounceLightOptions;

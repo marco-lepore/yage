@@ -78,6 +78,7 @@ class Lamp extends Entity {
 }
 class MaterialScene extends Scene {
   readonly name = "materials";
+  readonly lighting = {}; // opt in; drawn by the default, "surface"
   readonly preload = [color, normal];
   onEnter(): void {
     this.spawn(Orb);

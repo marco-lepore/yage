@@ -293,6 +293,7 @@ class Hud extends Entity {
 
 class MaterialsScene extends Scene {
   readonly name = "materials";
+  readonly lighting = {}; // lit with the plugin's default, "surface"
   readonly preload = Object.values(images);
   readonly layers: readonly LayerDef[] = [
     { name: HUD_LAYER, order: 1000, space: "screen" },

@@ -20,6 +20,25 @@ engine.use(
 );
 ```
 
+Lighting is opt-in per scene. A scene is lit only when it declares `lighting`;
+`{}` lights it with the plugin's `defaultRenderer`:
+
+```ts
+import { Scene } from "@yagejs/core";
+
+class CaveScene extends Scene {
+  readonly name = "cave";
+  readonly lighting = {};
+}
+```
+
+A scene without `lighting` (a HUD, a pause menu, the `DebugPlugin` overlay) gets
+no lighting world and no renderer, so a `transparentBelow` scene drawn over a
+lit one never darkens it. Lights, occluders and queries are unavailable there:
+adding a `LightSource` or `LightOccluder`, or resolving `LightingWorldKey`,
+throws a "not registered" error whose hint says to declare `lighting`.
+`LightingWorldManager.getWorld(scene)` returns `undefined` for such a scene.
+
 The default `OverlayLightingRenderer` draws a half-resolution light buffer on
 a screen-space `"lighting"` layer at order `900`. It multiplies ambient colour
 and soft radial lights over the scene. A light is drawn only where no occluder
@@ -46,8 +65,8 @@ transparency, and limits. Requires WebGL2/WebGPU; bounce must be null.
 
 ## Renderers by name
 
-`renderers` maps a name to a `LightingRendererFactory`, and a scene picks one
-of those names. `defaultRenderer` draws every scene that names none.
+`renderers` maps a name to a `LightingRendererFactory`, and a lit scene picks
+one of those names. `defaultRenderer` draws every lit scene that names none.
 
 The rule, checked at install:
 
@@ -88,7 +107,8 @@ class CaveScene extends Scene {
 is created, so a live scene cannot swap renderer. A name that is not configured
 throws at that point, naming the scene and the configured names. A `null` entry
 keeps `levelAt()` and draws nothing; the `RendererPlugin` dependency is still
-required.
+required. A scene that needs neither queries nor drawing declares no `lighting`
+at all.
 
 ## Shader renderer
 
@@ -231,7 +251,7 @@ context that replaces a lost one is read again, so a scene whose replacement
 blends differently is redrawn with what that context supports and the
 diagnostics follow it.
 
-`LightingConfig.bounce` is the default for scenes that set none:
+`LightingConfig.bounce` is the default for lit scenes that set none:
 
 ```ts yage-context="engine"
 import { Scene } from "@yagejs/core";
@@ -239,8 +259,8 @@ import { LightingPlugin } from "@yagejs/lighting";
 
 engine.use(new LightingPlugin({ bounce: { strength: 0.4, radius: 40 } }));
 
-class MenuScene extends Scene {
-  readonly name = "menu";
+class StreetScene extends Scene {
+  readonly name = "street";
   readonly lighting = { bounce: null }; // no bounce, whatever the default is
 }
 ```
@@ -321,7 +341,7 @@ scene.
 
 ## Gameplay queries
 
-`LightingWorldKey` is scene-scoped:
+`LightingWorldKey` is scene-scoped and registered only in lit scenes:
 
 ```ts
 import { Component } from "@yagejs/core";
@@ -485,7 +505,7 @@ immutable value you retain or share.
 ## Diagnostics
 
 With an Inspector installed, `LightingPlugin` registers the `"lighting"`
-extension: one entry per live scene, oldest first.
+extension: one entry per live lit scene, oldest first.
 
 ```ts yage-context="inspector"
 import type { LightingDiagnostics } from "@yagejs/lighting";
@@ -533,7 +553,7 @@ engine.use(
 );
 ```
 
-YAGE creates one backend per entered scene. Renderer callbacks are attributed
+YAGE creates one backend per lit scene when it enters. Renderer callbacks are attributed
 through the engine error boundary and still rethrow.
 
 `LightingComposite` is the last step `overlayLighting()` and `shaderLighting()`

@@ -43,6 +43,7 @@ class Torch extends Entity {
 
 class Cave extends Scene {
   readonly name = "cave";
+  readonly lighting = {}; // lighting is opt-in per scene
 
   onEnter(): void {
     this.spawn(Torch, { x: 320, y: 180 });
@@ -56,6 +57,10 @@ coloured light over an ambient floor with one hard edge per shadow.
 the distance from the blocker and with a spotlight edge that fades.
 `surfaceLighting()` lights each sprite on a world layer individually, with its
 normal map, specular highlights, and emission. A scene picks one by name.
+
+Lighting is opt-in per scene. A scene that declares `lighting` gets a lighting
+world and a renderer; one that declares none, such as a HUD, a pause menu or
+the debug overlay, has neither, so it never darkens the scenes below it.
 
 Use the scene-scoped `LightingWorldKey` for gameplay queries:
 
