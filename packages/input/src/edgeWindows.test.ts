@@ -340,3 +340,138 @@ describe("edge queries against a scheduler stub", () => {
     expect(fired).toEqual([true, false, false, false]);
   });
 });
+
+describe("synthetic input injected during a frame", () => {
+  /** Calls `fire` once, from its update, on the frame `atFrame` (0-based). */
+  class Injector extends System {
+    readonly phase = Phase.Update;
+    private frame = 0;
+
+    constructor(
+      private readonly atFrame: number,
+      private readonly fire: () => void,
+    ) {
+      super();
+    }
+
+    update(): void {
+      if (this.frame++ === this.atFrame) this.fire();
+    }
+  }
+
+  it("lands in the next frame for readers before and after the injector", async () => {
+    const { engine, input, scheduler } = await startEngine();
+    const query = (): boolean => input.isJustPressed("jump");
+    const before = new QueryReader(Phase.EarlyUpdate, query);
+    const after = new QueryReader(Phase.LateUpdate, query);
+    scheduler.add(before);
+    scheduler.add(new Injector(0, () => input.fireAction("jump")));
+    scheduler.add(after);
+
+    for (let i = 0; i < 3; i++) engine.loop.tick(16);
+
+    expect(before.readings).toEqual([false, true, false]);
+    expect(after.readings).toEqual([false, true, false]);
+    engine.destroy();
+  });
+
+  it("delivers a pointer press to getPointerPresses for every reader", async () => {
+    const { engine, input, scheduler } = await startEngine();
+    const query = (): boolean => input.getPointerPresses().length > 0;
+    const before = new QueryReader(Phase.EarlyUpdate, query);
+    const after = new QueryReader(Phase.LateUpdate, query);
+    scheduler.add(before);
+    scheduler.add(
+      new Injector(0, () => {
+        input.firePointerMove(10, 20);
+        input.firePointerDown(0);
+        input.firePointerUp(0);
+      }),
+    );
+    scheduler.add(after);
+
+    for (let i = 0; i < 3; i++) engine.loop.tick(16);
+
+    expect(before.readings).toEqual([false, true, false]);
+    expect(after.readings).toEqual([false, true, false]);
+    expect(input.getPointerScreenPosition().x).toBe(10);
+    engine.destroy();
+  });
+
+  it("checks its arguments at the call, not when it applies", async () => {
+    const { engine, input, scheduler } = await startEngine();
+    let error: unknown;
+    scheduler.add(
+      new Injector(0, () => {
+        try {
+          input.fireAction("nope");
+        } catch (e) {
+          error = e;
+        }
+      }),
+    );
+    engine.loop.tick(16);
+    expect(String(error)).toContain('unknown action "nope"');
+    engine.destroy();
+  });
+
+  it("keeps a held action source's press and release in order", async () => {
+    const { engine, input, scheduler } = await startEngine();
+    const pressed = new QueryReader(Phase.EarlyUpdate, () =>
+      input.isPressed("jump"),
+    );
+    scheduler.add(pressed);
+    scheduler.add(
+      new Injector(0, () => setTestActionHeld(input, "jump", true)),
+    );
+    scheduler.add(
+      new Injector(2, () => setTestActionHeld(input, "jump", false)),
+    );
+
+    for (let i = 0; i < 5; i++) engine.loop.tick(16);
+
+    expect(pressed.readings).toEqual([false, true, true, false, false]);
+    engine.destroy();
+  });
+
+  it("applies at once between frames", async () => {
+    const { engine, input, scheduler } = await startEngine();
+    const reader = new QueryReader(Phase.EarlyUpdate, () =>
+      input.isJustPressed("jump"),
+    );
+    scheduler.add(reader);
+    engine.loop.tick(16);
+    input.fireAction("jump");
+    expect(input.isJustPressed("jump")).toBe(true);
+    engine.loop.tick(16);
+    expect(reader.readings).toEqual([false, true]);
+    engine.destroy();
+  });
+
+  it("reads a pulse as pressed in one fixed step of a frame that runs several", async () => {
+    const { engine, input, scheduler } = await startEngine();
+    const fixed = new QueryReader(Phase.FixedUpdate, () =>
+      input.isPressed("jump"),
+    );
+    scheduler.add(fixed);
+    input.fireAction("jump");
+    engine.loop.tick(48); // three fixed steps in one frame
+    expect(fixed.readings).toEqual([true, false, false]);
+    engine.destroy();
+  });
+});
+
+describe("queued synthetic input on a standalone manager", () => {
+  it("survives a physical-input release and applies at the next drain", () => {
+    const input = new InputManager();
+    input.setActionMap({ jump: ["Space"] });
+    input._markFramePolled();
+    input.fireAction("jump");
+    expect(input.isJustPressed("jump")).toBe(false);
+
+    input._releaseAllPhysicalState();
+    input._clearFrameState();
+    input._drainInputQueue();
+    expect(input.isJustPressed("jump")).toBe(true);
+  });
+});

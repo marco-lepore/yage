@@ -7,7 +7,8 @@ import { InputManagerKey } from "./types.js";
  * gameplay system reads them), advances the input elapsed clock, and polls
  * connected gamepads — emitting key-down/key-up edges through the manager so
  * action queries, hold-duration, and `listenForNextKey` all work uniformly
- * across keyboard and gamepad.
+ * across keyboard and gamepad. Synthetic input injected after this point in
+ * the frame is queued for the next poll.
  */
 export class InputPollSystem extends System {
   readonly phase = Phase.EarlyUpdate;
@@ -22,5 +23,8 @@ export class InputPollSystem extends System {
     if (manager.isPollingEnabled()) {
       manager._pollGamepads();
     }
+    // Readers run from here on, so a synthetic edge made later this frame
+    // waits for the next poll instead of reaching only the readers after it.
+    manager._markFramePolled();
   }
 }

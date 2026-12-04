@@ -871,7 +871,7 @@ create one action source per independent owner. A source cannot release another
 source's hold on the same action.
 
 ```ts yage-group="manager" yage-context="context,scene"
-input.fireAction("attack"); // one-frame pulse: isJustPressed true for 1 frame
+input.fireAction("attack"); // one-frame pulse: isPressed/isJustPressed true for 1 frame (1 fixed step from fixed-step code)
 
 const touchControls = input.createActionSource();
 touchControls.setHeld("attack", true); // in the button’s press handler
@@ -882,6 +882,20 @@ input.hasAction("attack"); // is the name in the action map? Validate
 //   config-sourced names up front instead of
 //   catching the throw mid-gesture
 ```
+
+**Which frame a synthetic edge lands in.** Every `fire*` helper
+(`fireKeyDown/Up`, `firePointerMove/Down/Up`, `fireWheel`, `fireGamepadButton`,
+a trigger edge from `fireGamepadAxis`, `fireAction`) and every action source's
+`setHeld` / `releaseAll`:
+
+- called before the frame's input poll (between frames, an inspector probe, a
+  standalone `InputManager` with no `InputPlugin`) applies at once and is read
+  in the coming frame;
+- called after the poll (a component's `update`, a system, a listener running
+  in the frame) is queued with the browser's events and applies at the next
+  poll. Every reader sees it in the next frame, whatever spawn order or scene
+  it runs in; `onAction` listeners fire then too. Invalid arguments still throw
+  at the call. Several calls in one frame keep their order.
 
 `setHeld(action, true)` throws for an unknown action. Reasserting a hold is
 idempotent. A down/up pair before frame clear preserves both edges. Call
