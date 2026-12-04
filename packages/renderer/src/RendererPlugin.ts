@@ -46,6 +46,7 @@ import { EffectsHost } from "./effects/EffectsHost.js";
 import { synchronizeInteraction } from "./drawing.js";
 import { DisplaySystem } from "./DisplaySystem.js";
 import { CameraComponent } from "./CameraComponent.js";
+import { primaryCamera } from "./cameraOrder.js";
 import { RenderFacetContributor } from "./RenderFacetContributor.js";
 import { FitController } from "./Fit.js";
 import type { CanvasRect, VirtualRect } from "./Fit.js";
@@ -277,7 +278,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
   /** The one run queued behind the step in flight, shared by every later call. */
   private _queuedFullscreen: Promise<void> | null = null;
   private _bus: EventBus<EngineEvents> | null = null;
-  /** Running scenes and their cameras, for {@link pointerCamera}. */
+  /** The scene stack and its cameras, for {@link pointerCamera}; resolved on first use. */
   private _pointerCameraSource: {
     scenes: SceneManager;
     cameras: QueryResult;
@@ -549,16 +550,6 @@ export class RendererPlugin implements Plugin, RendererAdapter {
     //     (e.g. crossFade); the chain is reapplied on `scene:transition:ended`.
     this.installSceneVisibilityListeners(context);
 
-    // 9c. Cameras for pointer world positions (see `pointerCamera`).
-    const scenes = context.tryResolve(SceneManagerKey);
-    const queries = context.tryResolve(QueryCacheKey);
-    if (scenes && queries) {
-      this._pointerCameraSource = {
-        scenes,
-        cameras: queries.register([CameraComponent]),
-      };
-    }
-
     // 10. Attach PixiJS ticker to GameLoop
     const gameLoop = context.resolve(GameLoopKey);
     gameLoop.attachTicker((callback) => {
@@ -688,6 +679,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
     this._inspector?.removeExtension("graphics");
     this._inspector = null;
     this._context = null;
+    this._pointerCameraSource = null;
     if (this._installed.app) {
       const canvas = this._app.canvas as Partial<EventTarget>;
       if (this._onCanvasContextLost && canvas.removeEventListener) {
@@ -965,34 +957,38 @@ export class RendererPlugin implements Plugin, RendererAdapter {
    * the two spaces coincide; at any other ratio (mobile / responsive) the
    * conversion is required for the hit-test to land on the correct surface.
    */
+  hitTestUI(x: number, y: number): boolean {
+    return this.hitTestUIPath(x, y)?.consumed ?? false;
+  }
+
   /**
    * The camera that converts pointer positions to world space when no camera
-   * was given to the input plugin: the primary camera of the topmost running
-   * (not paused) scene that has an enabled camera. A scene's primary camera
-   * is the one drawn last on layers cameras share: the highest `priority`,
-   * the latest spawned among equals. `null` when no running scene has an
-   * enabled camera.
+   * was given to the input plugin: the primary camera ({@link primaryCamera})
+   * of the topmost scene on the stack that has an enabled camera, whether or
+   * not that scene is paused. A level under a pause menu or a HUD overlay
+   * keeps its camera. `null` when no scene on the stack has an enabled
+   * camera, or before the plugin is installed.
    */
   pointerCamera(): CameraComponent | null {
-    const source = this._pointerCameraSource;
-    if (!source) return null;
-    const scenes = source.scenes.activeScenes;
-    for (let i = scenes.length - 1; i >= 0; i--) {
-      const scene = scenes[i];
-      let primary: CameraComponent | null = null;
-      for (const entity of source.cameras) {
-        if (entity.tryScene !== scene) continue;
-        const cam = entity.get(CameraComponent);
-        if (!cam.enabled) continue;
-        if (!primary || cam.priority >= primary.priority) primary = cam;
+    const context = this._context;
+    if (!context) return null;
+    this._pointerCameraSource ??= {
+      scenes: context.resolve(SceneManagerKey),
+      cameras: context.resolve(QueryCacheKey).register([CameraComponent]),
+    };
+    const { scenes, cameras } = this._pointerCameraSource;
+    const stack = scenes.all;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const scene = stack[i];
+      const inScene: CameraComponent[] = [];
+      for (const entity of cameras) {
+        if (entity.tryScene === scene)
+          inScene.push(entity.get(CameraComponent));
       }
+      const primary = primaryCamera(inScene);
       if (primary) return primary;
     }
     return null;
-  }
-
-  hitTestUI(x: number, y: number): boolean {
-    return this.hitTestUIPath(x, y)?.consumed ?? false;
   }
 
   /**

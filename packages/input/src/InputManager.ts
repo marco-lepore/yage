@@ -1010,8 +1010,8 @@ export class InputManager {
   /**
    * Primary pointer's position in world coordinates, or screen coords if no
    * camera applies. The camera is the one given to {@link setCamera}, or
-   * otherwise the primary camera of the topmost running (not paused) scene
-   * that has one. Returns `Vec2.ZERO` when no pointer is tracked, which
+   * otherwise the primary camera of the topmost scene on the stack that has
+   * one, paused or not. Returns `Vec2.ZERO` when no pointer is tracked, which
    * is indistinguishable from a pointer at the top-left corner: use
    * {@link tryGetPointerPosition} when there may be no pointer (keyboard and
    * gamepad play, touch between taps).
@@ -1077,8 +1077,8 @@ export class InputManager {
 
   /**
    * The camera pointer world positions go through: the one given to
-   * {@link setCamera}, otherwise the renderer's camera for the topmost
-   * running scene that has one.
+   * {@link setCamera}, otherwise the renderer's camera for the topmost scene
+   * on the stack that has one.
    */
   private pointerCamera(): CameraLike | null {
     return this.camera ?? this.renderer?.pointerCamera?.() ?? null;
@@ -3302,8 +3302,8 @@ export class InputManager {
   /**
    * Override the camera pointer world positions go through. Not needed for a
    * scene's `CameraEntity`: without an override, pointer world positions use
-   * the primary camera of the topmost running (not paused) scene that has
-   * one. Use it for a camera of your own (any object with
+   * the primary camera of the topmost scene on the stack that has one,
+   * paused or not. Use it for a camera of your own (any object with
    * `screenToWorld(x, y)`) or to read through a different camera than that
    * default. The override stays until {@link clearCamera}.
    */

@@ -874,14 +874,14 @@ describe("RendererPlugin", () => {
       return { plugin, scenes };
     }
 
-    it("is null while no running scene has a camera", async () => {
+    it("is null while no scene on the stack has a camera", async () => {
       const { plugin, scenes } = await setup();
       expect(plugin.pointerCamera()).toBeNull();
       await scenes.push(new Level());
       expect(plugin.pointerCamera()).toBeNull();
     });
 
-    it("picks the highest-priority enabled camera, the latest among equals", async () => {
+    it("picks the highest-priority enabled camera, the newest entity among equals", async () => {
       const { plugin, scenes } = await setup();
       const level = new Level();
       await scenes.push(level);
@@ -895,7 +895,23 @@ describe("RendererPlugin", () => {
       expect(plugin.pointerCamera()).toBe(second.get(CameraComponent));
     });
 
-    it("uses the topmost running scene that has a camera", async () => {
+    it("keeps the newest entity first among equals after a reactivation", async () => {
+      const { plugin, scenes } = await setup();
+      const level = new Level();
+      await scenes.push(level);
+      const older = level.spawn(CameraEntity);
+      const newer = level.spawn(CameraEntity);
+      // Leaving and rejoining the camera query moves `newer` behind `older`
+      // in query order; the pick must not depend on that order.
+      newer.setActive(false);
+      newer.setActive(true);
+      expect(plugin.pointerCamera()).toBe(newer.get(CameraComponent));
+      older.setActive(false);
+      older.setActive(true);
+      expect(plugin.pointerCamera()).toBe(newer.get(CameraComponent));
+    });
+
+    it("uses the topmost scene on the stack that has a camera", async () => {
       const { plugin, scenes } = await setup();
       const level = new Level();
       await scenes.push(level);
@@ -912,9 +928,11 @@ describe("RendererPlugin", () => {
       await scenes.pop();
       expect(plugin.pointerCamera()).toBe(levelCam.get(CameraComponent));
 
-      // A scene that pauses the level leaves no running camera.
+      // A pause menu without a camera keeps the paused level's camera, as
+      // the level is still what is drawn under it.
       await scenes.push(new Menu());
-      expect(plugin.pointerCamera()).toBeNull();
+      expect(level.isPaused).toBe(true);
+      expect(plugin.pointerCamera()).toBe(levelCam.get(CameraComponent));
     });
   });
 

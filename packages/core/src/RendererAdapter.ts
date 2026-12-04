@@ -82,9 +82,10 @@ export interface RendererAdapter {
   ): void;
   /**
    * The camera that converts pointer positions to world space when the input
-   * plugin has no camera set: the primary camera (highest `priority`, the
-   * latest spawned among equals) of the topmost running scene, not paused,
-   * that has an enabled camera. `null` when no running scene has one.
+   * plugin has no camera set: the primary camera (highest `priority`; among
+   * equal priorities, the camera whose entity was created last) of the
+   * topmost scene on the stack that has an enabled camera, paused or not.
+   * `null` when no scene on the stack has one.
    * Optional — when absent, pointer world positions equal screen positions.
    */
   pointerCamera?(): RendererPointerCamera | null;

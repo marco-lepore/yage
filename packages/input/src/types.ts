@@ -258,7 +258,7 @@ export interface PointerPressInfo extends PointerInfo {
   /**
    * Position converted through the pointer camera when the press was applied
    * (the {@link InputManager.setCamera} override, or else the primary camera
-   * of the topmost running scene that has one), or `screenPos` when none
+   * of the topmost scene on the stack that has one), or `screenPos` when none
    * applies.
    */
   readonly worldPos: Vec2;

@@ -382,7 +382,7 @@ engine.use(
 
 ### Camera setup for world coordinates
 
-`getPointerPosition()`, `tryGetPointerPosition()` and `PointerPressInfo.worldPos` go through the **pointer camera** with no setup: the primary camera of the topmost running (not paused) scene that has an enabled camera. Primary = highest `priority`, latest spawned among equals. A HUD overlay that leaves the scene below running reads through that scene's camera; a pause menu that pauses it reads screen coords. With no camera in any running scene, world coords equal screen coords. `worldPos` uses the camera at the moment of the press.
+`getPointerPosition()`, `tryGetPointerPosition()` and `PointerPressInfo.worldPos` go through the **pointer camera** with no setup: the primary camera of the topmost scene on the stack that has an enabled camera, paused or not (it follows what is drawn: a HUD overlay or pause menu without its own camera reads through the level's). Primary = highest `priority`; among equals, the camera whose entity was created last (renderer `primaryCamera`). With no camera in any scene on the stack, world coords equal screen coords. `worldPos` uses the camera at the moment of the press.
 
 ```ts
 import { Scene } from "@yagejs/core";

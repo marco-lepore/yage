@@ -81,4 +81,33 @@ describe("LightingSystem", () => {
       camera: lowPriority,
     });
   });
+
+  it("picks the newest camera entity among equal priorities, whatever the query order", () => {
+    const { scene, context } = createMockScene("level");
+    const world = new LightingWorld(scene);
+    const render = vi.spyOn(world, "_render");
+    context.register(LightingWorldManagerKey, {
+      getAllWorlds: () => new Map([[scene, world]]).entries(),
+    } as unknown as LightingWorldManager);
+    context.register(RendererKey, {
+      virtualSize: { width: 960, height: 540 },
+    } as RendererPlugin);
+    const older = scene.spawn("older");
+    older.add(new CameraComponent());
+    const newer = scene.spawn("newer").add(new CameraComponent());
+    // Rejoining the camera query puts the older camera last in query order.
+    older.setActive(false);
+    older.setActive(true);
+    const system = new LightingSystem();
+    system._setContext(context);
+    system.onRegister(context);
+
+    system.update();
+
+    expect(render).toHaveBeenLastCalledWith({
+      width: 960,
+      height: 540,
+      camera: newer,
+    });
+  });
 });

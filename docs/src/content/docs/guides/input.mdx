@@ -449,12 +449,12 @@ class PlayerWeapon extends Component {
 ```
 
 `getPointerPosition()` returns world coordinates through the camera of the
-topmost running scene that has one, with no setup. Running means not paused,
-so an overlay that leaves the scene below running (a HUD) reads through that
-scene's camera, and a pause menu that pauses it reads screen coordinates. When
-that scene has several cameras, the one with the highest `priority` is used
-(the latest spawned among equals). With no camera in any running scene,
-screen coordinates are returned. `PointerPressInfo.worldPos` from
+topmost scene on the stack that has one, with no setup. Paused or not does not
+matter: the camera follows what is drawn, so a HUD overlay or a pause menu
+without a camera of its own reads through the level's camera under it. When
+that scene has several cameras, the one with the highest `priority` is used.
+Among equal priorities, the camera whose entity was created last is used.
+With no camera in any scene on the stack, screen coordinates are returned. `PointerPressInfo.worldPos` from
 `getPointerPresses()` uses the same camera at the moment of the press.
 
 `input.setCamera(camera)` overrides that choice until `input.clearCamera()`.
