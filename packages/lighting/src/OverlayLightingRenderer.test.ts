@@ -242,6 +242,21 @@ function lightContainer(harness: Harness, index = 0): Container {
 }
 
 describe("OverlayLightingRenderer", () => {
+  it("puts its layer in the world group, so world-scope effects cover the light", () => {
+    const harness = createHarness();
+    new OverlayLightingRenderer({
+      scene: harness.scene,
+      world: harness.world,
+      renderer: harness.renderer,
+      bounce: null,
+    });
+    const tree = harness.scene.tryResolveScoped(SceneRenderTreeKey)!;
+    expect(tree.ensureLayer).toHaveBeenCalledWith(
+      expect.objectContaining({ space: "screen", group: "world" }),
+      expect.anything(),
+    );
+  });
+
   it("projects lights through the camera and redraws only after visual changes", () => {
     const harness = createHarness();
     const light = addLight(harness.world, { x: 120, y: 80, radius: 30 });

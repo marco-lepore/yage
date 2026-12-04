@@ -683,7 +683,7 @@ describe("shaderLighting chooses what can draw the scene", () => {
 
     expect(built).toBeInstanceOf(OverlayLightingRenderer);
     expect(harness.tree.ensureLayer).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "lights", order: 42 }),
+      expect.objectContaining({ name: "lights", order: 42, group: "world" }),
       expect.anything(),
     );
     expect(harness.renderer.createRenderTarget).toHaveBeenCalledWith(

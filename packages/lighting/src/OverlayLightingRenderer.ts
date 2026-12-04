@@ -124,6 +124,9 @@ export class OverlayLightingRenderer implements LightingRenderer {
         name: options.layer ?? DEFAULT_LAYER,
         order: options.order ?? DEFAULT_ORDER,
         space: "screen",
+        // The light overlay is part of the world picture: world-scope
+        // effects cover it, and the HUD above it stays out.
+        group: "world",
       },
       { space: "screen", eventMode: "none" },
     );

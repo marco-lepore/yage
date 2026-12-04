@@ -457,7 +457,8 @@ class ResponsiveUIScene extends Scene {
   readonly layers: readonly LayerDef[] = [
     { name: "grid", order: 0 },
     { name: "balls", order: 10 },
-    { name: "fog", order: 50, space: "screen" },
+    // Screen-space, but part of the world picture under the HUD.
+    { name: "fog", order: 50, space: "screen", group: "world" },
     { name: "hud", order: 100, space: "screen" },
   ];
 

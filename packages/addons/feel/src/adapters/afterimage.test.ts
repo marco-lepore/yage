@@ -43,8 +43,15 @@ function createRenderedHost() {
     ensureLayer: (def, options) =>
       layers.tryGet(def.name) ?? layers.createFromDef(def, options),
     fx: root.fx,
-    addLayerEffect: () => {
-      throw new Error("This test tree does not support addLayerEffect.");
+    world: {
+      get fx(): never {
+        throw new Error("This test tree does not support world effects.");
+      },
+      setMask: () => {
+        throw new Error("This test tree does not support world masks.");
+      },
+      clearMask: () => {},
+      layers: [],
     },
     setMask: () => {
       throw new Error("Masks are not used by this test.");
