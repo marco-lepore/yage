@@ -22,7 +22,6 @@ import type { UIText } from "@yagejs/ui";
 import { MockContainer } from "../../ui/src/test-pixi.js";
 import { UIRoot } from "./UIRoot.js";
 import type { UIRootOptions } from "./UIRoot.js";
-import { getRootInstances } from "./reconciler.js";
 import { Button, Panel, UIText as Text } from "./components.js";
 import { driveFocus, mountTestUIRoot } from "./test-focus-helpers.js";
 
@@ -91,7 +90,7 @@ describe("UIRoot consumption", () => {
         ),
       );
       const outer = outerContainer(layer);
-      const panel = getRootInstances(outer as never)![0]! as UIPanel;
+      const panel = root._elements[0]! as UIPanel;
       expect(getPointerConsumePolicy(outer)).toBe(consumeInput);
       expect(getPointerConsumePolicy(panel.displayObject)).toBe("inherit");
       expect(getPointerConsumePolicy(panel.children[0]!.displayObject)).toBe(
@@ -162,7 +161,7 @@ describe("UIRoot offset", () => {
 
 describe("UIRoot placement", () => {
   it("stacks top-level elements about their transform origins", () => {
-    const { root, layer } = mountUIRoot("menu");
+    const { root } = mountUIRoot("menu");
     root.render(
       createElement(
         Fragment,
@@ -177,8 +176,7 @@ describe("UIRoot placement", () => {
       ),
     );
 
-    const [first, second] =
-      getRootInstances(outerContainer(layer) as never) ?? [];
+    const [first, second] = root._elements;
     expect(first?.displayObject.position).toMatchObject({ x: 0, y: 0 });
     expect(second?.displayObject.pivot).toMatchObject({ x: 30, y: 15 });
     expect(second?.displayObject.position).toMatchObject({ x: 30, y: 35 });
@@ -316,7 +314,7 @@ describe("UIRoot focus option", () => {
 
   it("hands the keys to a Panel scope inside it", () => {
     const stack = new UIFocusStack();
-    const { root, layer } = mountUIRoot("pause-menu", { focus: true }, stack);
+    const { root } = mountUIRoot("pause-menu", { focus: true }, stack);
 
     root.render(
       createElement(
@@ -327,9 +325,7 @@ describe("UIRoot focus option", () => {
     );
     driveFocus(stack);
 
-    const panel = getRootInstances(
-      outerContainer(layer) as never,
-    )![0] as UIPanel;
+    const panel = root._elements[0] as UIPanel;
     // The root's own walk stops at the nested scope.
     expect(root.focusScope!.candidates).toHaveLength(0);
     expect(stack.active).toBe(panel.focusScope);
@@ -381,13 +377,11 @@ describe("UIRoot when a font face loads", () => {
   }
 
   it("reaches the tree's text even while the entity is dormant", () => {
-    const { root, layer } = mountUIRoot("hud");
+    const { root } = mountUIRoot("hud");
     root.render(
       createElement(Text, { style: { fontFamily: "Inter" } }, "Ready"),
     );
-    const label = getRootInstances(
-      outerContainer(layer) as never,
-    )![0]! as UIText;
+    const label = root._elements[0]! as UIText;
     const fontsLoaded = vi.spyOn(label, "_fontsLoaded");
     root.entity.setActive(false);
 
@@ -397,13 +391,11 @@ describe("UIRoot when a font face loads", () => {
   });
 
   it("stops once the root is removed", () => {
-    const { root, layer } = mountUIRoot("hud");
+    const { root } = mountUIRoot("hud");
     root.render(
       createElement(Text, { style: { fontFamily: "Inter" } }, "Ready"),
     );
-    const label = getRootInstances(
-      outerContainer(layer) as never,
-    )![0]! as UIText;
+    const label = root._elements[0]! as UIText;
     const fontsLoaded = vi.spyOn(label, "_fontsLoaded");
     const bus = events(root);
     root.entity.remove(UIRoot);
@@ -411,5 +403,72 @@ describe("UIRoot when a font face loads", () => {
 
     bus.emit("fonts:loaded", { families: ["inter"] });
     expect(fontsLoaded).not.toHaveBeenCalled();
+  });
+});
+
+describe("UIRoot top-level elements", () => {
+  function y(element: { displayObject: unknown }): number {
+    return (element.displayObject as { position: { y: number } }).position.y;
+  }
+
+  function panels(
+    keys: readonly string[],
+    hidden: readonly string[] = [],
+  ): ReturnType<typeof createElement> {
+    return createElement(
+      Fragment,
+      null,
+      ...keys.map((key) =>
+        createElement(Panel, {
+          key,
+          width: 40,
+          height: key === "c" ? 10 : 20,
+          visible: !hidden.includes(key),
+        }),
+      ),
+    );
+  }
+
+  it("restacks when a top-level element is added, removed or reordered", () => {
+    const { root } = mountUIRoot("hud");
+    root.render(panels(["a", "b"]));
+    const [a, b] = root._elements;
+    expect(y(b!)).toBe(20);
+
+    root.render(panels(["c", "a", "b"]));
+    expect(y(a!)).toBe(10);
+    expect(y(b!)).toBe(30);
+
+    root.render(panels(["b", "a"]));
+    expect(root._elements).toEqual([b, a]);
+    expect(y(b!)).toBe(0);
+    expect(y(a!)).toBe(20);
+
+    root.render(panels(["a"]));
+    expect(root._elements).toEqual([a]);
+    expect(y(a!)).toBe(0);
+  });
+
+  it("closes the gap when a top-level element is hidden", () => {
+    const { root } = mountUIRoot("hud");
+    root.render(panels(["a", "b"]));
+    const [, b] = root._elements;
+    expect(y(b!)).toBe(20);
+
+    root.render(panels(["a", "b"], ["a"]));
+    expect(y(b!)).toBe(0);
+  });
+
+  it("applies a top-level element's margins within the tree", () => {
+    const { root } = mountUIRoot("hud");
+    root.render(
+      createElement(
+        Fragment,
+        null,
+        createElement(Panel, { width: 40, height: 20 }),
+        createElement(Panel, { width: 40, height: 20, margin: { top: 5 } }),
+      ),
+    );
+    expect(y(root._elements[1]!)).toBe(25);
   });
 });

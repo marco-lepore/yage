@@ -1150,24 +1150,29 @@ on each (re)open.
 For custom popovers / menus, use the lower-level pieces directly:
 
 - `scene.use(FloatingOverlayKey).acquire()` → a
-  `FloatingHandle` with `setContent(element)` (shows a `UIElement`, lays it
-  out shrink-to-content, destroys a replaced one; `release()` or the scene's
-  exit destroys the current one), `setElements(get)` (shows the elements
-  `get()` returns, for content built inside `container`, which the React
-  layer portals into), `setReference(get)`, `setConfig(FloatConfig)`,
+  `FloatingHandle` with `content` (a `UIContainerElement` holding the
+  float's elements, stacked in a column at their natural widths; build
+  content in it with `addElement` / `removeElement` /
+  `insertElementBefore`, which is what the React layer portals into),
+  `setContent(element)` (replaces everything in `content` with one
+  element and destroys what it replaced; `release()` or the scene's exit
+  destroys the content), `container` (the float's positioned Pixi
+  container), `setReference(get)`, `setConfig(FloatConfig)`,
   `setActive(bool)`, `bringToFront()` and `release()`.
   The overlay reuses a float's layout while its trigger, config, viewport
-  and content stay the same. A change to the content (new text, a font
-  that loaded, an element added or hidden) lays it out and positions it
-  again on the next update.
+  and content stay the same. A change to the content (an element added,
+  removed, reordered or hidden, new text, a font that loaded) lays it out
+  and positions it again on the next update. An element's margins and
+  `alignSelf` apply within the column. The float sets the max width of
+  each top-level element to the width it lays out at (`maxWidth`, capped
+  by the space beside the trigger), so an element with a width of its own
+  stays within it; a top-level element's own `maxWidth` is replaced.
   `FloatingOverlayKey` is a scene-scoped `ServiceKey`; resolve it on the
   scene first, then call `acquire()` on the resulting `FloatingOverlay`.
 - `computePosition(reference, floating, viewport, config)` — the pure
   positioning engine (`offset → flip → shift → size`), no Pixi / engine
   deps. Returns `{ x, y, placement, available }`. `Placement` / `Side` /
   `Align` / `Rect` / `Dimensions` are exported.
-- `layoutFloat(nodes, maxWidth)` — shrink-to-content layout of a UI node
-  stack (how the overlay lays out a float's content).
 
 The React layer (`@yagejs/ui-react`) builds `<Tooltip>` / `useFloating` on
 this exact overlay.

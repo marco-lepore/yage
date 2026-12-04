@@ -3,7 +3,7 @@ import type { ReactNode, ReactPortal } from "react";
 import type { UIElement } from "@yagejs/ui";
 import { FloatingOverlayCtx } from "./floating.js";
 import type { FloatConfig, FloatingHandle } from "./floating.js";
-import { createPortal, getRootInstances } from "./reconciler.js";
+import { createPortal } from "./reconciler.js";
 
 export interface UseFloatingOptions extends FloatConfig {
   /** Whether the floating element is shown. */
@@ -43,10 +43,6 @@ export function useFloating(opts: UseFloatingOptions): UseFloatingResult {
     if (!overlay) return;
     const h = overlay.acquire();
     h.setReference(() => triggerRef.current);
-    // The float's content is the reconciler roots portaled into its
-    // container. Kept reconciler-specific here so the shared overlay stays
-    // framework-agnostic.
-    h.setElements(() => getRootInstances(h.container) ?? []);
     setHandle(h);
     return () => {
       h.release();
@@ -68,7 +64,7 @@ export function useFloating(opts: UseFloatingOptions): UseFloatingResult {
       triggerRef.current = el;
     },
     renderFloating: (content) =>
-      handle && open ? createPortal(content, handle.container) : null,
+      handle && open ? createPortal(content, handle.content) : null,
     hasOverlay: overlay !== null,
   };
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 
 // Mock pixi.js Container so `FloatingOverlay.acquire()` (and `attachTooltip`)
 // run without a real renderer. `toLocal` returns the point unchanged — the
@@ -24,6 +24,13 @@ const { mocks } = vi.hoisted(() => {
 
     addChild(child: MockContainer): MockContainer {
       this.children.push(child);
+      child.parent = this;
+      return child;
+    }
+
+    addChildAt(child: MockContainer, index: number): MockContainer {
+      child.parent?.removeChild(child);
+      this.children.splice(index, 0, child);
       child.parent = this;
       return child;
     }
@@ -89,70 +96,72 @@ import type { EngineEvents } from "@yagejs/core";
 import { FloatingOverlay, FloatingOverlayKey } from "./floating.js";
 import { attachTooltip } from "./attachTooltip.js";
 import { UISurface } from "./UISurface.js";
+import type { FloatingHandle } from "./floating.js";
 import type { UIElement } from "./types.js";
+import { setYoga } from "./yoga-helpers.js";
+import Yoga, { Display } from "yoga-layout";
 
-// A UIElement standing in for the laid-out tooltip content. Its yoga node
-// reports a fixed size so `layoutFloat` produces a deterministic bubble.
+// A UIElement standing in for the laid-out tooltip content: a real Yoga node
+// with a measure function, so the float's column lays it out at a size the
+// test controls, and a content change marks it dirty as a text's does.
 function makeContent(width = 80, height = 24): UIElement {
-  const displayObject =
-    new mocks.MockContainer() as unknown as UIElement["displayObject"];
+  return makeChangingContent(width, height).element;
+}
+
+/** Content whose size a test can change, marking its Yoga node dirty. */
+function makeChangingContent(
+  initialWidth = 80,
+  height = 24,
+): {
+  element: UIElement & { _destroyed: boolean };
+  change: () => void;
+  setWidth: (width: number) => void;
+} {
+  const container = new mocks.MockContainer();
+  container.visible = true;
+  const displayObject = container as unknown as UIElement["displayObject"];
+  const yogaNode = Yoga.Node.create();
+  let width = initialWidth;
+  yogaNode.setMeasureFunc(() => ({ width, height }));
   let destroyed = false;
-  return {
+  const element = {
     displayObject,
-    yogaNode: {
-      setMaxWidth: () => undefined,
-      calculateLayout: () => undefined,
-      getComputedWidth: () => width,
-      getComputedHeight: () => height,
-    } as unknown as UIElement["yogaNode"],
+    yogaNode,
     get visible() {
-      return true;
+      return container.visible;
     },
-    set visible(_v: boolean) {
-      /* noop */
+    set visible(value: boolean) {
+      container.visible = value;
+      yogaNode.setDisplay(value ? Display.Flex : Display.None);
     },
     applyLayout: () => undefined,
     update: () => undefined,
     destroy: () => {
+      if (destroyed) return;
       destroyed = true;
-      (displayObject as unknown as { destroy(): void }).destroy();
+      yogaNode.free();
+      container.destroy();
     },
     get _destroyed() {
       return destroyed;
     },
-  } as unknown as UIElement;
-}
-
-/** Content whose Yoga node reports a pending change until laid out. */
-function makeChangingContent(): {
-  element: UIElement;
-  layouts: () => number;
-  change: () => void;
-  setWidth: (width: number) => void;
-} {
-  const element = makeContent(80, 24);
-  (element.displayObject as unknown as { visible: boolean }).visible = true;
-  let dirty = true;
-  let layouts = 0;
-  let width = 80;
-  Object.assign(element.yogaNode, {
-    isDirty: () => dirty,
-    getComputedWidth: () => width,
-    calculateLayout: () => {
-      dirty = false;
-      layouts++;
-    },
-  });
+  } as unknown as UIElement & { _destroyed: boolean };
   return {
     element,
-    layouts: () => layouts,
-    change: () => {
-      dirty = true;
-    },
+    change: () => yogaNode.markDirty(),
     setWidth: (next) => {
       width = next;
     },
   };
+}
+
+/** Count the times a float lays its content out. */
+function countLayouts(handle: FloatingHandle): () => number {
+  const spy = vi.spyOn(
+    handle.content as unknown as { layout(maxWidth?: number): unknown },
+    "layout",
+  );
+  return () => spy.mock.calls.length;
 }
 
 // A pure-geometry anchor: reports a fixed on-screen rect and counts any
@@ -212,6 +221,10 @@ function makeScene(overlay: FloatingOverlay | undefined) {
 
 const VIEWPORT = { width: 800, height: 600 };
 
+beforeAll(() => {
+  setYoga(Yoga);
+});
+
 describe("attachTooltip", () => {
   let overlay: FloatingOverlay;
 
@@ -233,7 +246,8 @@ describe("attachTooltip", () => {
     // Inert until driven → a tick keeps it hidden (but parented eagerly).
     overlay.update(VIEWPORT);
     expect(content.displayObject.parent).not.toBeNull();
-    const bubble = content.displayObject.parent!;
+    // The content sits in the float's column, inside the float's container.
+    const bubble = content.displayObject.parent!.parent!;
     expect(bubble.visible).toBe(false);
 
     // setActive(true) → next overlay tick positions + shows it.
@@ -253,47 +267,44 @@ describe("attachTooltip", () => {
     const { layer } = makeScene(overlay);
     const anchor = makeAnchor();
     const handle = overlay.acquire();
+    const layouts = countLayouts(handle);
     const content = makeChangingContent();
     handle.setReference(() => anchor);
-    handle.setElements(() => [content.element]);
+    handle.content.addElement(content.element);
     handle.setConfig({ placement: "bottom" });
     handle.setActive(true);
 
     overlay.update(VIEWPORT);
     overlay.update(VIEWPORT);
-    expect(content.layouts()).toBe(1);
+    expect(layouts()).toBe(1);
 
     handle.setConfig({ placement: "bottom" });
     overlay.update(VIEWPORT);
-    expect(content.layouts()).toBe(2);
-
-    handle.setElements(() => [content.element]);
-    overlay.update(VIEWPORT);
-    expect(content.layouts()).toBe(3);
+    expect(layouts()).toBe(2);
 
     handle.setReference(() => anchor);
     overlay.update(VIEWPORT);
-    expect(content.layouts()).toBe(4);
+    expect(layouts()).toBe(3);
 
     // A text inside changed (new string, or its font loaded).
     content.change();
     overlay.update(VIEWPORT);
-    expect(content.layouts()).toBe(5);
+    expect(layouts()).toBe(4);
 
     const anchorDisplay = anchor.displayObject as unknown as InstanceType<
       typeof mocks.MockContainer
     >;
     anchorDisplay.position.x = 20;
     overlay.update(VIEWPORT);
-    expect(content.layouts()).toBe(6);
+    expect(layouts()).toBe(5);
 
     overlay.update({ width: 640, height: 480 });
-    expect(content.layouts()).toBe(7);
+    expect(layouts()).toBe(6);
 
     handle.setActive(false);
     handle.setActive(true);
     overlay.update({ width: 640, height: 480 });
-    expect(content.layouts()).toBe(8);
+    expect(layouts()).toBe(7);
     expect(layer.children).toContain(handle.container);
   });
 
@@ -301,6 +312,7 @@ describe("attachTooltip", () => {
     makeScene(overlay);
     const anchor = makeAnchor();
     const handle = overlay.acquire();
+    const layouts = countLayouts(handle);
     const content = makeChangingContent();
     handle.setReference(() => anchor);
     handle.setContent(content.element);
@@ -317,7 +329,7 @@ describe("attachTooltip", () => {
     overlay.update(VIEWPORT);
     expect(handle.container.position.x).toBe(initialX - 40);
     overlay.update(VIEWPORT);
-    expect(content.layouts()).toBe(2);
+    expect(layouts()).toBe(2);
   });
 
   it("tells every float's content when a face loads, shown or not, until destroyed", () => {
@@ -327,7 +339,7 @@ describe("attachTooltip", () => {
     const fontsLoaded = vi.fn();
     Object.assign(content.element, { _fontsLoaded: fontsLoaded });
     const handle = watched.acquire();
-    handle.setElements(() => [content.element]);
+    handle.content.addElement(content.element);
 
     events.emit("fonts:loaded", { families: ["inter"] });
     expect(fontsLoaded).toHaveBeenCalledWith(["inter"]);
@@ -337,7 +349,7 @@ describe("attachTooltip", () => {
     expect(fontsLoaded).toHaveBeenCalledTimes(1);
   });
 
-  describe("a throwing content or reference getter", () => {
+  describe("throwing content or reference code", () => {
     function guarded(): {
       boundary: ErrorBoundary;
       guardedOverlay: FloatingOverlay;
@@ -350,35 +362,22 @@ describe("attachTooltip", () => {
       };
     }
 
-    it("records a throwing setElements getter during update, then rethrows", () => {
+    it("records content whose layout throws, then rethrows", () => {
       const { boundary, guardedOverlay } = guarded();
       makeScene(guardedOverlay);
       const anchor = makeAnchor();
       const handle = guardedOverlay.acquire();
+      const content = makeContent();
+      content.applyLayout = () => {
+        throw new Error("layout failed");
+      };
       handle.setReference(() => anchor);
-      handle.setElements(() => {
-        throw new Error("content failed");
-      });
+      handle.setContent(content);
       handle.setActive(true);
 
-      expect(() => guardedOverlay.update(VIEWPORT)).toThrow("content failed");
+      expect(() => guardedOverlay.update(VIEWPORT)).toThrow("layout failed");
       expect(boundary.getCallbackErrors()).toEqual([
-        { kind: "UI floating content", error: "content failed" },
-      ]);
-    });
-
-    it("records a throwing setElements getter when a face loads, then rethrows", () => {
-      const { boundary, guardedOverlay } = guarded();
-      const handle = guardedOverlay.acquire();
-      handle.setElements(() => {
-        throw new Error("content failed");
-      });
-
-      expect(() => guardedOverlay._fontsLoaded(["inter"])).toThrow(
-        "content failed",
-      );
-      expect(boundary.getCallbackErrors()).toEqual([
-        { kind: "UI floating content", error: "content failed" },
+        { kind: "UI floating layout", error: "layout failed" },
       ]);
     });
 
@@ -398,29 +397,59 @@ describe("attachTooltip", () => {
     });
   });
 
-  describe("when the shown elements change without a pending layout", () => {
+  describe("with a maxWidth", () => {
+    /** Content with a width of its own, which Yoga lets overflow a parent. */
+    function makeFixed(width: number, height: number): UIElement {
+      const element = makeContent(width, height);
+      element.yogaNode.setMeasureFunc(null);
+      element.yogaNode.setWidth(width);
+      element.yogaNode.setHeight(height);
+      return element;
+    }
+
+    it("keeps each top-level element within the width it lays out at", () => {
+      makeScene(overlay);
+      const anchor = makeAnchor();
+      const handle = overlay.acquire();
+      const wide = makeFixed(400, 24);
+      const measured = makeContent(300, 24);
+      handle.content.addElement(wide);
+      handle.content.addElement(measured);
+      handle.setReference(() => anchor);
+      handle.setConfig({ placement: "bottom", maxWidth: 200, shift: false });
+      handle.setActive(true);
+      overlay.update(VIEWPORT);
+
+      expect(wide.yogaNode.getComputedWidth()).toBe(200);
+      expect(measured.yogaNode.getComputedWidth()).toBe(200);
+      expect(handle.content.yogaNode.getComputedWidth()).toBe(200);
+      // Centered under the 40 px anchor at the size it draws.
+      expect(handle.container.position.x).toBe(20 - 100);
+    });
+  });
+
+  describe("when the shown elements change", () => {
     function stackOfTwo(): {
-      handle: ReturnType<FloatingOverlay["acquire"]>;
-      a: ReturnType<typeof makeChangingContent>;
-      b: ReturnType<typeof makeChangingContent>;
-      list: UIElement[];
-      y: (c: ReturnType<typeof makeChangingContent>) => number;
+      handle: FloatingHandle;
+      a: UIElement;
+      b: UIElement;
+      y: (element: UIElement) => number;
     } {
       makeScene(overlay);
       const anchor = makeAnchor();
       const handle = overlay.acquire();
-      const a = makeChangingContent();
-      const b = makeChangingContent();
-      const list = [a.element, b.element];
+      const a = makeContent();
+      const b = makeContent();
+      handle.content.addElement(a);
+      handle.content.addElement(b);
       handle.setReference(() => anchor);
-      handle.setElements(() => list);
       handle.setConfig({ placement: "top", shift: false, flip: false });
       handle.setActive(true);
       overlay.update(VIEWPORT);
-      const y = (c: ReturnType<typeof makeChangingContent>): number =>
-        (c.element.displayObject as unknown as { position: { y: number } })
+      const y = (element: UIElement): number =>
+        (element.displayObject as unknown as { position: { y: number } })
           .position.y;
-      return { handle, a, b, list, y };
+      return { handle, a, b, y };
     }
 
     it("restacks and repositions when an element is hidden", () => {
@@ -428,8 +457,7 @@ describe("attachTooltip", () => {
       expect(y(b)).toBe(24);
       const top = handle.container.position.y;
 
-      (a.element.displayObject as unknown as { visible: boolean }).visible =
-        false;
+      a.visible = false;
       overlay.update(VIEWPORT);
 
       expect(y(b)).toBe(0);
@@ -437,18 +465,27 @@ describe("attachTooltip", () => {
     });
 
     it("restacks when an element is removed", () => {
-      const { list, b, y } = stackOfTwo();
-      list.splice(0, 1);
+      const { handle, a, b, y } = stackOfTwo();
+      handle.content.removeElement(a);
       overlay.update(VIEWPORT);
       expect(y(b)).toBe(0);
     });
 
     it("restacks when the elements are reordered", () => {
-      const { list, a, b, y } = stackOfTwo();
-      list.reverse();
+      const { handle, a, b, y } = stackOfTwo();
+      handle.content.insertElementBefore(b, a);
       overlay.update(VIEWPORT);
       expect(y(b)).toBe(0);
       expect(y(a)).toBe(24);
+    });
+
+    it("restacks when an element is added", () => {
+      const { handle, a, b, y } = stackOfTwo();
+      const c = makeContent(80, 10);
+      handle.content.insertElementBefore(c, a);
+      overlay.update(VIEWPORT);
+      expect(y(a)).toBe(10);
+      expect(y(b)).toBe(34);
     });
   });
 
@@ -456,20 +493,20 @@ describe("attachTooltip", () => {
     makeScene(overlay);
     const anchor = makeAnchor();
     const handle = overlay.acquire();
-    const first = makeContent(80, 24) as UIElement & { _destroyed: boolean };
-    const second = makeContent(120, 24) as UIElement & { _destroyed: boolean };
+    const first = makeChangingContent(80, 24).element;
+    const second = makeChangingContent(120, 24).element;
     handle.setReference(() => anchor);
     handle.setConfig({ placement: "bottom" });
 
     handle.setContent(first);
-    expect(first.displayObject.parent).toBe(handle.container);
+    expect(first.displayObject.parent).toBe(handle.content.displayObject);
     handle.setActive(true);
     overlay.update(VIEWPORT);
     expect(handle.container.visible).toBe(true);
 
     handle.setContent(second);
     expect(first._destroyed).toBe(true);
-    expect(second.displayObject.parent).toBe(handle.container);
+    expect(second.displayObject.parent).toBe(handle.content.displayObject);
 
     handle.release();
     expect(second._destroyed).toBe(true);
@@ -478,7 +515,7 @@ describe("attachTooltip", () => {
   it("destroying the overlay destroys content still on a float", () => {
     makeScene(overlay);
     const handle = overlay.acquire();
-    const content = makeContent(80, 24) as UIElement & { _destroyed: boolean };
+    const content = makeChangingContent(80, 24).element;
     handle.setContent(content);
 
     overlay.destroy();
@@ -522,7 +559,8 @@ describe("attachTooltip", () => {
     tip.setActive(true);
     overlay.update(VIEWPORT);
 
-    const bubble = content.displayObject.parent!;
+    // The content sits in the float's column, inside the float's container.
+    const bubble = content.displayObject.parent!.parent!;
     expect(bubble.visible).toBe(true);
     // Positioned from the root's 40×40 geometry:
     // bottom placement y = ref.y(0) + ref.h(40) + offset(6) = 46.
@@ -535,7 +573,8 @@ describe("attachTooltip", () => {
     const content = makeContent();
 
     const tip = attachTooltip(anchor, scene, { content: () => content });
-    const bubble = content.displayObject.parent!;
+    // The content sits in the float's column, inside the float's container.
+    const bubble = content.displayObject.parent!.parent!;
 
     tip.dispose();
 
@@ -560,7 +599,8 @@ describe("attachTooltip", () => {
     const tip = attachTooltip(anchor, scene, { content: () => content });
     tip.setActive(true);
     overlay.update(VIEWPORT);
-    const bubble = content.displayObject.parent!;
+    // The content sits in the float's column, inside the float's container.
+    const bubble = content.displayObject.parent!.parent!;
 
     anchor.destroy();
 

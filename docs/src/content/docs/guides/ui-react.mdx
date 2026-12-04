@@ -51,6 +51,11 @@ By default the React tree renders into the auto-provisioned screen-space
 viewport. Pass `layer: "<name>"` to mount on any layer declared on
 `Scene.layers`.
 
+A tree with several top-level elements, such as a fragment or a banner
+rendered only some of the time, stacks them in a column at their natural
+widths. Adding, removing, reordering or hiding one restacks the others. A
+top-level element's `margin` and `alignSelf` apply within that column.
+
 `setOffset(x, y)` moves a mounted tree without changing its anchor, and
 `offset` reads the current value back:
 

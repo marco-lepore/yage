@@ -20,7 +20,7 @@ import { UIProgressBar } from "./UIProgressBar.js";
 import { UIScrollView } from "./UIScrollView.js";
 import { UISplitText } from "./UISplitText.js";
 import { UIText } from "./UIText.js";
-import { layoutFloat } from "./floating.js";
+import { UIColumnRoot } from "./internal/column-root.js";
 import { getFocusState } from "./focus/FocusState.js";
 import { setUIFocusStyle } from "./internal/focus-outline.js";
 
@@ -212,15 +212,15 @@ describe("placement", () => {
     const first = new UIPanel({ width: 60, height: 20 });
     const second = new UIPanel({ width: 40, height: 10, transformOrigin: 1 });
 
-    expect(layoutFloat([first, second], undefined)).toEqual({
-      width: 60,
-      height: 30,
-    });
+    const column = new UIColumnRoot();
+    column.addElement(first);
+    column.addElement(second);
+
+    expect(column.layout()).toEqual({ width: 60, height: 30 });
 
     expect(display(first).position).toMatchObject({ x: 0, y: 0 });
     expect(display(second).pivot).toMatchObject({ x: 40, y: 10 });
     expect(display(second).position).toMatchObject({ x: 40, y: 30 });
-    first.destroy();
-    second.destroy();
+    column.destroy();
   });
 });

@@ -34,6 +34,8 @@ entity.add(root);
 root.render(<MyComponent />);
 ```
 
+Several top-level elements (a fragment, or siblings rendered conditionally) stack in a column, each at its natural width. Adding, removing, reordering or hiding one restacks the rest, and a top-level element's `margin` and `alignSelf` apply within that column. Suspense hides a waiting subtree through `visible`, so it also leaves the layout.
+
 `root.setOffset(x, y)` moves the tree without touching its anchor, and `root.offset` reads the pair back. Both values must be finite; `NaN` or an infinity throws and names the argument.
 
 Positioning modes (mirror `@yagejs/ui`'s `UISurface`):

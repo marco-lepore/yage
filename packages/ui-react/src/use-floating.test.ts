@@ -7,9 +7,9 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 const { mocks } = vi.hoisted(() => {
   const handle = {
     container: {},
+    content: {},
     setReference: vi.fn(),
     setConfig: vi.fn(),
-    setElements: vi.fn(),
     setActive: vi.fn(),
     bringToFront: vi.fn(),
     release: vi.fn(),
@@ -19,7 +19,6 @@ const { mocks } = vi.hoisted(() => {
 
 vi.mock("./reconciler.js", () => ({
   createPortal: vi.fn(() => null),
-  getRootInstances: vi.fn(() => []),
 }));
 
 import { FloatingOverlayCtx } from "./floating.js";
@@ -76,8 +75,8 @@ describe("useFloating", () => {
     act(() => root.unmount());
   });
 
-  it("shows the portaled roots as the float's content", async () => {
-    const { getRootInstances } = await import("./reconciler.js");
+  it("portals the floating content into the float's content container", async () => {
+    const { createPortal } = await import("./reconciler.js");
     const overlay = {
       acquire: () => mocks.handle,
     };
@@ -86,7 +85,8 @@ describe("useFloating", () => {
     const root = createRoot(container);
 
     function Probe() {
-      useFloating({ open: true });
+      const floating = useFloating({ open: true });
+      floating.renderFloating("tip");
       return null;
     }
 
@@ -99,12 +99,7 @@ describe("useFloating", () => {
         ),
       );
     });
-    const call = mocks.handle.setElements.mock.calls[0] as unknown[];
-    const elements = call[0] as () => unknown[];
-    const portaled = [{}];
-    vi.mocked(getRootInstances).mockReturnValueOnce(portaled as never);
-    expect(elements()).toBe(portaled);
-    expect(getRootInstances).toHaveBeenLastCalledWith(mocks.handle.container);
+    expect(createPortal).toHaveBeenLastCalledWith("tip", mocks.handle.content);
 
     act(() => root.unmount());
   });
