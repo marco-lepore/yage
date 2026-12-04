@@ -7,10 +7,11 @@ import type { Effect, EffectDefinition, EffectHandle } from "@yagejs/renderer";
  * filter system draws a target at the lowest resolution among its filters,
  * so a preset left at the default would render at half density on a 2x
  * screen. "inherit" follows the renderer's resolution instead. Every preset
- * in this package is defined through this function.
+ * in this package is defined through this function; it has its own name so it
+ * is never mistaken for the renderer's `defineEffect`.
  * @internal
  */
-export function defineEffect<H extends EffectHandle, O>(spec: {
+export function definePreset<H extends EffectHandle, O>(spec: {
   name: string;
   factory: (options: O) => Effect<H>;
 }): EffectDefinition<H, O> {

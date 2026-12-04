@@ -1,5 +1,5 @@
 import { targetScale, toFilterRegion } from "./filterTarget.js";
-import { defineEffect } from "./defineEffect.js";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { ZoomBlurFilter } from "pixi-filters";
 import type { Container, FilterSystem, RenderSurface, Texture } from "pixi.js";
@@ -108,7 +108,7 @@ class YageZoomBlurFilter extends ZoomBlurFilter {
 }
 
 /** Radial speed blur centered on a host-local point. */
-export const zoomBlur = defineEffect<ZoomBlurHandle, ZoomBlurOptions>({
+export const zoomBlur = definePreset<ZoomBlurHandle, ZoomBlurOptions>({
   name: "yage:zoomBlur",
   factory: (options) => {
     const filter = new YageZoomBlurFilter(options);

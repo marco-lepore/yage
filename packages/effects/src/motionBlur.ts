@@ -1,6 +1,6 @@
 import { localFilter, scaled } from "./localFilter.js";
 import { validateFinite, validatePoint } from "./validate.js";
-import { defineEffect } from "./defineEffect.js";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { MotionBlurFilter } from "pixi-filters";
 import type { MotionBlurHandle } from "./handles.js";
@@ -25,7 +25,7 @@ export interface MotionBlurOptions {
  * rebases the full vector while preserving the current intensity ratio so
  * an in-flight fade keeps animating against the new direction.
  */
-export const motionBlur = defineEffect<MotionBlurHandle, MotionBlurOptions>({
+export const motionBlur = definePreset<MotionBlurHandle, MotionBlurOptions>({
   name: "yage:motionBlur",
   factory: (options) => {
     let baseVx = validateFinite(

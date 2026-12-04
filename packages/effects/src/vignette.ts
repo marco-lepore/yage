@@ -1,4 +1,4 @@
-import { defineEffect } from "./defineEffect.js";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { CRTFilter } from "pixi-filters";
 import type { VignetteHandle } from "./handles.js";
@@ -18,7 +18,7 @@ export interface VignetteOptions {
  * with all CRT-specific features (scanlines, curvature, noise) zeroed,
  * leaving only the vignette controls active. This avoids a separate shader.
  */
-export const vignette = defineEffect<VignetteHandle, VignetteOptions>({
+export const vignette = definePreset<VignetteHandle, VignetteOptions>({
   name: "yage:vignette",
   factory: (options) => {
     let baseAlpha = options.alpha ?? 0.6;

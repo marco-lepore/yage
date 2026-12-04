@@ -1,6 +1,6 @@
 import { localFilter, scaled } from "./localFilter.js";
 import { validateFinite, validateMinimum } from "./validate.js";
-import { defineEffect } from "./defineEffect.js";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { OutlineFilter } from "pixi-filters";
 import type { OutlineHandle } from "./handles.js";
@@ -24,7 +24,7 @@ export interface OutlineOptions {
  * configured thickness toward 0, which is also what `fadeIn`/`fadeOut`
  * tween.
  */
-export const outline = defineEffect<OutlineHandle, OutlineOptions>({
+export const outline = definePreset<OutlineHandle, OutlineOptions>({
   name: "yage:outline",
   factory: (options) => {
     let thickness = validateMinimum(

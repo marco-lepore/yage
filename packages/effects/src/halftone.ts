@@ -1,5 +1,5 @@
 import { Filter, GlProgram, GpuProgram } from "pixi.js";
-import { defineEffect } from "./defineEffect.js";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import type { HalftoneHandle } from "./handles.js";
 
@@ -233,7 +233,7 @@ class HalftoneFilter extends Filter {
  * `setIntensity` cross-fades the original colour back in at intensity 0, so
  * `fadeIn` ramps the dot grid up and `fadeOut` ramps it back to the source.
  */
-export const halftone = defineEffect<HalftoneHandle, HalftoneOptions>({
+export const halftone = definePreset<HalftoneHandle, HalftoneOptions>({
   name: "yage:halftone",
   factory: (options) => {
     let baseAmount = options.amount ?? 1;

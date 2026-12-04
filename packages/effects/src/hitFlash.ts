@@ -1,5 +1,5 @@
 import { Process } from "@yagejs/core";
-import { defineEffect } from "./defineEffect.js";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { ColorMatrixFilter } from "pixi.js";
 import type { HitFlashHandle } from "./handles.js";
@@ -24,7 +24,7 @@ export interface HitFlashOptions {
  * is animated through `setIntensity`, so `fadeIn`/`fadeOut` work too —
  * `trigger()` is the convenience wrapper for the full up-and-back ramp.
  */
-export const hitFlash = defineEffect<HitFlashHandle, HitFlashOptions>({
+export const hitFlash = definePreset<HitFlashHandle, HitFlashOptions>({
   name: "yage:hitFlash",
   factory: (options) => {
     const opts: Required<HitFlashOptions> = {

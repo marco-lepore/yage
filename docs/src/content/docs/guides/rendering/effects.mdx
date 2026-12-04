@@ -452,6 +452,12 @@ effects preserve that declared margin.
 The presets render at the renderer's resolution, so on a phone or a 2x laptop
 screen an effect is as sharp as the sprite or scene it covers.
 
+The sharper picture costs fill: each pass of a preset now draws
+`devicePixelRatio²` as many pixels as before, four times as many on a 2x
+screen. It shows most on scene-scope presets that cover the whole screen, such
+as `bloom`, `godRay` and `crt`, and most of all on `bloom`, which runs several
+passes.
+
 A filter you build yourself, for `rawFilter` or your own `defineEffect`, renders
 at resolution 1 unless you ask for more, because that is Pixi's default for a
 filter. On a 2x screen it draws at half density and looks soft. When a sprite,

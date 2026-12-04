@@ -197,6 +197,12 @@ own `defineEffect`) renders at resolution 1 unless it opts in. When a target has
 several filters, Pixi draws it at the lowest resolution among them, so one
 game filter left at 1 makes the presets on the same target soft as well.
 
+The sharper picture costs fill: each pass of a preset now draws
+`devicePixelRatio²` as many pixels as before, four times as many on a 2x
+screen. It shows most on scene-scope presets that cover the whole screen, such
+as `bloom`, `godRay` and `crt`, and most of all on `bloom`, which runs several
+passes.
+
 ```ts
 import { BlurFilter } from "pixi.js";
 
