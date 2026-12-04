@@ -137,6 +137,30 @@ describe("setInsert", () => {
       time: 2,
     });
   });
+  it("keeps the makeup trim in step with every later compressor change", () => {
+    audio.setInsert("music", "glue", { threshold: -30 }, { at: 5 });
+    audio.setInsert("music", "glue", { makeupDb: 3 }, { at: 2 });
+    const trim = context.gains[5]!.gain.events;
+    expect(trim.filter((e) => e.time === 2).at(-1)?.value).toBeCloseTo(
+      compressorTrim(-18, 30, 3, 3),
+    );
+    expect(trim.filter((e) => e.time === 5).at(-1)?.value).toBeCloseTo(
+      compressorTrim(-30, 30, 3, 3),
+    );
+  });
+  it("rejects a configuration object as settings before changing anything", () => {
+    const filter = context.filters[0]!;
+    const before = filter.frequency.events.length;
+    expect(() =>
+      audio.setInsert("music", "muffle", {
+        frequency: 500,
+        id: "muffle",
+        type: "filter",
+        kind: "lowpass",
+      } as never),
+    ).toThrow('filter insert "muffle" has no setting "id"');
+    expect(filter.frequency.events).toHaveLength(before);
+  });
   it("holds insert automation while the channel is paused", () => {
     audio.setInsert("music", "muffle", { frequency: 1000 }, { duration: 2 });
     context.currentTime = 1;
@@ -187,6 +211,16 @@ describe("setInsert", () => {
     ).toThrow("compressor settings step, so duration must be 0, got 1");
     expect(() => audio.setMasterInsert("nope", {})).toThrow(
       'AudioManager.setMasterInsert: unknown insert "nope".',
+    );
+    expect(() =>
+      audio.setInsert(
+        "music",
+        "muffle",
+        { frequency: 500, gainDb: -3 },
+        { duration: 1, curve: "exponential" },
+      ),
+    ).toThrow(
+      "an exponential ramp needs positive start and target values, got 0 to -3",
     );
     expect(filter.frequency.events).toHaveLength(before);
     expect(context.compressors[0]!.ratio.value).toBe(3);

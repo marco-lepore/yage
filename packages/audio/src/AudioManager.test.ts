@@ -448,6 +448,26 @@ describe("channel gain", () => {
     expect(audio.getChannelNames()).toEqual(["sfx", "music"]);
     expect(context.gains).toHaveLength(5);
   });
+  it("rejects an exponential ramp from or to 0 before creating anything", () => {
+    for (const call of [
+      () =>
+        audio.setChannelGain("fresh", 0, { duration: 1, curve: "exponential" }),
+      () =>
+        audio.setChannelVolume("fresh", 0, {
+          duration: 1,
+          curve: "exponential",
+        }),
+    ])
+      expect(call).toThrow(
+        "an exponential ramp needs positive start and target values, got 1 to 0.",
+      );
+    audio.setChannelVolume("music", 0);
+    expect(() =>
+      audio.setChannelVolume("music", 1, { duration: 1, curve: "exponential" }),
+    ).toThrow("AudioManager.setChannelVolume: an exponential ramp");
+    expect(audio.getChannelNames()).toEqual(["sfx", "music"]);
+    expect(context.gains).toHaveLength(5);
+  });
   it("disconnects the gain node with its channel", () => {
     audio.createChannel("voice", { gain: 2 });
     const trim = context.gains.at(-1)!;

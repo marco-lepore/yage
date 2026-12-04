@@ -10,7 +10,10 @@ import {
   type SoundMetadata,
 } from "./assets.js";
 import { AudioTimeline } from "./AudioTimeline.js";
-import { automationTiming } from "./internal/Automation.js";
+import {
+  assertExponentialRamp,
+  automationTiming,
+} from "./internal/Automation.js";
 import {
   buildInsert,
   compressorTrim,
@@ -510,6 +513,13 @@ export class AudioManager {
       this.currentTime,
       options,
     );
+    const existing = this._channels.get(name);
+    assertExponentialRamp(
+      "AudioManager.setChannelVolume",
+      timing,
+      this.rampStart(existing, existing?.automation, timing, 1),
+      volume,
+    );
     const state = this._ensureChannel(name);
     this.automateChannel(
       state,
@@ -541,6 +551,13 @@ export class AudioManager {
       "AudioManager.setChannelGain",
       this.currentTime,
       options,
+    );
+    const existing = this._channels.get(name);
+    assertExponentialRamp(
+      "AudioManager.setChannelGain",
+      timing,
+      this.rampStart(existing, existing?.gain, timing, 1),
+      gain,
     );
     const state = this._ensureChannel(name);
     // A channel without a trim node is at unity gain, so 1 changes nothing.
@@ -860,6 +877,24 @@ export class AudioManager {
     return false;
   }
   /**
+   * The value a channel control ramps from at `timing.at`: where its
+   * timeline stands at that time (relative to a pause), or `fallback` for a
+   * control that does not exist yet.
+   */
+  private rampStart(
+    state: ChannelState | undefined,
+    timeline: AudioTimeline | undefined,
+    timing: { at: number },
+    fallback: number,
+  ): number {
+    if (!state || !timeline) return fallback;
+    const at =
+      state.pauseAt === undefined
+        ? timing.at
+        : timing.at - (this.currentTime - state.pauseAt);
+    return timeline.valueAt(at);
+  }
+  /**
    * Write `value` into one of the channel's automated controls. A paused
    * channel books it relative to where its automation stopped.
    */
@@ -941,6 +976,17 @@ export class AudioManager {
       return;
     }
     if (insert.type === "filter") {
+      const at =
+        pauseAt === undefined
+          ? timing.at
+          : timing.at - (this.currentTime - pauseAt);
+      for (const [name, value] of entries)
+        assertExponentialRamp(
+          method,
+          timing,
+          insert.controls.get(name)!.timeline.valueAt(at),
+          value,
+        );
       for (const [name, value] of entries) {
         const control = insert.controls.get(name)!;
         this.automate(pauseAt, control.timeline, control.param, value, timing);
@@ -956,25 +1002,35 @@ export class AudioManager {
       const control = insert.controls.get(name)!;
       this.automate(pauseAt, control.timeline, control.param, value, step);
     }
+    // The trim follows every remaining change of the settings it depends on.
     const at =
       pauseAt === undefined
         ? timing.at
         : timing.at - (this.currentTime - pauseAt);
-    const read = (name: string): number =>
-      insert.controls.get(name)!.timeline.valueAt(at);
-    const trim = insert.controls.get("trim")!;
-    this.automate(
-      pauseAt,
-      trim.timeline,
-      trim.param,
-      compressorTrim(
-        read("threshold"),
-        read("knee"),
-        read("ratio"),
-        read("makeupDb"),
-      ),
-      step,
+    const timelines = ["threshold", "knee", "ratio", "makeupDb"].map(
+      (name) => insert.controls.get(name)!.timeline,
     );
+    const times = [
+      ...new Set([
+        at,
+        ...timelines.flatMap((timeline) =>
+          timeline
+            .events(at)
+            .map((point) => point.at)
+            .filter((time) => time > at),
+        ),
+      ]),
+    ].sort((a, b) => a - b);
+    const trim = insert.controls.get("trim")!;
+    for (const time of times) {
+      const [threshold, knee, ratio, makeupDb] = timelines.map((timeline) =>
+        timeline.valueAt(time),
+      ) as [number, number, number, number];
+      trim.timeline.set(compressorTrim(threshold, knee, ratio, makeupDb), time);
+    }
+    trim.timeline.prune(pauseAt ?? this.currentTime);
+    if (pauseAt === undefined)
+      trim.timeline.apply(trim.param!, this.currentTime);
   }
   private reconcilePauses(): void {
     for (const [name, state] of this._channels) {
