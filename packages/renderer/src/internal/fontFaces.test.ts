@@ -70,6 +70,22 @@ describe("fontFamilyNames", () => {
     ]);
   });
 
+  it("keeps a comma inside a quoted family", () => {
+    expect(fontFamilyNames(`"ACME, Inc.", 'Lora, Book', serif`)).toEqual([
+      "acme, inc.",
+      "lora, book",
+      "serif",
+    ]);
+  });
+
+  it("keeps each array entry whole, commas included", () => {
+    expect(fontFamilyNames(["ACME, Inc.", '"Lora"', "serif"])).toEqual([
+      "acme, inc.",
+      "lora",
+      "serif",
+    ]);
+  });
+
   it("reads an array of families", () => {
     expect(fontFamilyNames(["Inter", "sans-serif"])).toEqual([
       "inter",

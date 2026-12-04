@@ -81,7 +81,25 @@ interface Entry {
 const OVERLAY_LAYER = "ui-overlay";
 const OVERLAY_LAYER_ORDER = 1_000_000;
 const EMPTY_SIZE: Dimensions = { width: 0, height: 0 };
-const NO_ELEMENTS = (): readonly UIElement[] => [];
+const NO_CONTENT: readonly UIElement[] = [];
+const NO_ELEMENTS = (): readonly UIElement[] => NO_CONTENT;
+
+/**
+ * Call a game-supplied getter under the UI error boundary above `owner`, so a
+ * throw is recorded against it before it propagates.
+ */
+function readUICallback<T>(
+  owner: DisplayContainer,
+  kind: string,
+  read: () => T,
+  initial: T,
+): T {
+  let value = initial;
+  runUICallback(owner, kind, () => {
+    value = read();
+  });
+  return value;
+}
 
 /**
  * Whether the float's content changed since its last layout. The shown
@@ -245,7 +263,12 @@ export class FloatingOverlay {
     if (!this.layer) return;
     for (const e of this.entries) {
       if (!e.active) continue;
-      const ref = e.getReference();
+      const ref = readUICallback(
+        e.container,
+        "UI floating reference",
+        e.getReference,
+        null,
+      );
       if (!ref) {
         e.container.visible = false;
         e.dirty = true;
@@ -259,7 +282,12 @@ export class FloatingOverlay {
       }
 
       const triggerRect = this.currentReferenceRect;
-      const elements = e.elements();
+      const elements = readUICallback(
+        e.container,
+        "UI floating content",
+        e.elements,
+        NO_CONTENT,
+      );
       const inputsChanged =
         e.dirty ||
         contentChanged(e, elements) ||
@@ -309,7 +337,13 @@ export class FloatingOverlay {
    */
   _fontsLoaded(families: readonly string[]): void {
     for (const e of this.entries) {
-      for (const element of e.elements()) fontsLoaded(element, families);
+      const elements = readUICallback(
+        e.container,
+        "UI floating content",
+        e.elements,
+        NO_CONTENT,
+      );
+      for (const element of elements) fontsLoaded(element, families);
     }
   }
 

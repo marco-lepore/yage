@@ -84,7 +84,7 @@ const { mocks } = vi.hoisted(() => {
 
 vi.mock("pixi.js", () => ({ Container: mocks.MockContainer }));
 
-import { EventBus } from "@yagejs/core";
+import { ErrorBoundary, EventBus, Logger, LogLevel } from "@yagejs/core";
 import type { EngineEvents } from "@yagejs/core";
 import { FloatingOverlay, FloatingOverlayKey } from "./floating.js";
 import { attachTooltip } from "./attachTooltip.js";
@@ -335,6 +335,67 @@ describe("attachTooltip", () => {
     watched.destroy();
     events.emit("fonts:loaded", { families: ["inter"] });
     expect(fontsLoaded).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a throwing content or reference getter", () => {
+    function guarded(): {
+      boundary: ErrorBoundary;
+      guardedOverlay: FloatingOverlay;
+    } {
+      const boundary = new ErrorBoundary(new Logger({ level: LogLevel.None }));
+      const events = new EventBus<EngineEvents>();
+      return {
+        boundary,
+        guardedOverlay: new FloatingOverlay(boundary, events),
+      };
+    }
+
+    it("records a throwing setElements getter during update, then rethrows", () => {
+      const { boundary, guardedOverlay } = guarded();
+      makeScene(guardedOverlay);
+      const anchor = makeAnchor();
+      const handle = guardedOverlay.acquire();
+      handle.setReference(() => anchor);
+      handle.setElements(() => {
+        throw new Error("content failed");
+      });
+      handle.setActive(true);
+
+      expect(() => guardedOverlay.update(VIEWPORT)).toThrow("content failed");
+      expect(boundary.getCallbackErrors()).toEqual([
+        { kind: "UI floating content", error: "content failed" },
+      ]);
+    });
+
+    it("records a throwing setElements getter when a face loads, then rethrows", () => {
+      const { boundary, guardedOverlay } = guarded();
+      const handle = guardedOverlay.acquire();
+      handle.setElements(() => {
+        throw new Error("content failed");
+      });
+
+      expect(() => guardedOverlay._fontsLoaded(["inter"])).toThrow(
+        "content failed",
+      );
+      expect(boundary.getCallbackErrors()).toEqual([
+        { kind: "UI floating content", error: "content failed" },
+      ]);
+    });
+
+    it("records a throwing setReference getter, then rethrows", () => {
+      const { boundary, guardedOverlay } = guarded();
+      makeScene(guardedOverlay);
+      const handle = guardedOverlay.acquire();
+      handle.setReference(() => {
+        throw new Error("reference failed");
+      });
+      handle.setActive(true);
+
+      expect(() => guardedOverlay.update(VIEWPORT)).toThrow("reference failed");
+      expect(boundary.getCallbackErrors()).toEqual([
+        { kind: "UI floating reference", error: "reference failed" },
+      ]);
+    });
   });
 
   describe("when the shown elements change without a pending layout", () => {

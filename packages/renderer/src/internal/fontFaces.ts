@@ -51,15 +51,36 @@ function normalizeFamily(name: string): string {
 export function fontFamilyNames(
   fontFamily: string | readonly string[],
 ): string[] {
-  const list = typeof fontFamily === "string" ? [fontFamily] : fontFamily;
+  // An array entry is one family, as Pixi quotes each entry whole; a string
+  // is a CSS family list, split at the commas outside quotes.
+  const parts =
+    typeof fontFamily === "string" ? splitFamilyList(fontFamily) : fontFamily;
   const names: string[] = [];
-  for (const entry of list) {
-    for (const part of entry.split(",")) {
-      const name = normalizeFamily(part);
-      if (name !== "") names.push(name);
-    }
+  for (const part of parts) {
+    const name = normalizeFamily(part);
+    if (name !== "") names.push(name);
   }
   return names;
+}
+
+/** Split a CSS family list at the commas that sit outside quotes. */
+function splitFamilyList(list: string): string[] {
+  const parts: string[] = [];
+  let quote: string | null = null;
+  let start = 0;
+  for (let i = 0; i < list.length; i++) {
+    const char = list[i];
+    if (quote !== null) {
+      if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === ",") {
+      parts.push(list.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(list.slice(start));
+  return parts;
 }
 
 /** The families of the faces a `loadingdone` event reports, normalized. */
