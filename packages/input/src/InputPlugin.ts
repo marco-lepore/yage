@@ -14,6 +14,7 @@ import {
   type InputConfig,
   type PointerEventInfo,
   type PointerType,
+  type WheelDeltaMode,
 } from "./types.js";
 import { InputPollSystem } from "./InputPollSystem.js";
 import { InputClearSystem } from "./InputClearSystem.js";
@@ -228,7 +229,11 @@ export class InputPlugin implements Plugin {
         cssY -= rect.top;
       }
       const mapped = mapPointer(cssX, cssY);
-      this.manager._enqueueWheel(we.deltaX, dy, mapped.x, mapped.y);
+      this.manager._enqueueWheel(we.deltaX, dy, mapped.x, mapped.y, {
+        // WheelEvent.deltaMode is one of DOM_DELTA_PIXEL/LINE/PAGE (0, 1, 2).
+        deltaMode: we.deltaMode as WheelDeltaMode,
+        timeStamp: we.timeStamp,
+      });
     };
     pointerTarget.addEventListener(
       "wheel",

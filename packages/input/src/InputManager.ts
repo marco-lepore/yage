@@ -18,6 +18,8 @@ import type {
   PointerEventInfo,
   PointerInfo,
   PointerType,
+  WheelDeltaMode,
+  WheelInfo,
   PressRepeatOptions,
   RebindOptions,
   RebindResult,
@@ -63,7 +65,14 @@ type BufferedInputEvent =
       generation: number;
       hadActivePress: boolean;
     }
-  | { kind: "wheel"; dx: number; dy: number; screenX: number; screenY: number };
+  | {
+      kind: "wheel";
+      dx: number;
+      dy: number;
+      screenX: number;
+      screenY: number;
+      info: WheelInfo;
+    };
 
 interface QueuedPointerState {
   generation: number;
@@ -357,7 +366,9 @@ export class InputManager {
     string,
     Array<(name: string) => void>
   >();
-  private wheelListeners: Array<(dx: number, dy: number) => void> = [];
+  private wheelListeners: Array<
+    (dx: number, dy: number, info: WheelInfo) => void
+  > = [];
   /** Real-pad axis values keyed by `${padIndex}:${axisKey}`. */
   private gamepadAxisState = new Map<string, number>();
   /** Synthetic axis values for fireGamepadAxis injection (test path). */
@@ -1388,10 +1399,12 @@ export class InputManager {
 
   /**
    * Subscribe to scroll-wheel events. Receives raw `deltaX`/`deltaY` (already
-   * sign-flipped by `InputConfig.wheelInvertY` if set). Fires regardless of
-   * {@link consumeWheel} — it only gates action edges. Returns a disposer.
+   * sign-flipped by `InputConfig.wheelInvertY` if set) and the event's
+   * {@link WheelInfo}: the unit of the deltas (`deltaMode`) and when the
+   * event was created (`timeStamp`). Fires regardless of {@link consumeWheel}
+   * — it only gates action edges. Returns a disposer.
    */
-  onWheel(fn: (dx: number, dy: number) => void): () => void {
+  onWheel(fn: (dx: number, dy: number, info: WheelInfo) => void): () => void {
     this.wheelListeners.push(fn);
     return () => {
       const idx = this.wheelListeners.indexOf(fn);
@@ -1700,9 +1713,32 @@ export class InputManager {
 
   /** Public wrapper for synthetic wheel input. Applies sync, including
    * action edges and `onWheel` listener notification — matching the DOM path
-   * so tests and inspector probes drive the full surface. */
-  fireWheel(dx: number, dy: number): void {
-    this.dispatchWheel(dx, dy);
+   * so tests and inspector probes drive the full surface. `info.timeStamp`
+   * is required and means what a browser event's does: milliseconds on the
+   * page's `performance.now()` clock. `info.deltaMode` defaults to pixels
+   * (`0`).
+   *
+   * @throws when `info.deltaMode` is not 0, 1 or 2, or `info.timeStamp` is
+   * not finite.
+   */
+  fireWheel(
+    dx: number,
+    dy: number,
+    info: { deltaMode?: WheelDeltaMode; timeStamp: number },
+  ): void {
+    const deltaMode = info.deltaMode ?? 0;
+    if (deltaMode !== 0 && deltaMode !== 1 && deltaMode !== 2) {
+      throw new Error(
+        `InputManager.fireWheel: deltaMode must be 0, 1 or 2, got ${String(deltaMode)}`,
+      );
+    }
+    const timeStamp = info.timeStamp;
+    if (!Number.isFinite(timeStamp)) {
+      throw new Error(
+        `InputManager.fireWheel: timeStamp must be a finite number of milliseconds, got ${timeStamp}`,
+      );
+    }
+    this.dispatchWheel(dx, dy, { deltaMode, timeStamp });
   }
 
   private makeSyntheticInfo(
@@ -2646,8 +2682,14 @@ export class InputManager {
   }
 
   /** @internal */
-  _enqueueWheel(dx: number, dy: number, screenX = 0, screenY = 0): void {
-    this.inputQueue.push({ kind: "wheel", dx, dy, screenX, screenY });
+  _enqueueWheel(
+    dx: number,
+    dy: number,
+    screenX: number,
+    screenY: number,
+    info: WheelInfo,
+  ): void {
+    this.inputQueue.push({ kind: "wheel", dx, dy, screenX, screenY, info });
   }
 
   /**
@@ -2684,7 +2726,13 @@ export class InputManager {
           );
           break;
         case "wheel":
-          this.dispatchWheel(event.dx, event.dy, event.screenX, event.screenY);
+          this.dispatchWheel(
+            event.dx,
+            event.dy,
+            event.info,
+            event.screenX,
+            event.screenY,
+          );
           break;
       }
     }
@@ -2803,6 +2851,7 @@ export class InputManager {
   private dispatchWheel(
     dx: number,
     dy: number,
+    info: WheelInfo,
     screenX?: number,
     screenY?: number,
   ): void {
@@ -2813,7 +2862,7 @@ export class InputManager {
     this.wheelClaims.push(autoConsumed);
     this._callListeners(
       this.wheelListeners,
-      (fn) => fn(dx, dy),
+      (fn) => fn(dx, dy, info),
       "Wheel listener",
       "wheel",
     );

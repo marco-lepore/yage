@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Vec2, ErrorBoundary, Logger, LogLevel } from "@yagejs/core";
 import { InputManager } from "./InputManager.js";
-import type { PointerInfo } from "./types.js";
+import type { PointerInfo, WheelInfo } from "./types.js";
 import { setTestActionHeld } from "./test-action-source.js";
 
 describe("InputManager", () => {
@@ -1379,12 +1379,42 @@ describe("InputManager", () => {
     it("lets a wheel listener claim only its current event", () => {
       const stop = input.onWheel(() => input.consumeWheel());
 
-      input.fireWheel(0, 10);
+      input.fireWheel(0, 10, { timeStamp: 0 });
       expect(input.isJustPressed("scroll")).toBe(false);
 
       stop();
-      input.fireWheel(0, 10);
+      input.fireWheel(0, 10, { timeStamp: 0 });
       expect(input.isJustPressed("scroll")).toBe(true);
+    });
+
+    it("passes fireWheel's info to listeners, defaulting to pixels", () => {
+      const seen: WheelInfo[] = [];
+      input.onWheel((_dx, _dy, info) => seen.push(info));
+
+      input.fireWheel(0, 10, { timeStamp: 1234 });
+      input.fireWheel(0, 3, { deltaMode: 1, timeStamp: 50 });
+
+      expect(seen).toEqual([
+        { deltaMode: 0, timeStamp: 1234 },
+        { deltaMode: 1, timeStamp: 50 },
+      ]);
+    });
+
+    it("requires a timeStamp in fireWheel's info", () => {
+      // @ts-expect-error a synthetic wheel event names its browser event time
+      expect(() => input.fireWheel(0, 10, {})).toThrow(
+        "InputManager.fireWheel: timeStamp must be a finite number of milliseconds, got undefined",
+      );
+    });
+
+    it("throws for a bad fireWheel deltaMode or timeStamp", () => {
+      expect(() =>
+        input.fireWheel(0, 1, { deltaMode: 3 as unknown as 0, timeStamp: 0 }),
+      ).toThrow("InputManager.fireWheel: deltaMode must be 0, 1 or 2, got 3");
+      expect(() => input.fireWheel(0, 1, { timeStamp: NaN })).toThrow(
+        "InputManager.fireWheel: timeStamp must be a finite number of milliseconds, got NaN",
+      );
+      expect(input.isJustPressed("scroll")).toBe(false);
     });
 
     it("throws when consumeWheel is called outside a wheel listener", () => {
@@ -1394,7 +1424,7 @@ describe("InputManager", () => {
     });
 
     it("records wheel action edges for buffered-press queries", () => {
-      input.fireWheel(0, 10);
+      input.fireWheel(0, 10, { timeStamp: 0 });
 
       expect(input.consumeBufferedPress("scroll", 0.1)).toBe(true);
     });
@@ -1409,11 +1439,11 @@ describe("InputManager", () => {
         if (nested) return;
         input.consumeWheel();
         nested = true;
-        input.fireWheel(10, 0);
+        input.fireWheel(10, 0, { timeStamp: 0 });
         nested = false;
       });
 
-      input.fireWheel(0, 10);
+      input.fireWheel(0, 10, { timeStamp: 0 });
 
       expect(input.isJustPressed("outer")).toBe(false);
       expect(input.isJustPressed("nested")).toBe(true);
@@ -1428,12 +1458,12 @@ describe("InputManager", () => {
       input.onWheel(() => {
         if (nested) return;
         nested = true;
-        input.fireWheel(10, 0);
+        input.fireWheel(10, 0, { timeStamp: 0 });
         nested = false;
         input.consumeWheel();
       });
 
-      expect(() => input.fireWheel(0, 10)).not.toThrow();
+      expect(() => input.fireWheel(0, 10, { timeStamp: 0 })).not.toThrow();
       expect(input.isJustPressed("outer")).toBe(false);
       expect(input.isJustPressed("nested")).toBe(true);
     });
@@ -2813,7 +2843,7 @@ describe("InputManager", () => {
       });
       input.onWheel(() => calls.push("after"));
 
-      expect(() => input.fireWheel(0, 1)).toThrow("boom");
+      expect(() => input.fireWheel(0, 1, { timeStamp: 0 })).toThrow("boom");
       expect(calls).toEqual(["before"]);
       expect(boundary.getCallbackErrors()).toHaveLength(1);
       expect(boundary.getCallbackErrors()[0]).toMatchObject({

@@ -24,6 +24,7 @@ const CustomRendererKey = new ServiceKey<{ canvas: HTMLCanvasElement }>(
 import { DebugRegistryKey } from "@yagejs/debug/api";
 import { InputPlugin } from "./InputPlugin.js";
 import { InputManagerKey } from "./types.js";
+import type { WheelInfo } from "./types.js";
 import { InputManager } from "./InputManager.js";
 
 /**
@@ -598,6 +599,27 @@ describe("InputPlugin", () => {
     expect(manager.isPressed("rightClick")).toBe(true);
     window.dispatchEvent(new PointerEvent("pointerup", { button: 2 }));
     manager._drainInputQueue();
+  });
+
+  it("passes a wheel event's deltaMode and timeStamp to onWheel listeners", () => {
+    context = createContext();
+    plugin = new InputPlugin({ wheelInvertY: true });
+    plugin.install(context);
+    const manager = context.resolve(InputManagerKey);
+    const seen: Array<[number, number, WheelInfo]> = [];
+    manager.onWheel((dx, dy, info) => seen.push([dx, dy, info]));
+
+    const events = [0, 1, 2].map(
+      (deltaMode) => new WheelEvent("wheel", { deltaY: 3, deltaMode }),
+    );
+    for (const event of events) document.dispatchEvent(event);
+    manager._drainInputQueue();
+
+    expect(seen.map(([, , info]) => info.deltaMode)).toEqual([0, 1, 2]);
+    expect(seen.map(([, , info]) => info.timeStamp)).toEqual(
+      events.map((event) => event.timeStamp),
+    );
+    expect(seen[0]?.slice(0, 2)).toEqual([0, -3]);
   });
 
   it("calls preventDefault on keyup for configured keys", () => {

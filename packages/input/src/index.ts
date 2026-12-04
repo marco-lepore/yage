@@ -29,4 +29,6 @@ export type {
   PointerPositionOptions,
   PointerType,
   InputActionSource,
+  WheelDeltaMode,
+  WheelInfo,
 } from "./types.js";
