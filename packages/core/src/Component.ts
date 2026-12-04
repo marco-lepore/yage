@@ -1,5 +1,4 @@
-import { ServiceKey } from "./EngineContext.js";
-import type { EngineContext } from "./EngineContext.js";
+import type { EngineContext, ServiceKey } from "./EngineContext.js";
 import type { Entity } from "./Entity.js";
 import type { EngineEvents } from "./EventBus.js";
 import type { EventSource, EventToken } from "./EventToken.js";
@@ -11,17 +10,7 @@ import type { StateDefinitions, StateMachineOptions } from "./StateMachine.js";
 import { LoggerKey, ErrorBoundaryKey, EventBusKey } from "./EngineContext.js";
 import { isolate } from "./internal/isolate.js";
 import { lazyRefPrototype } from "./internal/lazyRef.js";
-
-/** The slice of `@yagejs/input`'s `InputManager` that {@link Component.listenAction} uses. */
-interface ActionListenerSource {
-  onAction(name: string, fn: (name: string) => void): () => void;
-}
-
-// @yagejs/input owns this service id (`InputManagerKey`). Re-declared here so
-// core can offer `listenAction` without a runtime dependency on input.
-const InputManagerRuntimeKey = new ServiceKey<ActionListenerSource>(
-  "inputManager",
-);
+import { InputManagerRuntimeKey } from "./internal/inputManager.js";
 
 /**
  * Base class for all components.
@@ -281,12 +270,13 @@ export abstract class Component {
   }
 
   /**
-   * Run `handler` on each press of an input action (`@yagejs/input`), while
-   * this component's scene is not paused, and unsubscribe on removal. A press
-   * that arrives while the scene is paused (a pause menu above it with
-   * `pauseBelow`, the host inactive, or `scene.paused`) is skipped, not
-   * delivered on resume. Throws when the entity is not in a scene or when
-   * `InputPlugin` is not installed.
+   * Run `handler` on each press of an input action (`@yagejs/input`) while
+   * this component would update: it is effectively enabled (enabled, on an
+   * active entity) and its scene is not paused. Unsubscribes on removal. A
+   * press that arrives while the component is disabled or its scene is paused
+   * (a pause menu above it with `pauseBelow`, the host inactive, or
+   * `scene.paused`) is skipped, not delivered later. Throws when the entity is
+   * not in a scene or when `InputPlugin` is not installed.
    *
    * ```ts
    * this.listenAction("jump", () => this.jump());
@@ -305,7 +295,7 @@ export abstract class Component {
       );
     }
     const unsub = input.onAction(action, (name) => {
-      if (!scene.isPaused) handler(name);
+      if (this.effectiveEnabled && !scene.isPaused) handler(name);
     });
     this.addCleanup(unsub);
   }

@@ -1,4 +1,10 @@
-import { Component, Engine, ErrorBoundaryKey, Scene } from "@yagejs/core";
+import {
+  Component,
+  Engine,
+  ErrorBoundaryKey,
+  Scene,
+  SceneManagerKey,
+} from "@yagejs/core";
 import { describe, expect, it } from "vitest";
 import { InputPlugin } from "./InputPlugin.js";
 import { InputManagerKey } from "./types.js";
@@ -55,6 +61,33 @@ describe("Component.listenAction with InputPlugin", () => {
     await engine.scenes.pop();
     press();
     expect(jumper.jumps).toBe(2);
+    engine.destroy();
+  });
+
+  it("does not hand the press that closes a pause menu to the paused scene", async () => {
+    const { engine, press } = await start();
+    const level = new Level();
+    await engine.scenes.push(level);
+    const jumper = level.spawn("player").add(new Jumper());
+
+    class CloseOnJump extends Component {
+      onAdd() {
+        this.listenAction("jump", () => {
+          void this.use(SceneManagerKey).pop();
+        });
+      }
+    }
+    const menu = new PauseMenu();
+    await engine.scenes.push(menu);
+    menu.spawn("menu").add(new CloseOnJump());
+
+    press();
+    await Promise.resolve();
+    expect(engine.scenes.active).toBe(level);
+    expect(jumper.jumps).toBe(0);
+
+    press();
+    expect(jumper.jumps).toBe(1);
     engine.destroy();
   });
 

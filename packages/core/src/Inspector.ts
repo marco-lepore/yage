@@ -26,6 +26,8 @@ import {
   type RendererUIHit,
 } from "./RendererAdapter.js";
 import { SceneTimeKey } from "./SceneTime.js";
+import { InputManagerRuntimeKey } from "./internal/inputManager.js";
+import type { InputManagerRuntime } from "./internal/inputManager.js";
 import {
   assertDriveMaxFrames,
   DEFAULT_DRIVE_MAX_FRAMES,
@@ -104,7 +106,7 @@ class DriveBudgetExceededError extends Error {
 }
 
 // Duplicate service keys locally to avoid runtime deps on optional packages.
-const InputManagerRuntimeKey = new ServiceKey<InputManagerLike>("inputManager");
+// The input manager's key is shared with Component.listenAction.
 const PhysicsWorldManagerRuntimeKey = new ServiceKey<PhysicsWorldManagerLike>(
   "physicsWorldManager",
 );
@@ -196,20 +198,6 @@ interface ResolvedPointerTarget {
   adapter: PointerCapableAdapter;
   point: { x: number; y: number };
   hit: InspectorPointerHit;
-}
-
-interface InputManagerLike {
-  fireKeyDown(code: string): void;
-  fireKeyUp(code: string): void;
-  firePointerMove(x: number, y: number, opts?: InspectorPointerOpts): void;
-  firePointerDown(button?: 0 | 1 | 2, opts?: InspectorPointerOpts): void;
-  firePointerUp(button?: 0 | 1 | 2, opts?: { id?: number }): void;
-  /** `code` is a gamepad code string (e.g. `"GamepadA"`, `"GamepadLT"`). */
-  fireGamepadButton(code: string, pressed: boolean): void;
-  fireGamepadAxis(side: InspectorGamepadAxisKey, value: number): void;
-  fireAction(name: string): void;
-  clearAll(): void;
-  snapshotState(): InputStateSnapshot;
 }
 
 interface PhysicsWorldManagerLike {
@@ -1830,7 +1818,7 @@ export class Inspector {
     return this.timeController;
   }
 
-  private requireInputManager(): InputManagerLike {
+  private requireInputManager(): InputManagerRuntime {
     const input = this.engine.context.tryResolve(InputManagerRuntimeKey);
     if (!input) {
       throw new Error("Inspector.input requires InputPlugin to be active.");
