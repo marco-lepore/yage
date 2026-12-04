@@ -103,6 +103,14 @@ describe("sends", () => {
     expect(() => audio.createChannel("bad", { sends: { sfx: NaN } })).toThrow(
       'send to "sfx" must be a finite number from 0 to 4, got NaN',
     );
+    expect(() =>
+      audio.setChannelSend("sfx", "reverb", 1, {
+        duration: 1,
+        curve: "exponential",
+      }),
+    ).toThrow(
+      "an exponential ramp needs positive start and target values, got 0 to 1",
+    );
     expect(context.gains).toHaveLength(count);
     expect(audio.getChannelNames()).not.toContain("bad");
   });

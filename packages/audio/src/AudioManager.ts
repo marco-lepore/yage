@@ -487,6 +487,13 @@ export class AudioManager {
         );
       if (level === 0) return;
     }
+    const source = this._channels.get(name);
+    assertExponentialRamp(
+      "AudioManager.setChannelSend",
+      timing,
+      this.rampStart(source, existing?.level, timing, 0),
+      level,
+    );
     const state = this._ensureChannel(name);
     const send = existing ?? this.ensureSend(state, target, 0);
     this.automateChannel(state, send.level, send.node.gain, level, timing);
