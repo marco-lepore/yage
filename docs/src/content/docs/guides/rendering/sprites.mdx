@@ -686,6 +686,12 @@ The rules that make this safe:
 - Registering a key that collides with a loaded asset's path throws;
   re-registering your own key replaces the entry (components built earlier
   keep the old texture instance).
+- Release a key with the texture you registered under it:
+  `unregisterTexture(key, texture)` removes the key only while it still holds
+  that texture, and returns whether it did. The example below shows why. A
+  development build logs a warning when `unregisterTexture(key)` without a
+  texture removes a key that was registered again with a different texture,
+  because that call removes the newer owner's texture.
 - Never call `update()` on the `source` of a texture from `createTexture`.
   The re-upload writes an empty image over the baked pixels and the texture
   stays blank. The renderer keeps the drawing itself, so the texture does come
@@ -694,6 +700,46 @@ The rules that make this safe:
   Without one the texture measures the drawn bounds and starts at the top-left
   of the drawing, so the four circles above would bake into a 114 x 24 texture
   whose 32-pixel cells sit 10 pixels off the circles.
+
+### Releasing a key another owner may hold
+
+When `replace` swaps a scene for a fresh instance of the same scene with a
+transition, such as a fade, both instances stay on the stack while the
+transition runs. The new instance's `onEnter` runs before the old instance's
+`onExit`, so both register the same keys. If the old instance called
+`unregisterTexture(key)`, it would remove the new instance's texture and the
+next sprite built from that key would throw. Passing the texture removes the
+key only while it is still yours:
+
+```typescript
+import { Scene } from "@yagejs/core";
+import {
+  registerTexture,
+  RendererKey,
+  unregisterTexture,
+  type TextureResource,
+} from "@yagejs/renderer";
+
+class FightScene extends Scene {
+  readonly name = "fight";
+  private stroke: TextureResource | undefined;
+
+  onEnter() {
+    const renderer = this.context.resolve(RendererKey);
+    this.stroke = renderer.createTexture((g) =>
+      g.rect(0, 0, 64, 4).fill(0xffffff),
+    );
+    registerTexture("fight.stroke", this.stroke);
+  }
+
+  onExit() {
+    if (!this.stroke) return;
+    // Leaves the key alone if the next FightScene already registered its own.
+    unregisterTexture("fight.stroke", this.stroke);
+    this.stroke.destroy();
+  }
+}
+```
 
 A runtime texture also works as a fill for a procedural shape, where it tiles
 across the shape — see [texture fills](/guides/rendering/graphics/#texture-fills).
