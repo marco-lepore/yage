@@ -55,8 +55,9 @@ missing`) rather than blaming an unrelated property.
 
 An entity subclass assembles components. The game logic goes in those
 components: `update()`, `fixedUpdate()`, event handlers, and methods. An
-`Entity` subclass cannot declare `update()` or `fixedUpdate()`; both are typed
-`never`. For cleanup when the entity goes away, an entity subclass can declare
+`Entity` subclass cannot declare `update()` or `fixedUpdate()`, or the
+component hooks `onAdd()`, `onEnable()` and `onDisable()`; all five are typed
+`never`, because nothing calls them on an entity. For cleanup when the entity goes away, an entity subclass can declare
 `onDestroy()`, which runs at the end-of-frame flush after `destroy()` and when
 the scene exits.
 

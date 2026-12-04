@@ -54,7 +54,10 @@ An entity subclass has no per-frame hook. `update` and `fixedUpdate` are typed
 as `never` on `Entity`, so a subclass that declares either name fails to
 compile. The per-frame pass ticks the components an entity holds, which is
 where per-frame logic goes. `Scene` carries the same two declarations, for the
-same reason.
+same reason. The component hooks `onAdd`, `onEnable` and `onDisable` are typed
+`never` on `Entity` too: nothing calls them on an entity, so declaring one on a
+subclass fails to compile instead of silently never running. An entity's own
+hooks are `setup`, `onAcquire`, `onRelease` and `onDestroy`.
 
 ### Adding and Querying Components
 
