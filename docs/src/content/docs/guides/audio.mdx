@@ -387,6 +387,11 @@ A limiter is a compressor with a high ratio, no knee and a fast attack. It
 keeps the output close to its threshold, but it is not a true-peak limiter:
 a very fast transient can still pass slightly over it.
 
+Master inserts come before the master volume and `master.gain`. A
+`master.gain` above 1 raises the level after the limiter, so the output can go
+past the limiter's threshold and clip. Keep it at 1 or below when the master
+has a limiter.
+
 A channel paused with `pauseChannel` holds its insert ramps until it resumes,
 like its volume. A setting the insert does not have, a value out of range, an
 unknown channel or an unknown insert id throws before anything changes.
@@ -444,10 +449,11 @@ with the same `at`, `duration` and `curve` options as `setChannelVolume`, and
 `getChannelSend(name, target)` reads it. A channel in the configuration can
 send to a channel configured after it.
 
-Changing the impulse does not cut the reverb off. The new impulse loads into a
-convolver of its own, and the old and new reverbs crossfade over the
-`duration` you pass. Without a duration the switch is instant and can click.
-Changes booked for later times each keep their own impulse until their turn.
+Changing the impulse does not cut the reverb off. The old reverb keeps
+sounding and crossfades to the new one over the `duration` you pass. Without a
+duration the switch is instant and can click. Changes booked for later times
+each play their own impulse when their turn comes, and setting the impulse the
+insert is already changing to does nothing.
 
 A send to an unknown channel, a level outside 0 to 4, or a send that would
 feed a channel back into itself, directly or through parents and other sends,
@@ -691,6 +697,12 @@ perceptual loudness, or musical quality. Rendering covers the supplied plan;
 it cannot reconstruct gameplay parameter changes that were never recorded.
 Native rendering can differ by small floating-point amounts between runs or
 browsers, so compare measurements with a numerical tolerance.
+
+A render runs at 44100 samples per second unless you pass `sampleRate`. A
+convolver impulse must match that rate, and a sound decoded for the live
+audio context has the device's rate, often 48000. When the mix has a
+convolver with a loaded impulse, pass the live rate, `sampleRate:
+audio.sampleRate`, or the render throws the sample-rate error.
 
 `audio.getDiagnostics()` reports context state, current time, active and booked
 voices, scheduler count, late starts, channels (with their volume and gain) and

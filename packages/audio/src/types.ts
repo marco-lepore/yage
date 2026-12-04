@@ -220,7 +220,7 @@ export interface AudioInsertDiagnostics {
   readonly type: ChannelInsert["type"];
   /** A compressor's current gain reduction in dB (0 or negative). */
   readonly reduction?: number;
-  /** A convolver's current impulse alias, if it has one. */
+  /** A convolver's most recently booked impulse alias, if it has one. */
   readonly impulse?: string;
 }
 /** Snapshot returned by `AudioManager.getDiagnostics`. */
