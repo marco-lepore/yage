@@ -211,8 +211,8 @@ audio.outputLatency; // seconds from audio clock to speakers; 0 offline
   `createChannel(name, { gain })`, configured channels
   and `master.gain` validate the same range.
 - `getDiagnostics().channels[i].gain`: current gain.
-- `dbToGain(db)`: `10 ** (db / 20)`; `-Infinity` → 0; throws for `NaN` and
-  `Infinity`. `gainToDb(gain)`: `20 * log10(gain)`; 0 → `-Infinity`; throws for
+- `dbToGain(db)`: `10 ** (db / 20)`; `-Infinity` → 0; throws for `NaN`,
+  `Infinity` and values whose gain is not finite (above about 6000 dB). `gainToDb(gain)`: `20 * log10(gain)`; 0 → `-Infinity`; throws for
   a negative or non-finite gain.
 - `outputLatency`: `AudioContext.outputLatency`, else `baseLatency`, else 0
   (offline renders report 0). Add it to `currentTime` to time a visual to what
@@ -224,7 +224,9 @@ audio.outputLatency; // seconds from audio clock to speakers; 0 offline
 
 A channel's signal path: voices and child channels → `inserts` in order →
 volume × gain → mute → parent channel (or master). Master: channels →
-`master.inserts` → `masterVolume × master.gain` → output. A channel without
+`master.inserts` → `masterVolume × master.gain` → output. `master.gain` above
+1 comes after a master limiter, so it can push the output past the limiter's
+threshold and clip. A channel without
 inserts builds no extra nodes. The chain is fixed when the channel is created;
 `setInsert` changes settings.
 
@@ -288,7 +290,7 @@ audio.setMasterInsert("limiter", { threshold: -2 });
   settings step at `at`; a non-zero `duration` throws. A paused channel holds
   the change until it resumes. `setMasterInsert(id, values, automation?)` is
   the same for master inserts.
-- Authored errors before any node or change: duplicate or empty insert id,
+- Authored errors before anything changes: duplicate or empty insert id,
   unknown type or kind, missing required setting, a setting the insert type
   does not have, out of range or non-finite (`AudioManager.setInsert: filter
 insert "muffle": frequency must be a finite number from 0 to 22050, got
@@ -334,23 +336,25 @@ audio.setInsert("reverb", "room", { impulse: Cave }, { duration: 0.8 }); // cros
   rules as `setChannelVolume`; creates an unknown source channel. Throws for an
   unknown target (`AudioManager.setChannelSend: unknown target channel "x".`),
   a level outside 0–4, or a send that would feed the source back into itself
-  through parent and send edges, before any node is created. A level of 0 on a
-  send that does not exist creates nothing.
+  through parent and send edges, before anything changes. A level of 0 on a
+  send that does not exist does nothing (no channel, no send).
 - `ChannelConfig.sends` targets must be configured or already exist; a
   configured cycle throws `AudioManager: channel sends form a cycle: a -> b ->
-a.` before any node.
+a.` before anything changes.
 - Removing a channel removes its sends and every send into it.
 - `ConvolverInsert.impulse?: SoundRef`: a registered buffer whose sample rate
   equals the context's (`audio.sampleRate`), else an authored error; without
   one the insert is silent. `AudioPlugin` builds the graph at install, before
   any scene preloads, so a configured `impulse` must be added with
   `registerSound` first; a preloaded impulse is set with `setInsert`. `setInsert(channel, id, { impulse }, automation?)`
-  loads it into a new convolver and crossfades linearly over `duration` (a
-  zero duration switches at once and can click). Changes booked at different
-  times each keep their own impulse; convolvers that have faded out are
-  dropped at the next change.
+  crossfades linearly from the current reverb to the new one over `duration`
+  (a zero duration switches at once and can click). The old reverb keeps
+  sounding until its fade ends, and changes booked for different times each
+  play their own impulse. Booking the impulse already booked last does
+  nothing.
 - `getDiagnostics().channels[i].sends`: `{ [target]: level }`; a convolver's
-  insert entry carries `impulse` (its alias).
+  insert entry carries `impulse`, the alias most recently booked (its fade may
+  not have started yet).
 
 ## Ducking
 
@@ -541,6 +545,11 @@ clippedSamples (absolute value >= 1), nonFiniteSamples. These are sample metrics
 not true peak or standardized loudness. Only the supplied plan is reproduced.
 Native rendering can differ by small floating-point amounts between runs or
 browsers; compare measurements with a numerical tolerance.
+
+`sampleRate` defaults to 44100. A convolver impulse must match the render's
+rate, and a file decoded for the live context has the device's rate (often
+48000): pass `sampleRate: audio.sampleRate` (the live manager's rate) or the
+render throws the sample-rate error.
 
 ## Custom automation and pause-aware sequencing
 

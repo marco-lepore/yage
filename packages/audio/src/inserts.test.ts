@@ -148,6 +148,30 @@ describe("setInsert", () => {
       compressorTrim(-30, 30, 3, 3),
     );
   });
+  it("rejects inherited object keys as settings", () => {
+    const filter = context.filters[0]!;
+    const before = filter.frequency.events.length;
+    expect(() =>
+      audio.setInsert("music", "muffle", { toString: 3 } as never),
+    ).toThrow('filter insert "muffle" has no setting "toString"');
+    expect(() =>
+      audio.setInsert("music", "glue", { constructor: 3 } as never),
+    ).toThrow('compressor insert "glue" has no setting "constructor"');
+    expect(() =>
+      audio.createChannel("bad", {
+        inserts: [
+          {
+            id: "lp",
+            type: "filter",
+            kind: "lowpass",
+            frequency: 500,
+            toString: 3,
+          } as never,
+        ],
+      }),
+    ).toThrow('filter insert "lp" has no setting "toString"');
+    expect(filter.frequency.events).toHaveLength(before);
+  });
   it("rejects a configuration object as settings before changing anything", () => {
     const filter = context.filters[0]!;
     const before = filter.frequency.events.length;

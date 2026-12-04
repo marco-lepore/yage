@@ -24,11 +24,11 @@ import {
   type DuckState,
 } from "./internal/ducks.js";
 import {
+  aliasOf,
+  applyInsertValues,
   buildInsert,
-  compressorTrim,
-  addConvolverVoice,
   dropSilentVoices,
-  impulseBuffer,
+  insertControls,
   validateInsertValues,
   validateInserts,
   type InsertState,
@@ -80,9 +80,9 @@ interface ChannelState {
   inserts: InsertState[];
   /** The volume fader. */
   node: GainNode;
-  /** The authored gain, created once the channel's gain leaves 1. */
-  trim: GainNode | undefined;
-  /** Gain stages between the fader and the mute: the trim and the ducks. */
+  /** The authored gain node, created once the channel's gain leaves 1. */
+  gainNode: GainNode | undefined;
+  /** Gain stages between the fader and the mute: the gain node and the ducks. */
   stages: GainNode[];
   /** Duck stages by rule id; `null` holds `duck()` calls. */
   ducks: Map<string | null, DuckStage>;
@@ -105,8 +105,6 @@ interface SendState {
 }
 /** Largest send level: +12 dB. */
 const MAX_SEND = 4;
-const aliasOf = (ref: SoundRef): string =>
-  typeof ref === "string" ? ref : ref.path;
 
 /**
  * Plays sounds through named channels on one Web Audio context. `AudioPlugin`
@@ -451,7 +449,7 @@ export class AudioManager {
       input: inserts[0]?.input ?? node,
       inserts,
       node,
-      trim: undefined,
+      gainNode: undefined,
       stages: [],
       ducks: new Map(),
       mute,
@@ -465,7 +463,7 @@ export class AudioManager {
       shared: new Map(),
       pauseListeners: new Set(),
     };
-    if (gain !== 1) this.ensureTrim(state);
+    if (gain !== 1) this.ensureGainNode(state);
     this._channels.set(name, state);
     for (const rule of this.duckRules.values())
       if (rule.targets.includes(name)) this.ensureDuckStage(state, rule.id);
@@ -507,8 +505,9 @@ export class AudioManager {
    * Send part of a channel's output to another channel, such as a shared
    * reverb, now or ramped with automation options. `level` is a linear gain
    * from 0 to 4 (+12 dB), taken after the channel's volume, gain and mute.
-   * Creates an unknown source channel. Throws for an unknown target or a send
-   * that would feed a channel back into itself through parents and sends.
+   * Creates an unknown source channel, except that a level of 0 on a send that
+   * does not exist does nothing. Throws for an unknown target or a send that
+   * would feed a channel back into itself through parents and sends.
    */
   setChannelSend(
     name: string,
@@ -615,10 +614,10 @@ export class AudioManager {
       gain,
     );
     const state = this._ensureChannel(name);
-    // A channel without a trim node is at unity gain, so 1 changes nothing.
-    if (!state.trim && gain === 1) return;
-    const trim = this.ensureTrim(state);
-    this.automateChannel(state, state.gain, trim.gain, gain, timing);
+    // A channel without a gain node is at unity gain, so 1 changes nothing.
+    if (!state.gainNode && gain === 1) return;
+    const gainNode = this.ensureGainNode(state);
+    this.automateChannel(state, state.gain, gainNode.gain, gain, timing);
   }
   /** The channel's current authored gain. Unknown channels report 1; reading does not create them. */
   getChannelGain(name: string): number {
@@ -723,13 +722,18 @@ export class AudioManager {
     this.schedulers.add(callback);
     return () => this.schedulers.delete(callback);
   }
-  /** Advance booked work. AudioPlugin calls this on its timer; offline plans call it explicitly. */
+  /**
+   * Advance booked work. AudioPlugin calls this on its timer; offline plans
+   * call it explicitly. It also releases convolvers whose reverb has faded
+   * out after an impulse change.
+   */
   updateSchedule(now = this.currentTime, horizon = now + this.lookahead): void {
     assertTime("AudioManager.updateSchedule.now", now);
     assertTime("AudioManager.updateSchedule.horizon", horizon);
     if (horizon < now)
       throw new Error("AudioManager.updateSchedule: horizon must be >= now.");
     this.assertActive();
+    this.dropSilentConvolvers();
     for (const callback of this.schedulers)
       this._runCallback(
         () => callback(now, horizon),
@@ -887,7 +891,7 @@ export class AudioManager {
     return false;
   }
   /**
-   * Create the channel's trim node between its fader and its mute, holding
+   * Create the channel's gain node between its fader and its mute, holding
    * its gain automation. Returns the existing one.
    */
   /** Add a gain node between the channel's last stage and its mute. */
@@ -1022,18 +1026,22 @@ export class AudioManager {
       this.applyDuck(rule);
     };
   }
-  private ensureTrim(state: ChannelState): GainNode {
-    if (state.trim) return state.trim;
-    const trim = this.appendStage(state);
-    state.trim = trim;
+  /**
+   * Create the channel's gain node before its mute, holding its gain
+   * automation. Returns the existing one.
+   */
+  private ensureGainNode(state: ChannelState): GainNode {
+    if (state.gainNode) return state.gainNode;
+    const gainNode = this.appendStage(state);
+    state.gainNode = gainNode;
     if (state.pauseAt === undefined)
-      state.gain.apply(trim.gain, this.currentTime);
+      state.gain.apply(gainNode.gain, this.currentTime);
     else
-      trim.gain.setValueAtTime(
+      gainNode.gain.setValueAtTime(
         state.gain.valueAt(state.pauseAt),
         this.currentTime,
       );
-    return trim;
+    return gainNode;
   }
   /** Create the send node from `state` to `target` at a constant `level`. */
   private ensureSend(
@@ -1114,6 +1122,16 @@ export class AudioManager {
     timeline.prune(pauseAt ?? this.currentTime);
     if (param && pauseAt === undefined) timeline.apply(param, this.currentTime);
   }
+  /** Disconnect convolvers whose impulse has faded out for good. */
+  private dropSilentConvolvers(): void {
+    for (const state of this._channels.values())
+      for (const insert of state.inserts)
+        if (insert.type === "convolver" && insert.voices.length > 1)
+          dropSilentVoices(insert, state.pauseAt ?? this.currentTime);
+    for (const insert of this.masterInserts)
+      if (insert.type === "convolver" && insert.voices.length > 1)
+        dropSilentVoices(insert, this.currentTime);
+  }
   /** Build validated inserts in order, the last one feeding `output`. */
   private buildChain(
     inserts: readonly ChannelInsert[] | undefined,
@@ -1139,87 +1157,17 @@ export class AudioManager {
     if (!insert) throw new Error(`${method}: unknown insert "${id}".`);
     validateInsertValues(method, insert, values, this.context.sampleRate);
     const timing = automationTiming(method, this.currentTime, automation);
-    const entries = Object.entries(values).filter(
-      (entry): entry is [string, number] =>
-        entry[1] !== undefined && entry[0] !== "impulse",
-    );
-    if (insert.convolver) {
-      const impulse = (values as { impulse?: SoundRef }).impulse;
-      if (impulse === undefined) return;
-      const buffer = impulseBuffer(
-        method,
-        id,
-        impulse,
-        this.context.sampleRate,
-      );
-      dropSilentVoices(insert, pauseAt ?? this.currentTime);
-      const fade = { ...timing, curve: "linear" as const };
-      for (const voice of insert.convolver.voices) {
-        const level = insert.controls.get(voice.key)!;
-        this.automate(pauseAt, level.timeline, level.param, 0, fade);
-      }
-      const added = addConvolverVoice(this.context, insert, buffer, 0);
-      const level = insert.controls.get(added.key)!;
-      this.automate(pauseAt, level.timeline, level.param, 1, fade);
-      insert.convolver.impulse = aliasOf(impulse);
-      return;
-    }
-    if (insert.type === "filter") {
-      const at =
-        pauseAt === undefined
-          ? timing.at
-          : timing.at - (this.currentTime - pauseAt);
-      for (const [name, value] of entries)
-        assertExponentialRamp(
-          method,
-          timing,
-          insert.controls.get(name)!.timeline.valueAt(at),
-          value,
-        );
-      for (const [name, value] of entries) {
-        const control = insert.controls.get(name)!;
-        this.automate(pauseAt, control.timeline, control.param, value, timing);
-      }
-      return;
-    }
-    if (timing.duration !== 0)
-      throw new Error(
-        `${method}: compressor settings step, so duration must be 0, got ${timing.duration}.`,
-      );
-    const step = { ...timing, curve: "linear" as const };
-    for (const [name, value] of entries) {
-      const control = insert.controls.get(name)!;
-      this.automate(pauseAt, control.timeline, control.param, value, step);
-    }
-    // The trim follows every remaining change of the settings it depends on.
-    const at =
-      pauseAt === undefined
-        ? timing.at
-        : timing.at - (this.currentTime - pauseAt);
-    const timelines = ["threshold", "knee", "ratio", "makeupDb"].map(
-      (name) => insert.controls.get(name)!.timeline,
-    );
-    const times = [
-      ...new Set([
-        at,
-        ...timelines.flatMap((timeline) =>
-          timeline
-            .events(at)
-            .map((point) => point.at)
-            .filter((time) => time > at),
-        ),
-      ]),
-    ].sort((a, b) => a - b);
-    const trim = insert.controls.get("trim")!;
-    for (const time of times) {
-      const [threshold, knee, ratio, makeupDb] = timelines.map((timeline) =>
-        timeline.valueAt(time),
-      ) as [number, number, number, number];
-      trim.timeline.set(compressorTrim(threshold, knee, ratio, makeupDb), time);
-    }
-    trim.timeline.prune(pauseAt ?? this.currentTime);
-    if (pauseAt === undefined)
-      trim.timeline.apply(trim.param!, this.currentTime);
+    const now = this.currentTime;
+    applyInsertValues(this.context, method, insert, values, timing, {
+      at: pauseAt === undefined ? timing.at : timing.at - (now - pauseAt),
+      now: pauseAt ?? now,
+      write: (timeline, param, value, at) =>
+        this.automate(pauseAt, timeline, param, value, at),
+      commit: (timeline, param) => {
+        timeline.prune(pauseAt ?? now);
+        if (pauseAt === undefined) timeline.apply(param, now);
+      },
+    });
   }
   private reconcilePauses(): void {
     for (const [name, state] of this._channels) {
@@ -1421,28 +1369,27 @@ function automatedParams(
   const params: Array<readonly [AudioTimeline, AudioParam | undefined]> = [
     [state.automation, state.node.gain],
   ];
-  if (state.trim) params.push([state.gain, state.trim.gain]);
-  for (const insert of state.inserts)
-    for (const { timeline, param } of insert.controls.values())
-      params.push([timeline, param]);
+  if (state.gainNode) params.push([state.gain, state.gainNode.gain]);
+  for (const insert of state.inserts) params.push(...insertControls(insert));
   for (const send of state.sends.values())
     params.push([send.level, send.node.gain]);
   return params;
 }
 function insertDiagnostics(insert: InsertState): AudioInsertDiagnostics {
-  if (insert.compressor)
-    return {
-      id: insert.id,
-      type: insert.type,
-      reduction: insert.compressor.reduction,
-    };
-  if (insert.convolver?.impulse !== undefined)
-    return {
-      id: insert.id,
-      type: insert.type,
-      impulse: insert.convolver.impulse,
-    };
-  return { id: insert.id, type: insert.type };
+  switch (insert.type) {
+    case "compressor":
+      return {
+        id: insert.id,
+        type: insert.type,
+        reduction: insert.node.reduction,
+      };
+    case "convolver":
+      return insert.impulse === undefined
+        ? { id: insert.id, type: insert.type }
+        : { id: insert.id, type: insert.type, impulse: insert.impulse };
+    case "filter":
+      return { id: insert.id, type: insert.type };
+  }
 }
 /** The first cycle in a directed graph of channel edges, or undefined. */
 function findCycle(

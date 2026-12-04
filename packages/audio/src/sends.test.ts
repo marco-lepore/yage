@@ -220,6 +220,35 @@ describe("convolver insert", () => {
     expect(c!.disconnected).toBe(false);
     expect(context.convolvers).toHaveLength(4);
   });
+  it("books nothing for the impulse it is already fading to", () => {
+    const audio = room();
+    audio.setInsert(
+      "reverb",
+      "room",
+      { impulse: "cave" },
+      { at: 1, duration: 0.5 },
+    );
+    context.currentTime = 1.2;
+    audio.setInsert("reverb", "room", { impulse: "cave" }, { duration: 0.5 });
+    audio.setInsert("reverb", "room", { impulse: "cave" }, { duration: 0.5 });
+    expect(context.convolvers).toHaveLength(2);
+    expect(context.convolvers[1]!.connections[0]!.gain.events.at(-1)).toEqual({
+      kind: "linear",
+      value: 1,
+      time: 1.5,
+    });
+  });
+  it("disconnects faded-out convolvers on the next schedule update", () => {
+    const audio = room();
+    audio.setInsert("reverb", "room", { impulse: "cave" }, { duration: 0.5 });
+    context.currentTime = 0.3;
+    audio.updateSchedule();
+    expect(context.convolvers[0]!.disconnected).toBe(false);
+    context.currentTime = 1;
+    audio.updateSchedule();
+    expect(context.convolvers[0]!.disconnected).toBe(true);
+    expect(context.convolvers[1]!.disconnected).toBe(false);
+  });
   it("rejects an unregistered impulse or one at another sample rate", () => {
     expect(() =>
       fresh({
