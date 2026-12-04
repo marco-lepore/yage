@@ -53,8 +53,8 @@ interface ChannelState {
   parent: string | undefined;
   /** The volume fader; voices and child channels connect here. */
   node: GainNode;
-  /** The authored gain, created once the channel's gain leaves 1. */
-  trim: GainNode | undefined;
+  /** The authored gain node, created once the channel's gain leaves 1. */
+  gainNode: GainNode | undefined;
   mute: GainNode;
   automation: AudioTimeline;
   gain: AudioTimeline;
@@ -315,7 +315,7 @@ export class AudioManager {
     const state: ChannelState = {
       parent: config.parent,
       node,
-      trim: undefined,
+      gainNode: undefined,
       mute,
       automation: new AudioTimeline(volume),
       gain: new AudioTimeline(gain),
@@ -326,7 +326,7 @@ export class AudioManager {
       shared: new Map(),
       pauseListeners: new Set(),
     };
-    if (gain !== 1) this.ensureTrim(state);
+    if (gain !== 1) this.ensureGainNode(state);
     this._channels.set(name, state);
     this.reconcilePauses();
   }
@@ -414,10 +414,10 @@ export class AudioManager {
       gain,
     );
     const state = this._ensureChannel(name);
-    // A channel without a trim node is at unity gain, so 1 changes nothing.
-    if (!state.trim && gain === 1) return;
-    const trim = this.ensureTrim(state);
-    this.automateChannel(state, state.gain, trim.gain, gain, timing);
+    // A channel without a gain node is at unity gain, so 1 changes nothing.
+    if (!state.gainNode && gain === 1) return;
+    const gainNode = this.ensureGainNode(state);
+    this.automateChannel(state, state.gain, gainNode.gain, gain, timing);
   }
   /** The channel's current authored gain. Unknown channels report 1; reading does not create them. */
   getChannelGain(name: string): number {
@@ -623,24 +623,24 @@ export class AudioManager {
     return false;
   }
   /**
-   * Create the channel's trim node between its fader and its mute, holding
+   * Create the channel's gain node between its fader and its mute, holding
    * its gain automation. Returns the existing one.
    */
-  private ensureTrim(state: ChannelState): GainNode {
-    if (state.trim) return state.trim;
-    const trim = this.context.createGain();
+  private ensureGainNode(state: ChannelState): GainNode {
+    if (state.gainNode) return state.gainNode;
+    const gainNode = this.context.createGain();
     state.node.disconnect(state.mute);
-    state.node.connect(trim);
-    trim.connect(state.mute);
-    state.trim = trim;
+    state.node.connect(gainNode);
+    gainNode.connect(state.mute);
+    state.gainNode = gainNode;
     if (state.pauseAt === undefined)
-      state.gain.apply(trim.gain, this.currentTime);
+      state.gain.apply(gainNode.gain, this.currentTime);
     else
-      trim.gain.setValueAtTime(
+      gainNode.gain.setValueAtTime(
         state.gain.valueAt(state.pauseAt),
         this.currentTime,
       );
-    return trim;
+    return gainNode;
   }
   /**
    * The value a channel control ramps from at `timing.at`: where its
@@ -878,12 +878,12 @@ function automatedParams(
   const params: Array<readonly [AudioTimeline, AudioParam]> = [
     [state.automation, state.node.gain],
   ];
-  if (state.trim) params.push([state.gain, state.trim.gain]);
+  if (state.gainNode) params.push([state.gain, state.gainNode.gain]);
   return params;
 }
 function disconnectChannel(state: ChannelState): void {
   state.node.disconnect();
-  state.trim?.disconnect();
+  state.gainNode?.disconnect();
   state.mute.disconnect();
 }
 function validatePlay(options: AudioPlayOptions, duration: number): void {
