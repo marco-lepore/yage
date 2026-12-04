@@ -153,6 +153,7 @@ if (!first) throw new Error("the first scene has no user interface");
 pointer.hitTest({ x: 160, y: 90 }); // what is under this point
 const hit = pointer.click(first.id); // centre of that node's bounds
 hit.path.some((node) => node.type === "UIButton"); // did a button take it
+hit.blocker; // { scope } when a modal focus scope swallowed the point, else null
 ```
 
 A click by id needs `bounds` on the snapshot node, which the renderer fills in:

@@ -35,3 +35,24 @@ export function getPointerConsumePolicy(
 export function isPointerConsumeContainer(container: object): boolean {
   return registry.get(container) === true;
 }
+
+const blockers = new WeakMap<object, object>();
+
+/**
+ * Mark `blocker` as the pointer blocker of a modal focus scope hosted by
+ * `owner` (the scope host's display object). The Inspector's hit test reports
+ * a point the blocker took, and which scope it belongs to.
+ */
+export function markPointerBlocker(blocker: object, owner: object): void {
+  blockers.set(blocker, owner);
+}
+
+/** Remove a blocker's mark. */
+export function unmarkPointerBlocker(blocker: object): void {
+  blockers.delete(blocker);
+}
+
+/** The scope host whose blocker `container` is, or `undefined`. */
+export function getPointerBlockerOwner(container: object): object | undefined {
+  return blockers.get(container);
+}

@@ -286,6 +286,9 @@ export {
   unmarkPointerConsumeContainer,
   isPointerConsumeContainer,
   getPointerConsumePolicy,
+  markPointerBlocker,
+  unmarkPointerBlocker,
+  getPointerBlockerOwner,
 } from "./ui-consume-registry.js";
 export type { PointerConsumePolicy } from "./ui-consume-registry.js";
 

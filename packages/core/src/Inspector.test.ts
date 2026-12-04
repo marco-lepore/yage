@@ -17,6 +17,10 @@ import { EventBus } from "./EventBus.js";
 import type { EngineEvents } from "./EventBus.js";
 import { defineEvent } from "./EventToken.js";
 import {
+  markPointerBlocker,
+  unmarkPointerBlocker,
+} from "./ui-consume-registry.js";
+import {
   EngineContext,
   ServiceKey,
   QueryCacheKey,
@@ -2567,6 +2571,7 @@ describe("Inspector.pointer", () => {
       path: [{ id: buttonId, type: "UIButton" }],
       point: { x: 230, y: 165 },
       consumed: true,
+      blocker: null,
     });
   });
 
@@ -2578,6 +2583,7 @@ describe("Inspector.pointer", () => {
       path: [],
       point: { x: 5, y: 5 },
       consumed: false,
+      blocker: null,
     });
   });
 
@@ -2589,6 +2595,36 @@ describe("Inspector.pointer", () => {
 
     expect(hit.path).toEqual([]);
     expect(hit.consumed).toBe(false);
+  });
+
+  it("reports a modal focus scope's blocker and the node hosting the scope", async () => {
+    const { inspector, rootElement, surfaceId, hitTestUIPath } =
+      await pointerSetup();
+    const blocker = {};
+    markPointerBlocker(blocker, rootElement.displayObject!);
+    hitTestUIPath.mockReturnValue({
+      path: [blocker, rootElement.displayObject!],
+      consumed: true,
+    });
+
+    const hit = inspector.pointer.hitTest({ x: 5, y: 5 });
+
+    expect(hit.blocker).toEqual({
+      scope: { id: surfaceId, type: "UIPanel" },
+    });
+    unmarkPointerBlocker(blocker);
+    expect(inspector.pointer.hitTest({ x: 5, y: 5 }).blocker).toBeNull();
+  });
+
+  it("reports a blocker whose scope host is no snapshot node", async () => {
+    const { inspector, hitTestUIPath } = await pointerSetup();
+    const blocker = {};
+    markPointerBlocker(blocker, {});
+    hitTestUIPath.mockReturnValue({ path: [blocker], consumed: true });
+
+    expect(inspector.pointer.hitTest({ x: 5, y: 5 }).blocker).toEqual({
+      scope: null,
+    });
   });
 
   it("lists every node the hit chain crosses, innermost first", async () => {

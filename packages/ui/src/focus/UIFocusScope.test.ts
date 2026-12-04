@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isPointerConsumeContainer } from "@yagejs/core";
+import {
+  getPointerBlockerOwner,
+  isPointerConsumeContainer,
+} from "@yagejs/core";
 import { MockContainer } from "../test-helpers.js";
 import type { FocusDirection, UIFocusScopeOptions } from "../types.js";
 import {
@@ -542,6 +545,92 @@ describe("UIFocusScope pointer ownership", () => {
     scope._destroy();
     expect(blockersUnder(seat)).toEqual([]);
     expect(blocker.destroyed).toBe(true);
+  });
+
+  describe("a press the blocker swallows", () => {
+    /** Press the blocker at a point a hit test without it resolves to `under`. */
+    function press(
+      blocker: MockContainer,
+      under: MockContainer | null,
+    ): {
+      modeDuringTest: string;
+    } {
+      const seen = { modeDuringTest: "" };
+      const target = blocker as unknown as {
+        eventMode: string;
+        emit(event: string, payload: unknown): void;
+      };
+      target.emit("pointerdown", {
+        global: { x: 10, y: 10 },
+        manager: {
+          hitTest: () => {
+            seen.modeDuringTest = target.eventMode;
+            return under;
+          },
+        },
+      });
+      return seen;
+    }
+
+    function modalDialogBesideBar(): {
+      blocker: MockContainer;
+      barButton: TestNode;
+      dialogRow: TestNode;
+    } {
+      const stage = new TestNode({ width: 400, height: 400 });
+      const bar = stage.add(new TestNode({ width: 400, height: 40 }));
+      const barButton = bar.add(new TestNode()).focusable();
+      const dialog = stage.add(new TestNode({ y: 200 }));
+      const dialogRow = dialog.add(new TestNode()).focusable();
+      const scope = scopeOver(dialog, { modal: true });
+      scope._takeInput(null);
+      return { blocker: blockersUnder(dialog)[0]!, barButton, dialogRow };
+    }
+
+    it("warns once in development when it would have reached a control outside", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { blocker, barButton } = modalDialogBesideBar();
+
+      const { modeDuringTest } = press(blocker, barButton.container);
+      press(blocker, barButton.container);
+
+      expect(modeDuringTest).toBe("none");
+      expect((blocker as unknown as { eventMode: string }).eventMode).toBe(
+        "static",
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain("`modal: false`");
+      warn.mockRestore();
+    });
+
+    it("stays quiet when the press would have reached nothing interactive", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { blocker, dialogRow } = modalDialogBesideBar();
+      press(blocker, null);
+      press(blocker, dialogRow.container);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("adds no listener in a production build", () => {
+      const previous = process.env.NODE_ENV;
+      process.env.NODE_ENV = "production";
+      try {
+        const { blocker } = modalDialogBesideBar();
+        expect(
+          (
+            blocker as unknown as { listenerCount(event: string): number }
+          ).listenerCount("pointerdown"),
+        ).toBe(0);
+      } finally {
+        process.env.NODE_ENV = previous;
+      }
+    });
+
+    it("is marked as the scope's blocker for the Inspector", () => {
+      const { blocker } = modalDialogBesideBar();
+      expect(getPointerBlockerOwner(blocker)).toBe(blocker.parent);
+    });
   });
 
   it("takes modal from a setOptions that names it and keeps it otherwise", () => {

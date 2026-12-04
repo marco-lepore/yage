@@ -239,8 +239,10 @@ hit.path.some((node) => node.type === "UIButton"); // true
   parent-relative box and locates nothing on the canvas. An id whose `bounds`
   have no area, such as an element scaled to 0, throws, naming the node.
 - The returned hit carries `path` — every node the chain crosses, innermost
-  first, empty when the point reached none — plus the `point` used and
-  `consumed`. A button's label is a node of its own and sits on top of the
+  first, empty when the point reached none — plus the `point` used,
+  `consumed`, and `blocker`: `{ scope }` when a modal focus scope's pointer
+  blocker took the point (`scope` is the node hosting the scope, or `null`
+  for a React `UIRoot`'s scope), `null` otherwise. A button's label is a node of its own and sits on top of the
   button, so search `path` for the element you mean rather than reading its
   first entry.
 - One primary mouse pointer. A touch pointer or a second finger stays with

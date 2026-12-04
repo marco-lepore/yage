@@ -926,6 +926,8 @@ const panel = menu.panel({
 panel.focusScope?.setOptions({ modal: false }); // takes effect at once
 ```
 
+**A scope that shares the screen with other controls needs `modal: false`.** A choice row beside a menu bar, a talk panel under a top bar: while the modal scope reads input, every control outside it is dead to mouse and touch, even one drawn on top of it in another tree, while keyboard and gamepad play keep working. In development, the first press the blocker swallows over an interactive element outside the scope logs a warning naming `modal: false`. A production build adds nothing. In a play session, `inspector.pointer.hitTest(point).blocker` is `{ scope }` when a modal scope's blocker takes the point (`scope` is the node hosting the scope, `null` for a React `UIRoot`'s own scope), and `null` otherwise.
+
 Two things to expect. A row already hovered when the dialog appears keeps its
 hover look until the pointer next moves, because the hit test runs on a
 pointer event and on nothing else; the first move clears it. And a scope

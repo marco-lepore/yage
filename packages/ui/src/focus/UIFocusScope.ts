@@ -1,5 +1,11 @@
-import { devWarn } from "@yagejs/core";
+import {
+  devWarn,
+  isDev,
+  markPointerBlocker,
+  unmarkPointerBlocker,
+} from "@yagejs/core";
 import type { DisplayContainer } from "@yagejs/renderer";
+import type { FederatedPointerEvent } from "pixi.js";
 import type { Node as YogaNode } from "yoga-layout";
 import { clearConsumeInput, createPointerBlocker } from "../consume-input.js";
 import { runUICallback } from "../error-boundary.js";
@@ -316,6 +322,7 @@ export class UIFocusScope {
   private readonly _warnedRoles = new Set<FocusRole>();
   private readonly _warnedIds = new Set<string>();
   private _refusedFocusWarned = false;
+  private _swallowedPressWarned = false;
 
   /** @internal */
   constructor(host: UIFocusScopeHost, options: UIFocusScopeOptions) {
@@ -461,6 +468,7 @@ export class UIFocusScope {
     if (blocker !== null) {
       this._blocker = null;
       clearConsumeInput(blocker);
+      unmarkPointerBlocker(blocker);
       blocker.destroy();
     }
     scopeHosts.delete(this.host.displayObject);
@@ -609,7 +617,7 @@ export class UIFocusScope {
       this._blocker?.removeFromParent();
       return;
     }
-    const blocker = this._blocker ?? createPointerBlocker();
+    const blocker = this._blocker ?? this._createBlocker();
     this._blocker = blocker;
     const { parent, below } = this._blockerSeat();
     const children = parent.children;
@@ -624,6 +632,59 @@ export class UIFocusScope {
       blocker,
       below === null ? 0 : parent.children.indexOf(below),
     );
+  }
+
+  /**
+   * Build the blocker, marked as this scope's so the Inspector's hit test can
+   * report it. In development it also warns, once, when it swallows a press
+   * that something interactive outside the scope would otherwise have taken.
+   */
+  private _createBlocker(): DisplayContainer {
+    const blocker = createPointerBlocker();
+    markPointerBlocker(blocker, this.host.displayObject);
+    if (isDev()) {
+      blocker.on("pointerdown", (event: FederatedPointerEvent) => {
+        this._checkSwallowedPress(blocker, event);
+      });
+    }
+    return blocker;
+  }
+
+  /**
+   * Hit-test the press again with the blocker out of the way. Anything the
+   * test finds outside this scope is a control the press would have reached:
+   * a choice row sharing the screen with other controls, left modal.
+   */
+  private _checkSwallowedPress(
+    blocker: DisplayContainer,
+    event: FederatedPointerEvent,
+  ): void {
+    if (this._swallowedPressWarned) return;
+    // `createPointerBlocker` makes it "static"; the check puts that back.
+    blocker.eventMode = "none";
+    const hit = event.manager.hitTest(event.global.x, event.global.y);
+    blocker.eventMode = "static";
+    if (hit === null || this._hostContains(hit)) return;
+    this._swallowedPressWarned = true;
+    devWarn(
+      "UIFocusScope: a modal scope swallowed a press on an interactive " +
+        "element outside it. While a modal scope reads input, nothing outside " +
+        "it answers the pointer. Give a scope that shares the screen with " +
+        "other controls (a choice row beside a menu bar) `modal: false`.",
+    );
+  }
+
+  /** Whether `container` hangs under this scope's host. */
+  private _hostContains(container: DisplayContainer): boolean {
+    const host = this.host.displayObject;
+    for (
+      let node: DisplayContainer | null = container;
+      node !== null;
+      node = node.parent
+    ) {
+      if (node === host) return true;
+    }
+    return false;
   }
 
   /**
