@@ -20,6 +20,11 @@ export interface RendererUIHit {
  */
 export type RendererPointerEventType = "down" | "up" | "move";
 
+/** A camera that maps virtual-space screen pixels to world pixels. */
+export interface RendererPointerCamera {
+  screenToWorld(screenX: number, screenY: number): { x: number; y: number };
+}
+
 /**
  * Cross-package contract for "something that owns a canvas and can map
  * canvas-relative CSS pixels into virtual-space pixels".
@@ -75,6 +80,14 @@ export interface RendererAdapter {
     point: { x: number; y: number },
     button?: 0 | 1 | 2,
   ): void;
+  /**
+   * The camera that converts pointer positions to world space when the input
+   * plugin has no camera set: the primary camera (highest `priority`, the
+   * latest spawned among equals) of the topmost running scene, not paused,
+   * that has an enabled camera. `null` when no running scene has one.
+   * Optional — when absent, pointer world positions equal screen positions.
+   */
+  pointerCamera?(): RendererPointerCamera | null;
   /**
    * The on-screen region of virtual space, CLAMPED to the declared virtual
    * rect — the area a screen-space overlay may lay out in and expect to be

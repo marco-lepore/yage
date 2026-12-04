@@ -307,9 +307,8 @@ class ParticlesScene extends Scene {
   readonly name = "particles";
 
   onEnter(): void {
-    const cam = this.spawn(CameraEntity, { position: new Vec2(400, 300) });
-    const input = this.context.resolve(InputManagerKey);
-    input.setCamera(cam);
+    // Pointer reads go through this camera without further setup.
+    this.spawn(CameraEntity, { position: new Vec2(400, 300) });
 
     // The selector spawns the emitter for the current demo.
     this.spawn(DemoSelectorEntity);
@@ -321,10 +320,6 @@ class ParticlesScene extends Scene {
     DEMO_ORDER.forEach((demo, i) => {
       this.spawn(DemoDotEntity, { demo, x: startX + i * spacing });
     });
-  }
-
-  onExit(): void {
-    this.context.resolve(InputManagerKey).clearCamera();
   }
 }
 

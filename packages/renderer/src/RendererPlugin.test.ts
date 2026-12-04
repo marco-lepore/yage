@@ -421,6 +421,8 @@ import type { HostDisplay } from "./HostDisplay.js";
 import { TestHostDisplay } from "./TestHostDisplay.js";
 import { RenderFacetContributor } from "./RenderFacetContributor.js";
 import { RendererKey } from "./types.js";
+import { CameraEntity } from "./CameraEntity.js";
+import { CameraComponent } from "./CameraComponent.js";
 import {
   SceneRenderTreeKey,
   SceneRenderTreeProviderKey,
@@ -844,6 +846,75 @@ describe("RendererPlugin", () => {
       await plugin.install(context);
 
       expect(plugin.sceneRenderTrees).toBeDefined();
+    });
+  });
+
+  describe("pointerCamera", () => {
+    class Level extends Scene {
+      readonly name = "level";
+    }
+    class Overlay extends Scene {
+      readonly name = "overlay";
+      override readonly pauseBelow = false;
+    }
+    class Menu extends Scene {
+      readonly name = "menu";
+    }
+
+    async function setup(): Promise<{
+      plugin: RendererPlugin;
+      scenes: SceneManager;
+    }> {
+      const { context } = createInstallContext();
+      const scenes = new SceneManager();
+      context.register(SceneManagerKey, scenes);
+      scenes._setContext(context);
+      const plugin = new RendererPlugin(defaultConfig);
+      await plugin.install(context);
+      return { plugin, scenes };
+    }
+
+    it("is null while no running scene has a camera", async () => {
+      const { plugin, scenes } = await setup();
+      expect(plugin.pointerCamera()).toBeNull();
+      await scenes.push(new Level());
+      expect(plugin.pointerCamera()).toBeNull();
+    });
+
+    it("picks the highest-priority enabled camera, the latest among equals", async () => {
+      const { plugin, scenes } = await setup();
+      const level = new Level();
+      await scenes.push(level);
+      level.spawn(CameraEntity, { priority: 1 });
+      const second = level.spawn(CameraEntity, { priority: 1 });
+      const top = level.spawn(CameraEntity, { priority: 5 });
+      level.spawn(CameraEntity, { priority: 0 });
+
+      expect(plugin.pointerCamera()).toBe(top.get(CameraComponent));
+      top.get(CameraComponent).enabled = false;
+      expect(plugin.pointerCamera()).toBe(second.get(CameraComponent));
+    });
+
+    it("uses the topmost running scene that has a camera", async () => {
+      const { plugin, scenes } = await setup();
+      const level = new Level();
+      await scenes.push(level);
+      const levelCam = level.spawn(CameraEntity);
+
+      // An overlay without a camera keeps the level's camera.
+      const overlay = new Overlay();
+      await scenes.push(overlay);
+      expect(plugin.pointerCamera()).toBe(levelCam.get(CameraComponent));
+
+      // An overlay with its own camera takes over while it is on top.
+      const overlayCam = overlay.spawn(CameraEntity);
+      expect(plugin.pointerCamera()).toBe(overlayCam.get(CameraComponent));
+      await scenes.pop();
+      expect(plugin.pointerCamera()).toBe(levelCam.get(CameraComponent));
+
+      // A scene that pauses the level leaves no running camera.
+      await scenes.push(new Menu());
+      expect(plugin.pointerCamera()).toBeNull();
     });
   });
 

@@ -1,14 +1,20 @@
 import { ServiceKey } from "@yagejs/core";
-import type { Phase, RendererAdapter, Vec2 } from "@yagejs/core";
+import type {
+  Phase,
+  RendererAdapter,
+  RendererPointerCamera,
+  Vec2,
+} from "@yagejs/core";
 import type { InputManager } from "./InputManager.js";
 
 /** Service key for the InputManager. */
 export const InputManagerKey = new ServiceKey<InputManager>("inputManager");
 
-/** Minimal camera surface needed by InputManager for pointer world-coord conversion. */
-export interface CameraLike {
-  screenToWorld(screenX: number, screenY: number): { x: number; y: number };
-}
+/**
+ * Minimal camera surface needed by InputManager for pointer world-coord
+ * conversion. Alias of the cross-package `RendererPointerCamera` contract.
+ */
+export type CameraLike = RendererPointerCamera;
 
 /**
  * Minimal renderer surface needed by InputPlugin for canvas access and
@@ -249,7 +255,12 @@ export interface PointerPositionOptions {
 
 /** Pointer-down edge retained for the current rendered frame. */
 export interface PointerPressInfo extends PointerInfo {
-  /** Position converted through the camera when the press was applied, or screenPos when unset. */
+  /**
+   * Position converted through the pointer camera when the press was applied
+   * (the {@link InputManager.setCamera} override, or else the primary camera
+   * of the topmost running scene that has one), or `screenPos` when none
+   * applies.
+   */
   readonly worldPos: Vec2;
   /** Whether UI or another pointer listener claimed this press. */
   readonly consumed: boolean;

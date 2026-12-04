@@ -290,7 +290,7 @@ class PauseMenu extends Scene {
 ## Pointer
 
 ```ts yage-group="manager" yage-context="context,scene"
-input.getPointerPosition(); // Vec2 in world coords (if camera set)
+input.getPointerPosition(); // Vec2 in world coords (through the pointer camera, if any)
 input.getPointerScreenPosition(); // Vec2 in virtual-space coords
 input.isPointerDown(); // primary pointer has any of buttons 0/1/2 held
 
@@ -382,29 +382,22 @@ engine.use(
 
 ### Camera setup for world coordinates
 
-`getPointerPosition()` returns screen coords by default. To get world coords, set the camera in your scene:
+`getPointerPosition()`, `tryGetPointerPosition()` and `PointerPressInfo.worldPos` go through the **pointer camera** with no setup: the primary camera of the topmost running (not paused) scene that has an enabled camera. Primary = highest `priority`, latest spawned among equals. A HUD overlay that leaves the scene below running reads through that scene's camera; a pause menu that pauses it reads screen coords. With no camera in any running scene, world coords equal screen coords. `worldPos` uses the camera at the moment of the press.
 
 ```ts
 import { Scene } from "@yagejs/core";
 import { CameraEntity } from "@yagejs/renderer";
-import { InputManagerKey } from "@yagejs/input";
 
 class GameScene extends Scene {
   readonly name = "game";
 
   onEnter(): void {
-    const cam = this.spawn(CameraEntity, {});
-    const input = this.context.resolve(InputManagerKey);
-    input.setCamera(cam); // CameraEntity satisfies CameraLike
-  }
-
-  onExit(): void {
-    this.context.resolve(InputManagerKey).clearCamera();
+    this.spawn(CameraEntity, {}); // pointer world reads now go through it
   }
 }
 ```
 
-Any object implementing `CameraLike` (has `screenToWorld(x, y)`) works with `setCamera()`. `CameraEntity` satisfies this interface.
+`input.setCamera(camera)` overrides the pointer camera until `input.clearCamera()`; any `CameraLike` (`screenToWorld(x, y)`) works, for a projection of your own. The default comes from `RendererAdapter.pointerCamera()`, which a foreign renderer registered under `RendererAdapterKey` can implement.
 
 ## Listener APIs
 

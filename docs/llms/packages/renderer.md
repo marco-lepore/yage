@@ -1443,6 +1443,8 @@ not restore a snapshot or affect other modifiers. Modifiers are transient.
 
 `screenToWorld` / `worldToScreen` use the camera's own transform, not any layer's. A layer bound with a ratio below `1` (parallax, dampened zoom) renders under a different transform, so the result does not name a point on that layer. `screenToWorld`'s result is undefined at a zoom of `0`.
 
+`renderer.pointerCamera(): CameraComponent | null` is the camera `@yagejs/input` converts pointer world positions through when no `input.setCamera` override is set: the highest-`priority` enabled camera (latest spawned among equals) of the topmost running (not paused) scene that has one.
+
 `CameraComponent` and `CameraEntity` also accept caller-owned `Vec2Buffer`
 outputs from `@yagejs/core`:
 
