@@ -36,12 +36,14 @@ root.render(<MyComponent />);
 
 Several top-level elements (a fragment, or siblings rendered conditionally) stack in a column, each at its natural width. Adding, removing, reordering or hiding one restacks the rest, and a top-level element's `margin` and `alignSelf` apply within that column. Suspense hides a waiting subtree through `visible`, so it also leaves the layout.
 
+**The tree's box is the viewport** (`positioning: "anchor"`, the default). A top-level element's percentage sizes resolve against `renderer.virtualSize`: `<Panel width="100%" height="100%">` and a top-level `<ZStack>` cover the screen, and a `position="absolute"` top-level element is placed against the screen (`top={10} right={10}` is the top-right corner). `anchor` places the stack of top-level elements inside that box, each at its natural size: `Anchor.BottomRight` puts a HUD bar in the bottom-right corner. With several top-level elements, each is aligned to the anchor's side on its own (`Anchor.Center` centres each one). With `positioning: "transform"` the tree shrinks to its content instead, and percentages resolve against nothing.
+
 `root.setOffset(x, y)` moves the tree without touching its anchor, and `root.offset` reads the pair back. Both values must be finite; `NaN` or an infinity throws and names the argument.
 
 Positioning modes (mirror `@yagejs/ui`'s `UISurface`):
 
-- `positioning: "anchor"` (default) — `anchor` resolves against the viewport.
-- `positioning: "transform"` — tree is pinned to `entity.get(Transform).worldPosition` in the target layer's local coord space; `anchor` is the pivot on the rendered tree. Throws at add time if the entity has no `Transform`.
+- `positioning: "anchor"` (default) — the tree's box is the viewport; `anchor` places the top-level elements inside it.
+- `positioning: "transform"` — tree is pinned to `entity.get(Transform).worldPosition` in the target layer's local coord space; the tree shrinks to its content and `anchor` is the pivot on it. Throws at add time if the entity has no `Transform`.
 
 For entity-anchored React UI (nameplates, health bars), pair `positioning: "transform"` with a `ScreenFollow` component (`@yagejs/renderer`) that writes `cam.worldToScreen(target) + offset` to this entity's Transform each frame (offset is in screen pixels, applied post-projection). The UI lives on a screen-space layer, stays axis-aligned and constant-size under any camera zoom/rotation.
 

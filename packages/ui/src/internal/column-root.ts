@@ -1,7 +1,8 @@
 import { Container } from "pixi.js";
 import type { DisplayContainer } from "@yagejs/renderer";
 import type { Node as YogaNode } from "yoga-layout";
-import { Align, Display, FlexDirection } from "yoga-layout";
+import { Align, Display, FlexDirection, Justify } from "yoga-layout";
+import { Anchor } from "../types.js";
 import type { UIContainerElement, UIElement } from "../types.js";
 import { UIElementBase } from "../UIElementBase.js";
 import { createYogaNode } from "../yoga-helpers.js";
@@ -13,6 +14,32 @@ import {
   detachChildFromTree,
 } from "./tree-context.js";
 import type { UITreeContext } from "./tree-context.js";
+
+/** Where a stack anchored at each `Anchor` sits vertically in its box. */
+const VERTICAL: Record<Anchor, Justify> = {
+  [Anchor.TopLeft]: Justify.FlexStart,
+  [Anchor.TopCenter]: Justify.FlexStart,
+  [Anchor.TopRight]: Justify.FlexStart,
+  [Anchor.CenterLeft]: Justify.Center,
+  [Anchor.Center]: Justify.Center,
+  [Anchor.CenterRight]: Justify.Center,
+  [Anchor.BottomLeft]: Justify.FlexEnd,
+  [Anchor.BottomCenter]: Justify.FlexEnd,
+  [Anchor.BottomRight]: Justify.FlexEnd,
+};
+
+/** Where each child of a stack anchored at each `Anchor` sits horizontally. */
+const HORIZONTAL: Record<Anchor, Align> = {
+  [Anchor.TopLeft]: Align.FlexStart,
+  [Anchor.TopCenter]: Align.Center,
+  [Anchor.TopRight]: Align.FlexEnd,
+  [Anchor.CenterLeft]: Align.FlexStart,
+  [Anchor.Center]: Align.Center,
+  [Anchor.CenterRight]: Align.FlexEnd,
+  [Anchor.BottomLeft]: Align.FlexStart,
+  [Anchor.BottomCenter]: Align.Center,
+  [Anchor.BottomRight]: Align.FlexEnd,
+};
 
 /**
  * The invisible container at the top of a UI tree that has no panel of its
@@ -74,6 +101,27 @@ export class UIColumnRoot extends UIElementBase implements UIContainerElement {
 
   removeElement(child: UIElement): void {
     if (removeChild(this.owner(), child)) detachChildFromTree(child);
+  }
+
+  /**
+   * Give the column a fixed box, `width × height`, with its children stacked
+   * at `anchor` inside it, or (`null`) let it shrink to its content with the
+   * children at the top left, the default. In a fixed box, a child's
+   * percentage sizes and absolute position resolve against that box.
+   */
+  setBox(box: { width: number; height: number; anchor: Anchor } | null): void {
+    const node = this.yogaNode;
+    if (box === null) {
+      node.setWidth(undefined);
+      node.setHeight(undefined);
+      node.setJustifyContent(Justify.FlexStart);
+      node.setAlignItems(Align.FlexStart);
+      return;
+    }
+    node.setWidth(box.width);
+    node.setHeight(box.height);
+    node.setJustifyContent(VERTICAL[box.anchor]);
+    node.setAlignItems(HORIZONTAL[box.anchor]);
   }
 
   /**

@@ -17,12 +17,12 @@ import { EventBusKey, getPointerConsumePolicy } from "@yagejs/core";
 import type { EngineContext, EngineEvents, EventBus } from "@yagejs/core";
 import Yoga from "yoga-layout";
 import { createElement, Fragment } from "react";
-import { UIFocusStack, UIPanel, setYoga } from "@yagejs/ui";
+import { Anchor, UIFocusStack, UIPanel, setYoga } from "@yagejs/ui";
 import type { UIText } from "@yagejs/ui";
 import { MockContainer } from "../../ui/src/test-pixi.js";
 import { UIRoot } from "./UIRoot.js";
 import type { UIRootOptions } from "./UIRoot.js";
-import { Button, Panel, UIText as Text } from "./components.js";
+import { Button, Panel, UIText as Text, ZStack } from "./components.js";
 import { driveFocus, mountTestUIRoot } from "./test-focus-helpers.js";
 
 beforeAll(() => {
@@ -470,5 +470,80 @@ describe("UIRoot top-level elements", () => {
       ),
     );
     expect(y(root._elements[1]!)).toBe(25);
+  });
+});
+
+describe("UIRoot box against the viewport (800 x 600 here)", () => {
+  function position(element: { displayObject: unknown }): {
+    x: number;
+    y: number;
+  } {
+    const { x, y } = (
+      element.displayObject as { position: { x: number; y: number } }
+    ).position;
+    return { x, y };
+  }
+
+  it("resolves a top-level element's percentage size against the viewport", () => {
+    const { root } = mountUIRoot("hud");
+    root.render(createElement(Panel, { width: "100%", height: "50%" }));
+    const panel = root._elements[0]!;
+    expect(panel.yogaNode.getComputedWidth()).toBe(800);
+    expect(panel.yogaNode.getComputedHeight()).toBe(300);
+  });
+
+  it("gives a top-level ZStack the whole viewport", () => {
+    const { root } = mountUIRoot("pause");
+    root.render(createElement(ZStack, null));
+    const stack = root._elements[0]!;
+    expect(stack.yogaNode.getComputedWidth()).toBe(800);
+    expect(stack.yogaNode.getComputedHeight()).toBe(600);
+  });
+
+  it("places an absolute top-level element against the viewport", () => {
+    const { root } = mountUIRoot("hud");
+    root.render(
+      createElement(
+        Fragment,
+        null,
+        createElement(Panel, { width: 200, height: 40 }),
+        createElement(Panel, {
+          width: 50,
+          height: 20,
+          position: "absolute",
+          top: 10,
+          right: 10,
+        }),
+      ),
+    );
+    expect(position(root._elements[1]!)).toEqual({ x: 740, y: 10 });
+  });
+
+  it.each([
+    [Anchor.TopLeft, { x: 0, y: 0 }],
+    [Anchor.Center, { x: 380, y: 290 }],
+    [Anchor.BottomRight, { x: 760, y: 580 }],
+    [Anchor.BottomCenter, { x: 380, y: 580 }],
+  ])("places the stack at anchor %s, at its natural size", (anchor, at) => {
+    const { root, layer } = mountUIRoot("hud", {
+      anchor,
+      offset: { x: 5, y: -5 },
+    });
+    root.render(createElement(Panel, { width: 40, height: 20 }));
+    const panel = root._elements[0]!;
+    expect(panel.yogaNode.getComputedWidth()).toBe(40);
+    expect(position(panel)).toEqual(at);
+    expect(outerContainer(layer).position).toMatchObject({ x: 5, y: -5 });
+  });
+
+  it("keeps a root pinned to its Transform shrunk to its content", () => {
+    const { root, layer } = mountUIRoot("nameplate", {
+      positioning: "transform",
+      anchor: Anchor.Center,
+    });
+    root.render(createElement(Panel, { width: 40, height: 20 }));
+    expect(position(root._elements[0]!)).toEqual({ x: 0, y: 0 });
+    // Centred on the entity at (0, 0): the pivot is half the tree's box.
+    expect(outerContainer(layer).position).toMatchObject({ x: -20, y: -10 });
   });
 });
