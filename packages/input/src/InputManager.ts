@@ -55,6 +55,32 @@ interface MutablePointerInfo {
  * frame's poll. Synthetic injection made before the poll (or with no poll, as
  * on a standalone manager) applies at once.
  */
+/**
+ * What a queued synthetic change drives, so a focus loss or
+ * {@link InputManager.clearPointerButtons} drops the queued changes whose
+ * applied state it would release: keys, gamepad buttons and axes, pointers.
+ * Wheel edges, action pulses and action sources survive, as their applied
+ * state does.
+ */
+type SyntheticDevice = "key" | "gamepad" | "pointer" | "wheel" | "action";
+
+/** Synthetic pointer options, copied at the call so a reused object can't change a queued call. */
+type SyntheticPointerOpts = {
+  id?: number;
+  type?: PointerType;
+  isPrimary?: boolean;
+};
+
+function copyPointerOpts(
+  opts: SyntheticPointerOpts | undefined,
+): SyntheticPointerOpts {
+  const copy: SyntheticPointerOpts = {};
+  if (opts?.id !== undefined) copy.id = opts.id;
+  if (opts?.type !== undefined) copy.type = opts.type;
+  if (opts?.isPrimary !== undefined) copy.isPrimary = opts.isPrimary;
+  return copy;
+}
+
 type BufferedInputEvent =
   | { kind: "keyDown"; code: string }
   | { kind: "keyUp"; code: string }
@@ -66,7 +92,7 @@ type BufferedInputEvent =
       generation: number;
       hadActivePress: boolean;
     }
-  | { kind: "synthetic"; apply: () => void }
+  | { kind: "synthetic"; device: SyntheticDevice; apply: () => void }
   | {
       kind: "wheel";
       dx: number;
@@ -1333,7 +1359,8 @@ export class InputManager {
    * to filter, or `"*"` for all keys. The listener fires on the same edge
    * `isJustPressed` reports — for DOM-originated events that's the next
    * `Phase.EarlyUpdate` after the browser dispatches; for synthetic injection
-   * (`fireKeyDown`) it's synchronous. Returns a disposer.
+   * (`fireKeyDown`) it's when the injection applies (see
+   * {@link fireKeyDown}). Returns a disposer.
    */
   onKeyDown(code: string, fn: (code: string) => void): () => void {
     if (code === "*") {
@@ -1677,25 +1704,36 @@ export class InputManager {
    * poll (from a component's `update`, a system or a listener running in the
    * frame), it is queued with the browser's events and applies at the next
    * poll, so every reader sees its edge in the next frame whatever order they
-   * run in.
+   * run in. While an earlier synthetic change is still queued, later ones
+   * queue behind it even between frames, so their order is kept. A focus loss
+   * drops queued key, gamepad and pointer changes, as it releases their held
+   * state.
    */
   fireKeyDown(code: string): void {
-    this.applySynthetic(() => this._applyKeyDown(code));
+    this.applySynthetic("key", () => this._applyKeyDown(code));
   }
 
   /** Synthetic key-up injection. Applies when {@link fireKeyDown} would. */
   fireKeyUp(code: string): void {
-    this.applySynthetic(() => this._applyKeyUp(code));
+    this.applySynthetic("key", () => this._applyKeyUp(code));
   }
 
   /**
    * Apply a synthetic input change now, or queue it for the next poll when
    * this frame's poll has already run, so readers that ran earlier in the
-   * frame do not miss it.
+   * frame do not miss it. While an earlier synthetic change is still queued,
+   * a later one queues behind it too, so a release made between frames
+   * cannot overtake a press queued during the frame.
    */
-  private applySynthetic(apply: () => void): void {
-    if (this.framePolled) this.inputQueue.push({ kind: "synthetic", apply });
-    else apply();
+  private applySynthetic(device: SyntheticDevice, apply: () => void): void {
+    if (
+      this.framePolled ||
+      this.inputQueue.some((event) => event.kind === "synthetic")
+    ) {
+      this.inputQueue.push({ kind: "synthetic", device, apply });
+    } else {
+      apply();
+    }
   }
 
   /**
@@ -1708,9 +1746,10 @@ export class InputManager {
     screenY: number,
     opts?: { id?: number; type?: PointerType; isPrimary?: boolean },
   ): void {
-    this.applySynthetic(() =>
+    const copy = copyPointerOpts(opts);
+    this.applySynthetic("pointer", () =>
       this._applyPointerMove(
-        this.makeSyntheticInfo(screenX, screenY, -1, opts),
+        this.makeSyntheticInfo(screenX, screenY, -1, copy),
       ),
     );
   }
@@ -1726,15 +1765,15 @@ export class InputManager {
     button: 0 | 1 | 2 = 0,
     opts?: { id?: number; type?: PointerType; isPrimary?: boolean },
   ): void {
-    this.applySynthetic(() => {
-      const id = opts?.id ?? 1;
-      const existing = this.pointers.get(id);
+    const copy = copyPointerOpts(opts);
+    this.applySynthetic("pointer", () => {
+      const existing = this.pointers.get(copy.id ?? 1);
       this._applyPointerDown(
         this.makeSyntheticInfo(
           existing?.screenPos.x ?? 0,
           existing?.screenPos.y ?? 0,
           button,
-          opts,
+          copy,
         ),
       );
     });
@@ -1742,8 +1781,8 @@ export class InputManager {
 
   /** Public wrapper for synthetic pointer-button releases. Applies when {@link fireKeyDown} would. */
   firePointerUp(button: 0 | 1 | 2 = 0, opts?: { id?: number }): void {
-    this.applySynthetic(() => {
-      const id = opts?.id ?? 1;
+    const id = opts?.id ?? 1;
+    this.applySynthetic("pointer", () => {
       const existing = this.pointers.get(id);
       const info: PointerEventInfo = {
         id,
@@ -1786,7 +1825,7 @@ export class InputManager {
         `InputManager.fireWheel: timeStamp must be a finite number of milliseconds, got ${timeStamp}`,
       );
     }
-    this.applySynthetic(() =>
+    this.applySynthetic("wheel", () =>
       this.dispatchWheel(dx, dy, { deltaMode, timeStamp }),
     );
   }
@@ -1819,7 +1858,9 @@ export class InputManager {
    * Applies when {@link fireKeyDown} would.
    */
   fireGamepadButton(code: string, pressed: boolean): void {
-    this.applySynthetic(() => this.applyGamepadButton(code, pressed));
+    this.applySynthetic("gamepad", () =>
+      this.applyGamepadButton(code, pressed),
+    );
   }
 
   private applyGamepadButton(code: string, pressed: boolean): void {
@@ -1844,8 +1885,8 @@ export class InputManager {
    * crossing `triggerThreshold`, mirroring real-pad polling so synthetic
    * inspector probes drive `isPressed` the same way as physical hardware.
    * Stick values must be finite and in `[-1, 1]`; triggers must be finite and
-   * in `[0, 1]`. The value is read back at once; a trigger's button edge
-   * applies when {@link fireKeyDown} would.
+   * in `[0, 1]`. The value and a trigger's button edge apply together, when
+   * {@link fireKeyDown} would.
    */
   fireGamepadAxis(side: GamepadAxisKey, value: number): void {
     const isTrigger = side === "leftTrigger" || side === "rightTrigger";
@@ -1855,12 +1896,16 @@ export class InputManager {
         `InputManager.fireGamepadAxis(): ${side} must be finite and in [${min}, 1], got ${value}`,
       );
     }
-    this.syntheticAxisState.set(side, value);
-    if (side === "leftTrigger") {
-      this.fireGamepadButton("GamepadLT", value >= this.triggerThreshold);
-    } else if (side === "rightTrigger") {
-      this.fireGamepadButton("GamepadRT", value >= this.triggerThreshold);
-    }
+    // The value and a trigger's button edge apply together, so getTrigger
+    // and isPressed("GamepadLT") always agree.
+    this.applySynthetic("gamepad", () => {
+      this.syntheticAxisState.set(side, value);
+      if (side === "leftTrigger") {
+        this.applyGamepadButton("GamepadLT", value >= this.triggerThreshold);
+      } else if (side === "rightTrigger") {
+        this.applyGamepadButton("GamepadRT", value >= this.triggerThreshold);
+      }
+    });
   }
 
   // -- Gamepad analog API --
@@ -2404,7 +2449,7 @@ export class InputManager {
     if (!this.actionMap.has(name)) {
       throw new Error(`InputManager.fireAction(): unknown action "${name}".`);
     }
-    this.applySynthetic(() => this.applyActionPulse(name));
+    this.applySynthetic("action", () => this.applyActionPulse(name));
   }
 
   private applyActionPulse(name: string): void {
@@ -2439,7 +2484,7 @@ export class InputManager {
         `InputActionSource.setHeld(): unknown action "${action}".`,
       );
     }
-    this.applySynthetic(() =>
+    this.applySynthetic("action", () =>
       this.applyActionSourceHeld(sourceId, action, held),
     );
   }
@@ -2474,7 +2519,9 @@ export class InputManager {
 
   /** @internal Called by the source returned from {@link createActionSource}. */
   _releaseActionSource(sourceId: number): void {
-    this.applySynthetic(() => this.applyActionSourceRelease(sourceId));
+    this.applySynthetic("action", () =>
+      this.applyActionSourceRelease(sourceId),
+    );
   }
 
   private applyActionSourceRelease(sourceId: number): void {
@@ -2558,7 +2605,9 @@ export class InputManager {
    */
   clearPointerButtons(): void {
     this.inputQueue = this.inputQueue.filter(
-      (event) => !event.kind.startsWith("pointer"),
+      (event) =>
+        !event.kind.startsWith("pointer") &&
+        !(event.kind === "synthetic" && event.device === "pointer"),
     );
     this.queuedPointers.clear();
     for (const pointer of [...this.pointers.values()]) {
@@ -2576,9 +2625,13 @@ export class InputManager {
    * queued before the boundary.
    */
   _releaseAllPhysicalState(): void {
-    // Queued synthetic injection is not physical input; it still applies.
+    // Queued synthetic changes go the way their applied state goes: keys,
+    // gamepad and pointers are released below, so their queued changes are
+    // dropped; wheel edges, pulses and action sources are kept.
     this.inputQueue = this.inputQueue.filter(
-      (event) => event.kind === "synthetic",
+      (event) =>
+        event.kind === "synthetic" &&
+        (event.device === "wheel" || event.device === "action"),
     );
     this.queuedPointers.clear();
     for (const code of [...this.pressedKeys]) {

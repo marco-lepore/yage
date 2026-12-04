@@ -445,7 +445,7 @@ input.onActionReleased("fire", (name) => {
 offSpace();
 ```
 
-Action listeners honor group enable/disable — a disabled group's actions don't fire, matching `isPressed` / `isJustPressed` behavior. DOM-driven events fire one frame after the browser dispatch (see [Frame deferral](#frame-deferral)); synthetic injection (`fireKeyDown` etc.) is sync.
+Action listeners honor group enable/disable — a disabled group's actions don't fire, matching `isPressed` / `isJustPressed` behavior. DOM-driven events fire at the next drain after the browser dispatch (see [Frame deferral](#frame-deferral)). Synthetic injection (`fireKeyDown`, `fireAction`, ...) fires listeners during the call when made between frames, and at the next drain when made while a frame runs (see "Which frame a synthetic edge lands in").
 
 ## Scroll wheel
 
@@ -520,14 +520,14 @@ frame already drained, it reads `false` for both edges. Sample the edge from
 inside the frame (a component that records `isJustPressed("jump")` in its
 `update`) and read the record afterwards.
 
-Synthetic injection bypasses the queue and applies state synchronously — tests using `fireKeyDown` / `firePointerDown` / `fireGamepadButton` read updated state immediately. Tests that drive `dispatchEvent` directly need an explicit `manager._drainInputQueue()` (or a frame step) before assertions.
+Synthetic injection made between frames (a test, an inspector probe, a standalone manager) applies at once — tests using `fireKeyDown` / `firePointerDown` / `fireGamepadButton` read updated state immediately. Made while a frame runs, it joins this queue and applies at the next drain ("Which frame a synthetic edge lands in"). Tests that drive `dispatchEvent` directly need an explicit `manager._drainInputQueue()` (or a frame step) before assertions.
 
 Synthetic injection also reaches no `@yagejs/ui` element: it writes manager state, while a UI primitive receives clicks as renderer events on its own container. `inspector.pointer` (see the debug package) asks the renderer to deliver a real pointer event, which does reach one.
 
 Held keyboard, gamepad and pointer input is released when the window loses
 focus, the page is hidden, or the host reports the app inactive — all three
 read from `Host`. The release goes through the normal release paths, and the
-browser events queued before that boundary are discarded. Action-source holds are independent and remain held until
+browser events queued before that boundary are discarded, along with queued synthetic key, gamepad and pointer changes (`clearPointerButtons()` drops queued synthetic pointer changes). Queued action pulses, action-source changes and wheel edges remain. Action-source holds are independent and remain held until
 their owner releases them.
 
 ## Pointer / wheel consume
@@ -885,7 +885,7 @@ input.hasAction("attack"); // is the name in the action map? Validate
 
 **Which frame a synthetic edge lands in.** Every `fire*` helper
 (`fireKeyDown/Up`, `firePointerMove/Down/Up`, `fireWheel`, `fireGamepadButton`,
-a trigger edge from `fireGamepadAxis`, `fireAction`) and every action source's
+`fireGamepadAxis` (value and trigger edge together), `fireAction`) and every action source's
 `setHeld` / `releaseAll`:
 
 - called before the frame's input poll (between frames, an inspector probe, a
@@ -894,8 +894,12 @@ a trigger edge from `fireGamepadAxis`, `fireAction`) and every action source's
 - called after the poll (a component's `update`, a system, a listener running
   in the frame) is queued with the browser's events and applies at the next
   poll. Every reader sees it in the next frame, whatever spawn order or scene
-  it runs in; `onAction` listeners fire then too. Invalid arguments still throw
-  at the call. Several calls in one frame keep their order.
+  it runs in; `onAction` listeners fire then too, so a listener that skips
+  presses while its scene is paused drops it if the scene pauses first.
+  Invalid arguments still throw at the call.
+- once one synthetic change is queued, later ones queue behind it even between
+  frames, so order is always kept and a release cannot overtake its press.
+  Pointer `opts` are copied at the call.
 
 `setHeld(action, true)` throws for an unknown action. Reasserting a hold is
 idempotent. A down/up pair before frame clear preserves both edges. Call

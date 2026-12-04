@@ -462,6 +462,89 @@ describe("synthetic input injected during a frame", () => {
 });
 
 describe("queued synthetic input on a standalone manager", () => {
+  /** A manager whose frame has been polled, so synthetic input queues. */
+  function polled(): InputManager {
+    const input = new InputManager();
+    input.setActionMap({
+      jump: ["Space"],
+      fire: ["MouseLeft"],
+      brake: ["GamepadLT"],
+    });
+    input._markFramePolled();
+    return input;
+  }
+
+  /** End this frame and run the next poll. */
+  function nextFrame(input: InputManager): void {
+    input._clearFrameState();
+    input._drainInputQueue();
+  }
+
+  it("keeps a release made between frames behind the press queued before it", () => {
+    const input = polled();
+    const source = input.createActionSource();
+    source.setHeld("jump", true); // during the frame: queued
+    input._clearFrameState(); // the frame ends
+    source.releaseAll(); // between frames: must not overtake the press
+    input._drainInputQueue();
+    expect(input.isJustPressed("jump")).toBe(true);
+    expect(input.isPressed("jump")).toBe(false);
+
+    nextFrame(input);
+    expect(input.isPressed("jump")).toBe(false);
+  });
+
+  it("applies between frames at once again once the queue is empty", () => {
+    const input = polled();
+    input.fireKeyDown("Space");
+    nextFrame(input);
+    input._clearFrameState();
+    input.fireKeyUp("Space");
+    expect(input.isPressed("jump")).toBe(false);
+  });
+
+  it("drops a queued key press on a focus loss, as it releases held keys", () => {
+    const input = polled();
+    input.fireKeyDown("Space");
+    input._releaseAllPhysicalState();
+    nextFrame(input);
+    expect(input.isPressed("jump")).toBe(false);
+  });
+
+  it("drops a queued pointer press on a focus loss and on clearPointerButtons", () => {
+    for (const release of [
+      (input: InputManager) => input._releaseAllPhysicalState(),
+      (input: InputManager) => input.clearPointerButtons(),
+    ]) {
+      const input = polled();
+      input.firePointerDown(0);
+      release(input);
+      nextFrame(input);
+      expect(input.isPressed("fire")).toBe(false);
+      expect(input.getPointerPresses()).toEqual([]);
+    }
+  });
+
+  it("copies pointer options at the call", () => {
+    const input = polled();
+    const opts = { id: 7, type: "touch" as const, isPrimary: false };
+    input.firePointerDown(0, opts);
+    opts.id = 8;
+    nextFrame(input);
+    expect(input.getPointer(7)?.isDown).toBe(true);
+    expect(input.getPointer(8)).toBeUndefined();
+  });
+
+  it("applies a trigger's value and its button edge together", () => {
+    const input = polled();
+    input.fireGamepadAxis("leftTrigger", 1);
+    expect(input.getTrigger("left")).toBe(0);
+    expect(input.isPressed("brake")).toBe(false);
+    nextFrame(input);
+    expect(input.getTrigger("left")).toBe(1);
+    expect(input.isPressed("brake")).toBe(true);
+  });
+
   it("survives a physical-input release and applies at the next drain", () => {
     const input = new InputManager();
     input.setActionMap({ jump: ["Space"] });
