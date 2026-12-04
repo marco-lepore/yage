@@ -60,7 +60,7 @@ A fast dynamic body is always swept against static colliders, so it stops at a t
 
 Rapier caps linear speed at 400 m/s (`400 × pixelsPerMeter` px/s, 20,000 at the default 50) and rotation at 45° per physics step (about 47 rad/s at 60 steps/s). A faster velocity is clamped at the next step.
 
-Methods:
+Methods (every numeric argument to a write — `setVelocity`, `setVelocityX`/`Y`, `applyForce`, `applyImpulse`, `applyTorque`, `setAngularVelocity`, `setPosition`, `setRotation` — must be finite; `NaN` or `Infinity` throws `RigidBodyComponent.<method>: <name> must be finite, got NaN.` before the body changes):
 
 - `setVelocity(v: Vec2Like)` — set linear velocity (px/s). Preferred over impulse.
 - `setVelocityX(vx)` / `setVelocityY(vy)` — set single axis

@@ -275,6 +275,67 @@ describe("SceneTime", () => {
     });
   });
 
+  describe("handle duration and remaining", () => {
+    it("reports the requested duration and the time left as it ages", () => {
+      const { time } = createSceneTime();
+      const freeze = time.freezeFor(1, { key: "hit" });
+      const slow = time.scaleBy(0.5, { for: 2, key: "slow" });
+      expect(freeze.duration).toBe(1);
+      expect(freeze.remaining).toBe(1);
+      expect(slow.duration).toBe(2);
+      time._tick(0.25);
+      expect(freeze.remaining).toBe(0.75);
+      expect(slow.remaining).toBe(1.75);
+      expect(freeze.duration).toBe(1);
+    });
+
+    it("keeps aging a masked request", () => {
+      const { time } = createSceneTime();
+      const older = time.scaleBy(0.25, { for: 1, key: "slow" });
+      time.scaleBy(0.4, { key: "slow" });
+      time._tick(0.5);
+      expect(older.remaining).toBe(0.5);
+    });
+
+    it("reads null for an until-released request and 0 once inactive", () => {
+      const { time } = createSceneTime();
+      const slow = time.scaleBy(0.5, { key: "slow" });
+      expect(slow.duration).toBeNull();
+      expect(slow.remaining).toBeNull();
+      slow.release();
+      expect(slow.duration).toBeNull();
+      expect(slow.remaining).toBe(0);
+    });
+
+    it("reads 0 remaining after expiry, never a negative value", () => {
+      const { time } = createSceneTime();
+      const freeze = time.freezeFor(0.25);
+      time._tick(1);
+      expect(freeze.active).toBe(false);
+      expect(freeze.remaining).toBe(0);
+      expect(freeze.duration).toBe(0.25);
+    });
+
+    it("reads 0 for both on the handle a zero-duration call returns", () => {
+      const { time } = createSceneTime();
+      const handle = time.freezeFor(0);
+      expect(handle.duration).toBe(0);
+      expect(handle.remaining).toBe(0);
+    });
+
+    it("reads 0 remaining once an entity request's target life ends", () => {
+      const { scene, time } = createSceneTime();
+      const target = scene.spawn("target");
+      const freeze = time.freezeEntityFor(target, 1);
+      time._tick(0.5);
+      expect(freeze.remaining).toBe(0.5);
+      target.destroy();
+      expect(freeze.active).toBe(false);
+      expect(freeze.remaining).toBe(0);
+      expect(freeze.duration).toBe(1);
+    });
+  });
+
   describe("validation", () => {
     it("rejects non-positive and non-finite factors", () => {
       const { time } = createSceneTime();

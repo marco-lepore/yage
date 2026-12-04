@@ -468,6 +468,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
           },
           this.targetDrawing(options.refresh ?? "every-frame"),
         ),
+      (draw, options) => this.createTexture(draw, options),
     );
     this._installed.provider = true;
 
@@ -1107,8 +1108,10 @@ export class RendererPlugin implements Plugin, RendererAdapter {
    * everything drawn from it turns transparent.
    *
    * The game owns the texture, and `engine.destroy()` leaves it alone:
-   * destroying it frees the drawing with it, before or after the engine is
-   * gone.
+   * `texture.destroy()` frees the drawing and the GPU texture with it, before
+   * or after the engine is gone. For a texture the scene destroys when it
+   * exits, bake with `createTexture` on the scene's render tree
+   * (`SceneRenderTreeKey`) instead.
    */
   createTexture(
     draw: (g: DrawContext) => void,
@@ -1150,10 +1153,13 @@ export class RendererPlugin implements Plugin, RendererAdapter {
       this.targetDrawing(),
     );
     const texture = target.texture;
-    // The game owns the texture: destroying it frees the drawing behind it.
+    const source = texture.source;
+    // The game owns the texture: destroying it frees the drawing behind it,
+    // and the GPU texture, which `destroy()` without `true` would keep.
     texture.once("destroy", () => {
       target.release();
       wrapper.destroy({ children: true });
+      if (!source.destroyed) source.destroy();
     });
     return texture;
   }

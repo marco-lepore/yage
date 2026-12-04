@@ -219,6 +219,127 @@ describe("hold-to-repeat on isJustPressed", () => {
   });
 });
 
+describe("rearm", () => {
+  it("restarts the repeat delay of a key that is still held", () => {
+    const input = menuInput();
+    input._onKeyDown("ArrowDown");
+    expect(frames(input, 6, 50, REPEAT)).toBe("x..x.x");
+
+    input.rearm(DOWN);
+    expect(frames(input, 6, 50, REPEAT)).toBe("...x.x");
+  });
+
+  it("keeps a key held into a new context from repeating at once", () => {
+    const input = menuInput();
+    input._onKeyDown("ArrowDown");
+    // Held for a second before the menu starts reading it.
+    frames(input, 20, 50);
+
+    input.rearm(DOWN);
+    expect(frames(input, 6, 50, REPEAT)).toBe("...x.x");
+  });
+
+  it("leaves the hold duration and the press edge alone", () => {
+    const input = menuInput();
+    input._onKeyDown("ArrowDown");
+    input._advanceTime(50);
+    input.rearm(DOWN);
+    expect(input.isJustPressed(DOWN, REPEAT)).toBe(true);
+    expect(input.getHoldDuration(DOWN)).toBeCloseTo(0.05);
+    input._clearFrameState();
+    frames(input, 3, 50, REPEAT);
+    expect(input.getHoldDuration(DOWN)).toBeCloseTo(0.2);
+  });
+
+  it("does not change the next press when called with nothing held", () => {
+    const input = menuInput();
+    input.rearm(DOWN);
+    frames(input, 4, 50);
+
+    input._onKeyDown("ArrowDown");
+    expect(frames(input, 6, 50, REPEAT)).toBe("x..x.x");
+  });
+
+  it("applies to repeats counted on a scene clock", () => {
+    const input = menuInput();
+    const clock = { elapsed: 0 };
+    input._registerClock(clock);
+    // Sixteenths of a second, so the scene clock adds up exactly.
+    const onScene: PressRepeatOptions = {
+      repeat: true,
+      repeatDelay: 0.25,
+      repeatInterval: 0.125,
+      clock,
+    };
+    input._onKeyDown("ArrowDown");
+
+    let frameCount = 0;
+    const sceneFrames = (count: number): string => {
+      let pattern = "";
+      for (let i = 0; i < count; i++) {
+        input._advanceTime(62.5);
+        clock.elapsed = ++frameCount * 0.0625;
+        pattern += input.isJustPressed(DOWN, onScene) ? "x" : ".";
+        input._clearFrameState();
+      }
+      return pattern;
+    };
+    expect(sceneFrames(6)).toBe("x..x.x");
+    input.rearm(DOWN);
+    expect(sceneFrames(6)).toBe("...x.x");
+  });
+
+  it("with a zero delay, repeats one interval after the rearm", () => {
+    const input = menuInput();
+    const zeroDelay = { repeat: true, repeatDelay: 0, repeatInterval: 0.1 };
+    input._onKeyDown("ArrowDown");
+    expect(frames(input, 5, 50, zeroDelay)).toBe("xx.x.");
+
+    input.rearm(DOWN);
+    expect(frames(input, 6, 50, zeroDelay)).toBe(".x.x.x");
+  });
+
+  it("restarts the schedule for a fixed-step reader as for a frame reader", async () => {
+    const engine = new Engine({ fixedTimestep: 0.016 });
+    engine.use(new InputPlugin({ actions: { [DOWN]: ["ArrowDown"] } }));
+    await engine.start();
+    const input = engine.context.resolve(InputManagerKey);
+    const scheduler = engine.context.resolve(SystemSchedulerKey);
+    const repeat = { repeat: true, repeatDelay: 0.1, repeatInterval: 0.05 };
+    const query = (): boolean => input.isJustPressed(DOWN, repeat);
+    const fixed = new QueryReader(Phase.FixedUpdate, query);
+    const perFrame = new QueryReader(Phase.Update, query);
+    scheduler.add(fixed);
+    scheduler.add(perFrame);
+
+    setTestActionHeld(input, DOWN, true);
+    for (let i = 0; i < 20; i++) engine.loop.tick(16);
+    const before = fixed.readings.length;
+    input.rearm(DOWN);
+    for (let i = 0; i < 12; i++) engine.loop.tick(16);
+
+    expect(fixed.readings).toEqual(perFrame.readings);
+    const after = fixed.readings.slice(before);
+    // 0.1s at 16ms per step: nothing for the first six steps after the rearm.
+    expect(after.slice(0, 6)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(after.slice(6)).toContain(true);
+    engine.destroy();
+  });
+
+  it("throws for an action that is not in the action map", () => {
+    expect(() => menuInput().rearm("jump")).toThrow(
+      'InputManager.rearm(): unknown action "jump".',
+    );
+  });
+});
+
 describe("repeat timing validation", () => {
   const interval = "repeatInterval must be a finite number of seconds above 0";
   const delay = "repeatDelay must be a finite number of seconds at or above 0";

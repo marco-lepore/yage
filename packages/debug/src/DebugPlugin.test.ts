@@ -278,6 +278,9 @@ function createContext() {
       setTransitionMask: vi.fn(() => ({}) as never),
       renderAboveEffects: vi.fn(),
       renderWithEffects: vi.fn(),
+      createTexture: () => {
+        throw new Error("createTexture is not used by this test");
+      },
     }),
     destroyForScene: vi.fn(),
     getTree: (scene) => scene._resolveScoped(SceneRenderTreeKey),

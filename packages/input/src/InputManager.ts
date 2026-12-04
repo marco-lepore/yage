@@ -14,9 +14,12 @@ import type {
   InputActionSource,
   PointerPressInfo,
   PointerPressOptions,
+  PointerPositionOptions,
   PointerEventInfo,
   PointerInfo,
   PointerType,
+  WheelDeltaMode,
+  WheelInfo,
   PressRepeatOptions,
   RebindOptions,
   RebindResult,
@@ -62,7 +65,14 @@ type BufferedInputEvent =
       generation: number;
       hadActivePress: boolean;
     }
-  | { kind: "wheel"; dx: number; dy: number; screenX: number; screenY: number };
+  | {
+      kind: "wheel";
+      dx: number;
+      dy: number;
+      screenX: number;
+      screenY: number;
+      info: WheelInfo;
+    };
 
 interface QueuedPointerState {
   generation: number;
@@ -156,6 +166,8 @@ interface ClockState {
   stepHoldSnapshot: Map<string, number>;
   /** Last press time per action, for {@link InputManager.consumeBufferedPress}. */
   pressStamp: Map<string, number>;
+  /** Time of the latest {@link InputManager.rearm} per action; repeats of a hold that began earlier count from here. */
+  repeatFrom: Map<string, number>;
 }
 
 /**
@@ -164,6 +176,26 @@ interface ClockState {
  */
 function repeatCount(held: number, delay: number, interval: number): number {
   return held < delay ? 0 : 1 + Math.floor((held - delay) / interval);
+}
+
+/**
+ * A `consumed` option checked against the values the calling query accepts.
+ * Omitted, it is `fallback`; anything else throws, naming the query.
+ */
+function consumedOption<T extends string>(
+  value: T | undefined,
+  fallback: T,
+  allowed: readonly T[],
+  method: string,
+): T {
+  if (value === undefined) return fallback;
+  if (!allowed.includes(value)) {
+    const names = allowed.map((v) => `"${v}"`).join(", ");
+    throw new Error(
+      `InputManager.${method}: consumed must be one of ${names}, got ${String(value)}`,
+    );
+  }
+  return value;
 }
 
 function assertRepeatTiming(delay: number, interval: number): void {
@@ -209,6 +241,7 @@ function createClockState(
     stepPrevHold: new Map(),
     stepHoldSnapshot: new Map(),
     pressStamp: new Map(),
+    repeatFrom: new Map(),
   };
 }
 
@@ -333,7 +366,9 @@ export class InputManager {
     string,
     Array<(name: string) => void>
   >();
-  private wheelListeners: Array<(dx: number, dy: number) => void> = [];
+  private wheelListeners: Array<
+    (dx: number, dy: number, info: WheelInfo) => void
+  > = [];
   /** Real-pad axis values keyed by `${padIndex}:${axisKey}`. */
   private gamepadAxisState = new Map<string, number>();
   /** Synthetic axis values for fireGamepadAxis injection (test path). */
@@ -429,12 +464,46 @@ export class InputManager {
       this.rotateStepHolds(window + 1);
       baseline = state.stepPrevHold.get(action) ?? 0;
     }
+    // After a rearm during this hold, the schedule counts from the rearm. A
+    // stamp older than the hold's start belongs to an earlier hold and has
+    // no effect.
+    const rearmedAt = state.repeatFrom.get(action);
+    const offset =
+      rearmedAt === undefined
+        ? 0
+        : Math.max(0, hold - (this.stateNow(state) - rearmedAt));
     const delay = delaySeconds * state.perSecond;
     const interval = intervalSeconds * state.perSecond;
     return (
-      repeatCount(hold, delay, interval) >
-      repeatCount(baseline, delay, interval)
+      repeatCount(hold - offset, delay, interval) >
+      repeatCount(Math.max(0, baseline - offset), delay, interval)
     );
+  }
+
+  /**
+   * Restart the action's hold-to-repeat schedule from now. A key that is
+   * still held reports its next repeat edge from {@link isJustPressed} with
+   * `{ repeat: true }` only after `repeatDelay` again, as if it had just been
+   * pressed. Use it when a held key carries into a new context: the key that
+   * opened a menu would otherwise repeat in the menu at once, because repeats
+   * count from the start of the hold.
+   *
+   * Affects every reader of the action on every clock, not only the caller:
+   * a scene still running under the menu that repeats the same action waits
+   * `repeatDelay` again too. Only the repeat schedule changes: no press edge
+   * is produced or removed, and {@link getHoldDuration} and
+   * {@link isJustHeldFor} still count from the start of the hold. Calling it
+   * while the action is not held has no effect on the next press.
+   *
+   * @throws when `action` is not in the action map.
+   */
+  rearm(action: string): void {
+    if (!this.actionMap.has(action)) {
+      throw new Error(`InputManager.rearm(): unknown action "${action}".`);
+    }
+    for (const state of this.allStates()) {
+      state.repeatFrom.set(action, this.stateNow(state));
+    }
   }
 
   private hasPressEdge(action: string): boolean {
@@ -940,28 +1009,117 @@ export class InputManager {
 
   /**
    * Primary pointer's position in world coordinates (via Camera), or screen
-   * coords if no camera. Returns `Vec2.ZERO` when no pointer is tracked.
+   * coords if no camera. Returns `Vec2.ZERO` when no pointer is tracked, which
+   * is indistinguishable from a pointer at the top-left corner: use
+   * {@link tryGetPointerPosition} when there may be no pointer (keyboard and
+   * gamepad play, touch between taps).
+   *
+   * A touch is tracked only while the finger is down, so a quick tap is gone
+   * by the next read. Read taps from {@link getPointerPresses}, which keeps
+   * every press of the current frame with its position.
    *
    * For multi-pointer access (touch UIs etc.) iterate {@link getPointers} and
    * convert each `screenPos` via the camera as needed.
    */
   getPointerPosition(): Vec2 {
     const primary = this.getPrimaryPointer();
-    if (!primary) return Vec2.ZERO;
-    if (this.camera) {
-      const w = this.camera.screenToWorld(
-        primary.screenPos.x,
-        primary.screenPos.y,
-      );
-      return new Vec2(w.x, w.y);
-    }
-    return primary.screenPos;
+    return primary ? this.pointerWorldPosition(primary) : Vec2.ZERO;
   }
 
-  /** Primary pointer's raw position in screen coordinates, or `Vec2.ZERO` when no pointer is tracked. */
+  /**
+   * Primary pointer's raw position in screen coordinates, or `Vec2.ZERO` when
+   * no pointer is tracked. Use {@link tryGetPointerScreenPosition} when there
+   * may be no pointer, and {@link getPointerPresses} for taps.
+   */
   getPointerScreenPosition(): Vec2 {
     const primary = this.getPrimaryPointer();
     return primary ? primary.screenPos : Vec2.ZERO;
+  }
+
+  /**
+   * Primary pointer's position in world coordinates (via Camera, or screen
+   * coords if no camera), or `undefined` when no pointer is tracked. Pass
+   * `{ consumed: "exclude" }` to leave claimed pointers out, so a finger on a
+   * UI button or a virtual control is not read as the aim. Read taps from
+   * {@link getPointerPresses}: a touch is tracked only while the finger is
+   * down.
+   */
+  tryGetPointerPosition(
+    options: PointerPositionOptions = {},
+  ): Vec2 | undefined {
+    const pointer = this.readablePrimaryPointer(
+      options,
+      "tryGetPointerPosition",
+    );
+    return pointer ? this.pointerWorldPosition(pointer) : undefined;
+  }
+
+  /**
+   * Primary pointer's raw position in screen coordinates, or `undefined` when
+   * no pointer is tracked. Takes the same options as
+   * {@link tryGetPointerPosition}.
+   */
+  tryGetPointerScreenPosition(
+    options: PointerPositionOptions = {},
+  ): Vec2 | undefined {
+    return this.readablePrimaryPointer(options, "tryGetPointerScreenPosition")
+      ?.screenPos;
+  }
+
+  private pointerWorldPosition(pointer: MutablePointerInfo): Vec2 {
+    if (!this.camera) return pointer.screenPos;
+    const w = this.camera.screenToWorld(
+      pointer.screenPos.x,
+      pointer.screenPos.y,
+    );
+    return new Vec2(w.x, w.y);
+  }
+
+  /**
+   * The primary pointer, or with `consumed: "exclude"` the pointer that would
+   * be primary if claimed pointers were not tracked.
+   */
+  private readablePrimaryPointer(
+    options: PointerPositionOptions,
+    method: string,
+  ): MutablePointerInfo | null {
+    const consumed = consumedOption(
+      options.consumed,
+      "include",
+      ["include", "exclude"],
+      method,
+    );
+    const primary = this.getPrimaryPointer();
+    if (
+      consumed === "include" ||
+      !primary ||
+      !this.isClaimed(primary.id, primary.generation)
+    ) {
+      return primary;
+    }
+    return this.pickPrimary((p) => this.isClaimed(p.id, p.generation));
+  }
+
+  /**
+   * The tracked pointer to treat as primary: one the browser flagged primary,
+   * otherwise the first one found. Pointers for which `skip` returns true are
+   * left out.
+   */
+  private pickPrimary(
+    skip?: (pointer: MutablePointerInfo) => boolean,
+  ): MutablePointerInfo | null {
+    let next: MutablePointerInfo | null = null;
+    for (const p of this.pointers.values()) {
+      if (skip?.(p)) continue;
+      if (p.isPrimary) return p;
+      next ??= p;
+    }
+    return next;
+  }
+
+  /** Whether this press cycle of pointer `id` is claimed. */
+  private isClaimed(id: number, generation: number): boolean {
+    return this.consumedPointers.get(id) === generation;
   }
 
   /** Whether the primary pointer has any button held. */
@@ -994,7 +1152,12 @@ export class InputManager {
   getPointerPresses(
     options: PointerPressOptions = {},
   ): readonly PointerPressInfo[] {
-    const consumed = options.consumed ?? "exclude";
+    const consumed = consumedOption(
+      options.consumed,
+      "exclude",
+      ["exclude", "include", "only"],
+      "getPointerPresses",
+    );
     const out: PointerPressInfo[] = [];
     for (const press of this.pointerPressesThisFrame) {
       if (
@@ -1116,9 +1279,7 @@ export class InputManager {
   /** Whether the pointer is currently marked consumed. */
   isPointerConsumed(id: number): boolean {
     const generation = this.claimablePointerGeneration(id);
-    return (
-      generation !== undefined && this.consumedPointers.get(id) === generation
-    );
+    return generation !== undefined && this.isClaimed(id, generation);
   }
 
   private claimablePointerGeneration(id: number): number | undefined {
@@ -1238,10 +1399,12 @@ export class InputManager {
 
   /**
    * Subscribe to scroll-wheel events. Receives raw `deltaX`/`deltaY` (already
-   * sign-flipped by `InputConfig.wheelInvertY` if set). Fires regardless of
-   * {@link consumeWheel} — it only gates action edges. Returns a disposer.
+   * sign-flipped by `InputConfig.wheelInvertY` if set) and the event's
+   * {@link WheelInfo}: the unit of the deltas (`deltaMode`) and when the
+   * event was created (`timeStamp`). Fires regardless of {@link consumeWheel}
+   * — it only gates action edges. Returns a disposer.
    */
-  onWheel(fn: (dx: number, dy: number) => void): () => void {
+  onWheel(fn: (dx: number, dy: number, info: WheelInfo) => void): () => void {
     this.wheelListeners.push(fn);
     return () => {
       const idx = this.wheelListeners.indexOf(fn);
@@ -1408,7 +1571,7 @@ export class InputManager {
   // -- Group management --
 
   /** Configure input groups. Group name -> array of action names. */
-  setGroups(groups: Record<string, string[]>): void {
+  setGroups(groups: Readonly<Record<string, readonly string[]>>): void {
     this.groups.clear();
     this.actionGroups.clear();
     for (const [name, actions] of Object.entries(groups)) {
@@ -1435,7 +1598,7 @@ export class InputManager {
   }
 
   /** Set exactly these groups as active; all others are disabled. */
-  setActiveGroups(names: string[]): void {
+  setActiveGroups(names: readonly string[]): void {
     this.disabledGroups.clear();
     for (const group of this.groups.keys()) {
       if (!names.includes(group)) {
@@ -1550,9 +1713,32 @@ export class InputManager {
 
   /** Public wrapper for synthetic wheel input. Applies sync, including
    * action edges and `onWheel` listener notification — matching the DOM path
-   * so tests and inspector probes drive the full surface. */
-  fireWheel(dx: number, dy: number): void {
-    this.dispatchWheel(dx, dy);
+   * so tests and inspector probes drive the full surface. `info.timeStamp`
+   * is required and means what a browser event's does: milliseconds on the
+   * page's `performance.now()` clock. `info.deltaMode` defaults to pixels
+   * (`0`).
+   *
+   * @throws when `info.deltaMode` is not 0, 1 or 2, or `info.timeStamp` is
+   * not finite.
+   */
+  fireWheel(
+    dx: number,
+    dy: number,
+    info: { deltaMode?: WheelDeltaMode; timeStamp: number },
+  ): void {
+    const deltaMode = info.deltaMode ?? 0;
+    if (deltaMode !== 0 && deltaMode !== 1 && deltaMode !== 2) {
+      throw new Error(
+        `InputManager.fireWheel: deltaMode must be 0, 1 or 2, got ${String(deltaMode)}`,
+      );
+    }
+    const timeStamp = info.timeStamp;
+    if (!Number.isFinite(timeStamp)) {
+      throw new Error(
+        `InputManager.fireWheel: timeStamp must be a finite number of milliseconds, got ${timeStamp}`,
+      );
+    }
+    this.dispatchWheel(dx, dy, { deltaMode, timeStamp });
   }
 
   private makeSyntheticInfo(
@@ -2255,6 +2441,7 @@ export class InputManager {
       state.stepPrevHold.clear();
       state.stepHoldSnapshot.clear();
       state.pressStamp.clear();
+      state.repeatFrom.clear();
     }
     this.stepPressTags.clear();
     this.stepReleaseTags.clear();
@@ -2495,8 +2682,14 @@ export class InputManager {
   }
 
   /** @internal */
-  _enqueueWheel(dx: number, dy: number, screenX = 0, screenY = 0): void {
-    this.inputQueue.push({ kind: "wheel", dx, dy, screenX, screenY });
+  _enqueueWheel(
+    dx: number,
+    dy: number,
+    screenX: number,
+    screenY: number,
+    info: WheelInfo,
+  ): void {
+    this.inputQueue.push({ kind: "wheel", dx, dy, screenX, screenY, info });
   }
 
   /**
@@ -2533,7 +2726,13 @@ export class InputManager {
           );
           break;
         case "wheel":
-          this.dispatchWheel(event.dx, event.dy, event.screenX, event.screenY);
+          this.dispatchWheel(
+            event.dx,
+            event.dy,
+            event.info,
+            event.screenX,
+            event.screenY,
+          );
           break;
       }
     }
@@ -2563,7 +2762,7 @@ export class InputManager {
       "pointerdown",
       info.button,
     );
-    const consumed = this.consumedPointers.get(info.id) === generation;
+    const consumed = this.isClaimed(info.id, generation);
     if (info.button >= 0 && info.button <= 2) {
       pointer.buttons.add(info.button);
       pointer.isDown = true;
@@ -2602,7 +2801,7 @@ export class InputManager {
       // End of event cycle — clear the consume mark so the next press starts
       // unmarked. Touch / pen pointers also vanish here (mouse persists for
       // hover queries; the browser does not emit a separate "leave").
-      if (this.consumedPointers.get(info.id) === generation) {
+      if (this.isClaimed(info.id, generation)) {
         this.consumedPointers.delete(info.id);
       }
       if (pointer.type !== "mouse") {
@@ -2637,7 +2836,7 @@ export class InputManager {
         "pointercancel",
       );
     }
-    if (this.consumedPointers.get(id) === generation) {
+    if (this.isClaimed(id, generation)) {
       this.consumedPointers.delete(id);
     }
     if (pointer.type !== "mouse") {
@@ -2652,6 +2851,7 @@ export class InputManager {
   private dispatchWheel(
     dx: number,
     dy: number,
+    info: WheelInfo,
     screenX?: number,
     screenY?: number,
   ): void {
@@ -2662,7 +2862,7 @@ export class InputManager {
     this.wheelClaims.push(autoConsumed);
     this._callListeners(
       this.wheelListeners,
-      (fn) => fn(dx, dy),
+      (fn) => fn(dx, dy, info),
       "Wheel listener",
       "wheel",
     );
@@ -2920,17 +3120,8 @@ export class InputManager {
     this.pointers.delete(id);
     if (this.primaryPointerId === id) {
       // Promote any remaining tracked pointer to primary so singular getters
-      // keep returning sensible state. Prefer one the browser already flagged
-      // primary, otherwise the first one we find.
-      let next: number | null = null;
-      for (const p of this.pointers.values()) {
-        if (p.isPrimary) {
-          next = p.id;
-          break;
-        }
-        if (next === null) next = p.id;
-      }
-      this.primaryPointerId = next;
+      // keep returning sensible state.
+      this.primaryPointerId = this.pickPrimary()?.id ?? null;
     }
   }
 
@@ -2948,7 +3139,7 @@ export class InputManager {
     if (!code) return;
     let nowAny = false;
     for (const p of this.pointers.values()) {
-      if (this.consumedPointers.get(p.id) === p.generation) continue;
+      if (this.isClaimed(p.id, p.generation)) continue;
       if (p.buttons.has(button)) {
         nowAny = true;
         break;

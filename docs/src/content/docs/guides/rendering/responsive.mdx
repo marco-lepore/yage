@@ -40,7 +40,11 @@ Four modes cover the usual web-game needs:
   centers it inside the host element. Leftover space around the game is painted
   with `backgroundColor` (the "bars"), or shows the page with
   `backgroundColor: "transparent"`. This is what most games want: no
-  distortion, no cropping.
+  distortion, no cropping. `letterbox` clips every world and screen layer to
+  the virtual rect, so nothing you draw on them shows in the bars. To paint
+  the bars yourself (a backdrop, a frame, a texture), use `expand` and fill
+  `extendedVirtualRects`; see
+  [Drawing into the bars under `expand`](#drawing-into-the-bars-under-expand).
 - **`expand`** — same scaling as `letterbox` (virtual is always fully
   visible), but the game draws into the bars instead of leaving them blank.
   Pair with `extendedVirtualRects` to render fog, parallax, or a decorative

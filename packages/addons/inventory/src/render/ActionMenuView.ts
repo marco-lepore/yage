@@ -77,8 +77,11 @@ export class ActionMenuView implements ActionMenuPresenter {
     const labelWidths = labels.map(
       (label) =>
         measureWrappedText(label, {
-          fontSize: this.cfg.textSize,
-          ...(font !== undefined ? { fontFamily: font } : {}),
+          style: {
+            fontSize: this.cfg.textSize,
+            wordWrap: false,
+            ...(font !== undefined ? { fontFamily: font } : {}),
+          },
           ...(this.cfg.bitmapFont !== undefined ? { bitmap: true } : {}),
         }).width,
     );
