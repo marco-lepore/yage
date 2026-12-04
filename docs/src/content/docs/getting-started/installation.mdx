@@ -315,6 +315,12 @@ export default defineConfig({
 });
 ```
 
+If Rapier's WebAssembly module does not load correctly, `engine.start()`
+throws an error that starts with `PhysicsPlugin: the Rapier WebAssembly module
+did not load correctly` and says what to add. Tests that run physics in Vitest
+need their own setup; see
+[Testing with physics](/patterns/testing/#testing-with-physics).
+
 ### Why `oxc.decorator.legacy: true`
 
 Vite 8 replaced esbuild with **oxc** as its TypeScript transformer. oxc only

@@ -1,20 +1,8 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 
-// Real physics, not the usual mocks: these tests observe how Rapier decodes
-// a handle it never issued, how it reuses a freed one, and what a body-type
-// switch does to velocity and mass. The `@dimforge/rapier2d` ESM build
-// crashes when hooks are passed to `world.step` under vitest's transform, so
-// the factory swaps in `@dimforge/rapier2d-compat` — the same library and
-// version, instantiated at runtime.
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = (await import("@dimforge/rapier2d-compat")) as {
-    default?: { init(): Promise<unknown> };
-  };
-  const RAPIER =
-    mod.default ?? (mod as unknown as { init(): Promise<unknown> });
-  await RAPIER.init();
-  return { default: RAPIER };
-});
+// Real physics, not the usual mocks: these tests observe how Rapier decodes a
+// handle it never issued, how it reuses a freed one, and what a body-type
+// switch does to velocity and mass.
 
 import { Transform, Vec2 } from "@yagejs/core";
 import type { Entity, Scene } from "@yagejs/core";

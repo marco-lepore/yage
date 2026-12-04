@@ -31,6 +31,75 @@ export default defineConfig({
 
 That's all that's required for `@yagejs/physics`. See `examples/vite.config.ts` for the canonical reference config.
 
+`PhysicsPlugin` checks at install, inside `engine.start()`, that Rapier's WebAssembly module loaded correctly. If it did not, install throws `PhysicsPlugin: the Rapier WebAssembly module did not load correctly (<cause>)`, naming `vite-plugin-wasm` for a Vite app and `physicsTestConfig()` for Vitest; the original error is the `cause`. The check fails when the `.wasm` file runs without the JavaScript it was built against, as in a Vitest run that loads `@dimforge/rapier2d` directly.
+
+## Testing with Vitest
+
+Node cannot load `@dimforge/rapier2d`'s `.wasm` import. `@yagejs/physics/testing` runs real Rapier physics in Vitest: install `@dimforge/rapier2d-compat` (the same Rapier with the WebAssembly inlined) as a dev dependency, at the version matching the `@dimforge/rapier2d` that `@yagejs/physics` depends on (its optional peer range names it), and merge `physicsTestConfig()` into `vitest.config.ts`. The entry is ESM-only, so the Vitest config must load as an ES module: a project with `"type": "module"`, or a config file named `vitest.config.mts`.
+
+```bash
+npm ls @dimforge/rapier2d   # the version to match
+npm install -D @dimforge/rapier2d-compat@<that version>
+```
+
+```ts
+// vitest.config.ts
+import { defineConfig, mergeConfig } from "vitest/config";
+import { physicsTestConfig } from "@yagejs/physics/testing";
+
+export default mergeConfig(
+  defineConfig({ test: { environment: "node" } }),
+  physicsTestConfig(),
+);
+```
+
+`physicsTestConfig(): PhysicsTestConfig` returns a plain config fragment: `resolve.alias` sends `@dimforge/rapier2d` to an initialised `@dimforge/rapier2d-compat`, and `test.server.deps.inline` makes Vitest process the `@yagejs/*` and `@yagejs-addons/*` packages so their Rapier imports reach that alias. Tests then use `createTestEngine` with a `PhysicsPlugin` and step it with `advanceFrames`; no `vi.mock` of Rapier is needed:
+
+```ts
+import { describe, expect, it } from "vitest";
+import {
+  Entity,
+  Scene,
+  Transform,
+  Vec2,
+  advanceFrames,
+  createTestEngine,
+} from "@yagejs/core";
+import {
+  ColliderComponent,
+  PhysicsPlugin,
+  RigidBodyComponent,
+} from "@yagejs/physics";
+
+class Crate extends Entity {
+  setup(): void {
+    this.add(new Transform({ position: new Vec2(0, 0) }));
+    this.add(new RigidBodyComponent({ type: "dynamic" }));
+    this.add(
+      new ColliderComponent({ shape: { type: "box", width: 10, height: 10 } }),
+    );
+  }
+}
+
+class TestScene extends Scene {
+  readonly name = "test";
+}
+
+describe("Crate", () => {
+  it("falls under gravity", async () => {
+    const engine = await createTestEngine(undefined, [new PhysicsPlugin()]);
+    const scene = new TestScene();
+    await engine.scenes.push(scene);
+    const crate = scene.spawn(Crate);
+
+    advanceFrames(engine, 30);
+
+    expect(crate.get(Transform).position.y).toBeGreaterThan(0);
+    engine.destroy();
+  });
+});
+```
+
 ## Component Ordering
 
 `Transform` → `RigidBodyComponent` → `ColliderComponent` (required order).

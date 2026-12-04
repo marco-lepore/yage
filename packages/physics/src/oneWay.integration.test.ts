@@ -1,21 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 
 // Real physics, not the usual mocks: the contact-filter hook runs inside
 // Rapier's solver, so these tests must observe actual solver behavior.
-// The `@dimforge/rapier2d` ESM build crashes when hooks are passed to
-// `world.step` under vitest's transform (a wasm-bindgen heap issue in that
-// loader path), so the factory swaps in `@dimforge/rapier2d-compat` — the
-// same library and version, instantiated at runtime — which runs the hook
-// path fine in Node.
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = (await import("@dimforge/rapier2d-compat")) as {
-    default?: { init(): Promise<unknown> };
-  };
-  const RAPIER =
-    mod.default ?? (mod as unknown as { init(): Promise<unknown> });
-  await RAPIER.init();
-  return { default: RAPIER };
-});
 
 import { Transform, Vec2, ErrorBoundaryKey } from "@yagejs/core";
 import type { Entity, Scene } from "@yagejs/core";

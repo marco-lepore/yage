@@ -1,14 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = (await import("@dimforge/rapier2d-compat")) as {
-    default?: { init(): Promise<unknown> };
-  };
-  const rapier =
-    mod.default ?? (mod as unknown as { init(): Promise<unknown> });
-  await rapier.init();
-  return { default: rapier };
-});
+import { describe, expect, it } from "vitest";
 
 import { Transform } from "@yagejs/core";
 import type { Scene } from "@yagejs/core";

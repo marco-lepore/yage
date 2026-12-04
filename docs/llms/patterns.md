@@ -670,6 +670,8 @@ describe("Movement integration", () => {
 });
 ```
 
+Tests that run real physics need `physicsTestConfig()` from `@yagejs/physics/testing` in `vitest.config.ts`; see `packages/physics.md` → "Testing with Vitest".
+
 ### Testing processes, slots, and tweens
 
 Processes are updated manually via `_update(dt)` — no game loop needed. `ProcessSlot` uses `_tick(dt)`. `Sequence.build()` returns the process a test drives:

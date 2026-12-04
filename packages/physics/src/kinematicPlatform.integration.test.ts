@@ -1,19 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 // Real physics, not the usual mocks: these tests observe how a dynamic body
-// resting on a kinematic platform moves with it. The `@dimforge/rapier2d`
-// ESM build crashes when hooks are passed to `world.step` under vitest's
-// transform, so the factory swaps in `@dimforge/rapier2d-compat` — the same
-// library and version, instantiated at runtime.
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = (await import("@dimforge/rapier2d-compat")) as {
-    default?: { init(): Promise<unknown> };
-  };
-  const RAPIER =
-    mod.default ?? (mod as unknown as { init(): Promise<unknown> });
-  await RAPIER.init();
-  return { default: RAPIER };
-});
+// resting on a kinematic platform moves with it.
 
 import {
   advanceFrames,

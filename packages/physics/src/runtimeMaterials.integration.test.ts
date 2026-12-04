@@ -1,16 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-// Real physics, not the usual mocks. Vitest uses the compat build because the
-// ESM build cannot receive physics hooks through its transformed WASM module.
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = (await import("@dimforge/rapier2d-compat")) as {
-    default?: { init(): Promise<unknown> };
-  };
-  const RAPIER =
-    mod.default ?? (mod as unknown as { init(): Promise<unknown> });
-  await RAPIER.init();
-  return { default: RAPIER };
-});
+// Real physics, not the usual mocks.
 
 import { Transform } from "@yagejs/core";
 import type { Entity, Scene } from "@yagejs/core";

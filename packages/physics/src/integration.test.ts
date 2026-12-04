@@ -206,6 +206,10 @@ const { mocks } = vi.hoisted(() => {
     step(eq: MockEventQueue) {
       this.stepSpy(eq);
     }
+    // The plugin's install-time probe of the WebAssembly module.
+    takeSnapshot(): Uint8Array {
+      return new Uint8Array(1);
+    }
     createRigidBody(desc: MockRigidBodyDesc): MockRigidBody {
       const body = new MockRigidBody(desc._type);
       this._bodies.set(body.handle, body);

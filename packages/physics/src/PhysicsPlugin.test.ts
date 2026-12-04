@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // ---- Rapier mocks (hoisted) ----
 const { mocks } = vi.hoisted(() => {
@@ -68,6 +68,8 @@ const { mocks } = vi.hoisted(() => {
   }
 
   class MockWorld {
+    /** What the install-time probe's snapshot returns; a function throws. */
+    static snapshot: unknown = new Uint8Array(1);
     gravity = { x: 0, y: 0 };
     freeSpy = vi.fn();
 
@@ -76,6 +78,11 @@ const { mocks } = vi.hoisted(() => {
     }
 
     step() {}
+    takeSnapshot(): unknown {
+      const snapshot = MockWorld.snapshot;
+      if (typeof snapshot === "function") return (snapshot as () => unknown)();
+      return snapshot;
+    }
     createRigidBody() {
       return { handle: 0, _colliders: [] };
     }
@@ -115,6 +122,7 @@ vi.mock("@dimforge/rapier2d", () => ({
 }));
 
 import {
+  Engine,
   EngineContext,
   SystemScheduler,
   ErrorBoundary,
@@ -165,6 +173,58 @@ describe("PhysicsPlugin", () => {
       expect(context.resolve(PhysicsWorldManagerKey)).toBeInstanceOf(
         PhysicsWorldManager,
       );
+    });
+
+    describe("Rapier module check", () => {
+      afterEach(() => {
+        mocks.MockWorld.snapshot = new Uint8Array(1);
+      });
+
+      it("throws an authored error naming the fix when the module fails", () => {
+        const glueError = new TypeError("getObject(...).now is not a function");
+        mocks.MockWorld.snapshot = () => {
+          throw glueError;
+        };
+        const context = makeContext();
+        const plugin = new PhysicsPlugin();
+
+        let thrown: unknown;
+        try {
+          plugin.install(context);
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(Error);
+        const error = thrown as Error;
+        expect(error.message).toContain(
+          "PhysicsPlugin: the Rapier WebAssembly module did not load correctly (getObject(...).now is not a function).",
+        );
+        expect(error.message).toContain("vite-plugin-wasm");
+        expect(error.message).toContain("@yagejs/physics/testing");
+        expect(error.cause).toBe(glueError);
+        expect(context.has(PhysicsWorldManagerKey)).toBe(false);
+      });
+
+      it("leaves engine.destroy() working after the check fails", async () => {
+        mocks.MockWorld.snapshot = undefined;
+        const engine = new Engine();
+        engine.use(new PhysicsPlugin());
+
+        await expect(engine.start()).rejects.toThrow(
+          "PhysicsPlugin: the Rapier WebAssembly module did not load correctly",
+        );
+        expect(() => engine.destroy()).not.toThrow();
+      });
+
+      it("throws when the probe reads no data back", () => {
+        mocks.MockWorld.snapshot = undefined;
+        const context = makeContext();
+
+        expect(() => new PhysicsPlugin().install(context)).toThrow(
+          "PhysicsPlugin: the Rapier WebAssembly module did not load correctly (a probe of the module returned no data).",
+        );
+        expect(context.has(PhysicsWorldManagerKey)).toBe(false);
+      });
     });
   });
 

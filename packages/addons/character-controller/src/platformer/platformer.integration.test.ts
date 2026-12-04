@@ -2,11 +2,6 @@ import { ErrorBoundaryKey } from "@yagejs/core";
 import { resolveMotion } from "../core/MotionIntent.js";
 import { PlatformerCrushedEvent } from "./CrushProbe.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-vi.mock("@dimforge/rapier2d", async () => {
-  const { default: rapier } = await import("@dimforge/rapier2d-compat");
-  await rapier.init();
-  return { default: rapier };
-});
 import {
   createTestEngine,
   Entity,

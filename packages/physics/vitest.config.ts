@@ -13,12 +13,15 @@ export default defineConfig({
     },
   },
   resolve: {
-    alias: {
-      "@dimforge/rapier2d": path.resolve(
-        __dirname,
-        "../../node_modules/@dimforge/rapier2d/rapier.js",
-      ),
-    },
+    // The same stand-in `physicsTestConfig()` from `@yagejs/physics/testing`
+    // gives games: an initialised `@dimforge/rapier2d-compat`, which Node can
+    // load. Tests that replace Rapier with fakes still mock this id.
+    alias: [
+      {
+        find: /^@dimforge\/rapier2d$/,
+        replacement: path.resolve(__dirname, "src/testing/rapier.ts"),
+      },
+    ],
   },
   test: {
     passWithNoTests: true,
