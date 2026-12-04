@@ -14,6 +14,7 @@ import { automationTiming } from "./internal/Automation.js";
 import {
   buildInsert,
   compressorTrim,
+  impulseBuffer,
   validateInsertValues,
   validateInserts,
   type InsertState,
@@ -21,6 +22,7 @@ import {
 import {
   assertFadeDuration,
   assertGain,
+  assertRange,
   assertPan,
   assertPositive,
   assertSpeed,
@@ -68,10 +70,18 @@ interface ChannelState {
   mute: GainNode;
   automation: AudioTimeline;
   gain: AudioTimeline;
+  /** Post-fader sends by target channel. */
+  sends: Map<string, SendState>;
   handles: Set<SoundHandle>;
   shared: Map<string, SharedPlaybackState>;
   pauseListeners: Set<(paused: boolean) => void>;
 }
+interface SendState {
+  readonly node: GainNode;
+  readonly level: AudioTimeline;
+}
+/** Largest send level: +12 dB. */
+const MAX_SEND = 4;
 const aliasOf = (ref: SoundRef): string =>
   typeof ref === "string" ? ref : ref.path;
 
@@ -145,7 +155,33 @@ export class AudioManager {
         definition.inserts ?? [],
         context.sampleRate,
       );
+      for (const [target, level] of Object.entries(definition.sends ?? {})) {
+        assertRange(
+          `AudioManager channel ${name}`,
+          `send to "${target}"`,
+          level,
+          0,
+          MAX_SEND,
+        );
+        if (!(target in definitions))
+          throw new Error(
+            `AudioManager channel ${name}: send to unknown channel "${target}".`,
+          );
+      }
     }
+    const cycle = findCycle(
+      Object.entries(definitions).map(([name, definition]) => [
+        name,
+        [
+          ...(definition.parent === undefined ? [] : [definition.parent]),
+          ...Object.keys(definition.sends ?? {}),
+        ],
+      ]),
+    );
+    if (cycle)
+      throw new Error(
+        `AudioManager: channel sends form a cycle: ${cycle.join(" -> ")}.`,
+      );
     this.masterGain = config.master?.gain ?? 1;
     assertGain("AudioManager.master", this.masterGain);
     validateInserts(
@@ -162,8 +198,16 @@ export class AudioManager {
     this.master.connect(context.destination);
     this.masterInserts = this.buildChain(config.master?.inserts, this.master);
     this.masterInput = this.masterInserts[0]?.input ?? this.master;
+    // Sends may name channels configured later, so they connect afterwards.
+    for (const [name, definition] of Object.entries(definitions)) {
+      const channel = { ...definition };
+      delete channel.sends;
+      this.createChannel(name, channel);
+    }
     for (const [name, definition] of Object.entries(definitions))
-      this.createChannel(name, definition);
+      for (const [target, level] of Object.entries(definition.sends ?? {}))
+        if (level !== 0)
+          this.ensureSend(this._channels.get(name)!, target, level);
   }
   /** The audio clock in seconds. It stops while the context is suspended. */
   get currentTime(): number {
@@ -329,6 +373,19 @@ export class AudioManager {
       config.inserts ?? [],
       this.context.sampleRate,
     );
+    for (const [target, level] of Object.entries(config.sends ?? {})) {
+      assertRange(
+        "AudioManager.createChannel",
+        `send to "${target}"`,
+        level,
+        0,
+        MAX_SEND,
+      );
+      if (!this._channels.has(target))
+        throw new Error(
+          `AudioManager.createChannel: send to unknown channel "${target}".`,
+        );
+    }
     const parent =
       config.parent === undefined
         ? undefined
@@ -352,6 +409,7 @@ export class AudioManager {
       mute,
       automation: new AudioTimeline(volume),
       gain: new AudioTimeline(gain),
+      sends: new Map(),
       muted: false,
       paused: false,
       pauseAt: undefined,
@@ -361,6 +419,9 @@ export class AudioManager {
     };
     if (gain !== 1) this.ensureTrim(state);
     this._channels.set(name, state);
+    // A new channel has no incoming edges, so its sends cannot form a cycle.
+    for (const [target, level] of Object.entries(config.sends ?? {}))
+      if (level !== 0) this.ensureSend(state, target, level);
     this.reconcilePauses();
   }
   /** Observe effective channel pause, including parent pause. Called immediately and on changes. */
@@ -384,6 +445,55 @@ export class AudioManager {
         disconnectChannel(channel);
         this._channels.delete(key);
       }
+    for (const channel of this._channels.values())
+      for (const [target, send] of channel.sends)
+        if (!this._channels.has(target)) {
+          send.node.disconnect();
+          channel.sends.delete(target);
+        }
+  }
+  /**
+   * Send part of a channel's output to another channel, such as a shared
+   * reverb, now or ramped with automation options. `level` is a linear gain
+   * from 0 to 4 (+12 dB), taken after the channel's volume, gain and mute.
+   * Creates an unknown source channel. Throws for an unknown target or a send
+   * that would feed a channel back into itself through parents and sends.
+   */
+  setChannelSend(
+    name: string,
+    target: string,
+    level: number,
+    options?: AudioAutomationOptions,
+  ): void {
+    this.assertActive();
+    assertRange("AudioManager.setChannelSend", "level", level, 0, MAX_SEND);
+    const timing = automationTiming(
+      "AudioManager.setChannelSend",
+      this.currentTime,
+      options,
+    );
+    if (!this._channels.has(target))
+      throw new Error(
+        `AudioManager.setChannelSend: unknown target channel "${target}".`,
+      );
+    const existing = this._channels.get(name)?.sends.get(target);
+    if (!existing) {
+      if (target === name || this.reaches(target, name))
+        throw new Error(
+          `AudioManager.setChannelSend: a send from "${name}" to "${target}" would feed "${name}" back into itself.`,
+        );
+      if (level === 0) return;
+    }
+    const state = this._ensureChannel(name);
+    const send = existing ?? this.ensureSend(state, target, 0);
+    this.automateChannel(state, send.level, send.node.gain, level, timing);
+  }
+  /** The current level of a send. A channel or send that does not exist reports 0. */
+  getChannelSend(name: string, target: string): number {
+    const state = this._channels.get(name);
+    const send = state?.sends.get(target);
+    if (!state || !send) return 0;
+    return send.level.valueAt(state.pauseAt ?? this.currentTime);
   }
   /**
    * Set a channel's volume now or ramp it with automation options. Creates an
@@ -447,7 +557,8 @@ export class AudioManager {
    * Change settings of the insert `id` on `channel`, now or at
    * `automation.at`. A filter ramps `frequency`, `q` and `gainDb` with the
    * automation's duration and curve. A compressor's settings step at `at`;
-   * a duration throws. Throws for an unknown channel or insert, or a setting
+   * a duration throws. A convolver loads `impulse` into its idle convolver
+   * and crossfades to it, linearly over the duration. Throws for an unknown channel or insert, or a setting
    * the insert does not have or out of its range, before anything changes.
    * A paused channel keeps the change for when it resumes.
    */
@@ -576,6 +687,12 @@ export class AudioManager {
         paused: c.paused,
         voices: c.handles.size,
         inserts: c.inserts.map(insertDiagnostics),
+        sends: Object.fromEntries(
+          [...c.sends.keys()].map((target) => [
+            target,
+            this.getChannelSend(name, target),
+          ]),
+        ),
       })),
       master: {
         volume: this._masterVolume,
@@ -712,6 +829,36 @@ export class AudioManager {
       );
     return trim;
   }
+  /** Create the send node from `state` to `target` at a constant `level`. */
+  private ensureSend(
+    state: ChannelState,
+    target: string,
+    level: number,
+  ): SendState {
+    const node = this.context.createGain();
+    node.gain.value = level;
+    state.mute.connect(node);
+    node.connect(this._channels.get(target)!.input);
+    const send = { node, level: new AudioTimeline(level) };
+    state.sends.set(target, send);
+    return send;
+  }
+  /** Whether audio from channel `from` reaches channel `to` through parents and sends. */
+  private reaches(from: string, to: string): boolean {
+    const seen = new Set<string>();
+    const pending = [from];
+    while (pending.length) {
+      const name = pending.pop()!;
+      if (name === to) return true;
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const state = this._channels.get(name);
+      if (!state) continue;
+      if (state.parent !== undefined) pending.push(state.parent);
+      pending.push(...state.sends.keys());
+    }
+    return false;
+  }
   /**
    * Write `value` into one of the channel's automated controls. A paused
    * channel books it relative to where its automation stopped.
@@ -769,8 +916,30 @@ export class AudioManager {
     validateInsertValues(method, insert, values, this.context.sampleRate);
     const timing = automationTiming(method, this.currentTime, automation);
     const entries = Object.entries(values).filter(
-      (entry): entry is [string, number] => entry[1] !== undefined,
+      (entry): entry is [string, number] =>
+        entry[1] !== undefined && entry[0] !== "impulse",
     );
+    if (insert.convolver) {
+      const impulse = (values as { impulse?: SoundRef }).impulse;
+      if (impulse === undefined) return;
+      const buffer = impulseBuffer(
+        method,
+        id,
+        impulse,
+        this.context.sampleRate,
+      );
+      const convolver = insert.convolver;
+      const next = convolver.active === 0 ? 1 : 0;
+      convolver.nodes[next].buffer = buffer;
+      const fadeIn = insert.controls.get(`wet${next}`)!;
+      const fadeOut = insert.controls.get(`wet${convolver.active}`)!;
+      const fade = { ...timing, curve: "linear" as const };
+      this.automate(pauseAt, fadeIn.timeline, fadeIn.param, 1, fade);
+      this.automate(pauseAt, fadeOut.timeline, fadeOut.param, 0, fade);
+      convolver.active = next;
+      convolver.impulse = aliasOf(impulse);
+      return;
+    }
     if (insert.type === "filter") {
       for (const [name, value] of entries) {
         const control = insert.controls.get(name)!;
@@ -1010,18 +1179,50 @@ function automatedParams(
   for (const insert of state.inserts)
     for (const { timeline, param } of insert.controls.values())
       params.push([timeline, param]);
+  for (const send of state.sends.values())
+    params.push([send.level, send.node.gain]);
   return params;
 }
 function insertDiagnostics(insert: InsertState): AudioInsertDiagnostics {
-  return insert.compressor
-    ? {
-        id: insert.id,
-        type: insert.type,
-        reduction: insert.compressor.reduction,
-      }
-    : { id: insert.id, type: insert.type };
+  if (insert.compressor)
+    return {
+      id: insert.id,
+      type: insert.type,
+      reduction: insert.compressor.reduction,
+    };
+  if (insert.convolver?.impulse !== undefined)
+    return {
+      id: insert.id,
+      type: insert.type,
+      impulse: insert.convolver.impulse,
+    };
+  return { id: insert.id, type: insert.type };
+}
+/** The first cycle in a directed graph of channel edges, or undefined. */
+function findCycle(
+  edges: ReadonlyArray<readonly [string, readonly string[]]>,
+): string[] | undefined {
+  const graph = new Map(edges);
+  const done = new Set<string>();
+  const visit = (name: string, path: string[]): string[] | undefined => {
+    const loop = path.indexOf(name);
+    if (loop >= 0) return [...path.slice(loop), name];
+    if (done.has(name)) return undefined;
+    for (const next of graph.get(name) ?? []) {
+      const cycle = visit(next, [...path, name]);
+      if (cycle) return cycle;
+    }
+    done.add(name);
+    return undefined;
+  };
+  for (const name of graph.keys()) {
+    const cycle = visit(name, []);
+    if (cycle) return cycle;
+  }
+  return undefined;
 }
 function disconnectChannel(state: ChannelState): void {
+  for (const send of state.sends.values()) send.node.disconnect();
   for (const insert of state.inserts)
     for (const node of insert.nodes) node.disconnect();
   state.node.disconnect();

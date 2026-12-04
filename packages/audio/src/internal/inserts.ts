@@ -1,6 +1,8 @@
 import { AudioTimeline } from "../AudioTimeline.js";
+import { getSound } from "../assets.js";
 import { dbToGain, gainToDb } from "../levels.js";
 import type {
+  SoundRef,
   ChannelInsert,
   CompressorInsert,
   FilterInsert,
@@ -63,6 +65,43 @@ export interface InsertState {
   /** Settings by name, plus a compressor's computed `trim`. */
   readonly controls: ReadonlyMap<string, InsertControl>;
   readonly compressor: DynamicsCompressorNode | undefined;
+  /** A convolver insert's two convolvers, each behind a `wet0`/`wet1` control. */
+  readonly convolver: ConvolverState | undefined;
+}
+
+/** The crossfade state of a convolver insert. */
+export interface ConvolverState {
+  readonly nodes: readonly [ConvolverNode, ConvolverNode];
+  /** Index of the convolver that is faded in. */
+  active: 0 | 1;
+  /** The alias the faded-in convolver holds. */
+  impulse: string | undefined;
+}
+
+const aliasOf = (ref: SoundRef): string =>
+  typeof ref === "string" ? ref : ref.path;
+
+/**
+ * The buffer registered for an impulse, after checking it is registered and
+ * at the context's sample rate (`ConvolverNode` requires the match).
+ */
+export function impulseBuffer(
+  context: string,
+  id: string,
+  ref: SoundRef,
+  sampleRate: number,
+): AudioBuffer {
+  const alias = aliasOf(ref);
+  const buffer = getSound(alias);
+  if (!buffer)
+    throw new Error(
+      `${context}: convolver insert "${id}" impulse "${alias}" is not registered. Preload sound(...) or registerSound().`,
+    );
+  if (buffer.sampleRate !== sampleRate)
+    throw new Error(
+      `${context}: convolver insert "${id}" impulse "${alias}" must be at the context sample rate ${sampleRate}, got ${buffer.sampleRate}.`,
+    );
+  return buffer;
 }
 
 function nyquist(sampleRate: number): number {
@@ -123,9 +162,11 @@ export function validateInserts(
         ["threshold", "ratio"],
         sampleRate,
       );
+    } else if (type === "convolver") {
+      assertSettings(context, insert, insert, [], sampleRate);
     } else
       throw new Error(
-        `${context}: insert "${id}" type must be "filter" or "compressor", got ${String(type)}.`,
+        `${context}: insert "${id}" type must be "filter", "compressor" or "convolver", got ${String(type)}.`,
       );
   }
 }
@@ -136,6 +177,7 @@ function assertSettings(
   values: object,
   required: readonly string[],
   sampleRate: number,
+  structural = true,
 ): void {
   for (const name of required)
     if ((values as Record<string, unknown>)[name] === undefined)
@@ -143,8 +185,13 @@ function assertSettings(
         `${context}: ${insert.type} insert "${insert.id}" needs ${name}.`,
       );
   for (const [name, value] of Object.entries(values)) {
-    if (name === "id" || name === "type" || name === "kind") continue;
+    if (structural && (name === "id" || name === "type" || name === "kind"))
+      continue;
     if (value === undefined) continue;
+    if (insert.type === "convolver" && name === "impulse") {
+      impulseBuffer(context, insert.id, value as SoundRef, sampleRate);
+      continue;
+    }
     const range = rangeOf(insert, name, sampleRate);
     if (!range)
       throw new Error(
@@ -170,7 +217,7 @@ export function validateInsertValues(
   values: InsertValues,
   sampleRate: number,
 ): void {
-  assertSettings(context, insert, values, [], sampleRate);
+  assertSettings(context, insert, values, [], sampleRate, false);
 }
 
 /**
@@ -236,6 +283,37 @@ export function buildInsert(
   context: BaseAudioContext,
   insert: ChannelInsert,
 ): InsertState {
+  if (insert.type === "convolver") {
+    const input = context.createGain();
+    const output = context.createGain();
+    const convolvers = [
+      context.createConvolver(),
+      context.createConvolver(),
+    ] as const;
+    const wets = convolvers.map((convolver) => {
+      const wet = context.createGain();
+      input.connect(convolver);
+      convolver.connect(wet);
+      wet.connect(output);
+      return wet;
+    });
+    const impulse =
+      insert.impulse === undefined ? undefined : aliasOf(insert.impulse);
+    if (impulse !== undefined) convolvers[0].buffer = getSound(impulse)!;
+    return {
+      id: insert.id,
+      type: "convolver",
+      input,
+      output,
+      nodes: [input, ...convolvers, ...wets, output],
+      controls: new Map([
+        ["wet0", control(wets[0]!.gain, 1)],
+        ["wet1", control(wets[1]!.gain, 0)],
+      ]),
+      compressor: undefined,
+      convolver: { nodes: convolvers, active: 0, impulse },
+    };
+  }
   if (insert.type === "filter") {
     const filter = context.createBiquadFilter();
     filter.type = insert.kind;
@@ -252,6 +330,7 @@ export function buildInsert(
       nodes: [filter],
       controls,
       compressor: undefined,
+      convolver: undefined,
     };
   }
   const compressor = context.createDynamicsCompressor();
@@ -291,5 +370,6 @@ export function buildInsert(
     nodes: [compressor, trim],
     controls,
     compressor,
+    convolver: undefined,
   };
 }

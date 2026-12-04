@@ -120,6 +120,9 @@ export class FakeCompressor extends FakeNode {
   release = new FakeParam();
   reduction = 0;
 }
+export class FakeConvolver extends FakeNode {
+  buffer: AudioBuffer | null = null;
+}
 export class FakeSource extends FakeNode {
   playbackRate = new FakeParam();
   buffer: AudioBuffer | null = null;
@@ -150,6 +153,12 @@ export class FakeAudioContext {
   readonly gains: FakeNode[] = [];
   readonly filters: FakeBiquad[] = [];
   readonly compressors: FakeCompressor[] = [];
+  readonly convolvers: FakeConvolver[] = [];
+  createConvolver(): FakeConvolver {
+    const n = new FakeConvolver();
+    this.convolvers.push(n);
+    return n;
+  }
   createBiquadFilter(): FakeBiquad {
     const n = new FakeBiquad();
     this.filters.push(n);
