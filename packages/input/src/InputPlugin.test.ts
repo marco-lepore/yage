@@ -536,6 +536,20 @@ describe("InputPlugin", () => {
     expect(manager.getGroupActions("movement")).toEqual(["jump"]);
   });
 
+  it("accepts an as-const groups table and preventDefaultKeys list", () => {
+    context = createContext();
+    const config = {
+      actions: { jump: ["Space"], fire: ["MouseLeft"] },
+      groups: { movement: ["jump"], combat: ["fire"] },
+      preventDefaultKeys: ["Space"],
+    } as const;
+    plugin = new InputPlugin(config);
+    plugin.install(context);
+
+    const manager = context.resolve(InputManagerKey);
+    expect(manager.getGroupActions("combat")).toEqual(["fire"]);
+  });
+
   it("works without groups config", () => {
     context = createContext();
     plugin = new InputPlugin({ actions: { jump: ["Space"] } });

@@ -1408,7 +1408,7 @@ export class InputManager {
   // -- Group management --
 
   /** Configure input groups. Group name -> array of action names. */
-  setGroups(groups: Record<string, string[]>): void {
+  setGroups(groups: Readonly<Record<string, readonly string[]>>): void {
     this.groups.clear();
     this.actionGroups.clear();
     for (const [name, actions] of Object.entries(groups)) {
@@ -1435,7 +1435,7 @@ export class InputManager {
   }
 
   /** Set exactly these groups as active; all others are disabled. */
-  setActiveGroups(names: string[]): void {
+  setActiveGroups(names: readonly string[]): void {
     this.disabledGroups.clear();
     for (const group of this.groups.keys()) {
       if (!names.includes(group)) {

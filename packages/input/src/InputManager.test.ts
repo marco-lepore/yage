@@ -1331,6 +1331,19 @@ describe("InputManager", () => {
       );
     });
 
+    it("accepts readonly group tables and group lists", () => {
+      const groups = {
+        menu: ["fire"],
+        gameplay: ["jump", "moveLeft"],
+      } as const;
+      const active = ["menu"] as const;
+      input.setGroups(groups);
+      input.setActiveGroups(active);
+      expect(input.getGroupActions("gameplay")).toEqual(["jump", "moveLeft"]);
+      expect(input.isGroupEnabled("menu")).toBe(true);
+      expect(input.isGroupEnabled("gameplay")).toBe(false);
+    });
+
     it("getGroupActions returns empty for unknown group", () => {
       expect(input.getGroupActions("unknown")).toEqual([]);
     });
