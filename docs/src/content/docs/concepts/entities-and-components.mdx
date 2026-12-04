@@ -260,8 +260,12 @@ class Enemy extends Entity {
 }
 ```
 
-The children of a destroyed entity are torn down on their own, so do not
-reach them from its `onDestroy()`. A pooled entity that goes back to its pool
+Children are torn down before their parent, at the flush and when the scene
+exits, so a child's `onDestroy()` can still read its parent, and a parent's
+`onDestroy()` cannot reach its children's components. One exception: a
+destroyed child replaced under its name before the flush (described below) is
+already detached, so its `onDestroy()` sees no parent and its local transform
+as its world transform. A pooled entity that goes back to its pool
 is not destroyed: release runs `onRelease`, and `onDestroy` runs only when the
 pool itself destroys its members. In a `spawnBatch` that rolls back, an entity
 whose `setup()` ran gets its `onDestroy()`; one that was only reserved does
@@ -290,8 +294,9 @@ child first.
 Entities also die when their scene leaves the stack (`pop`, `replace`, or
 engine shutdown). Scene teardown applies the same contract: every entity is
 marked destroyed and deactivated (`isDestroyed` reads `true` and `isActive`
-reads `false` before any component `onDestroy` runs), components are torn
-down, and the engine bus emits `entity:destroyed` once per entity. After
+reads `false` before any component `onDestroy` runs), each entity is torn down
+after its children, and the engine bus emits `entity:destroyed` once per
+entity, child before parent. After
 destruction — on either path — `entity.scene` throws and `entity.tryScene`
 returns `null`; use `tryScene` when a cached reference may outlive its
 entity.

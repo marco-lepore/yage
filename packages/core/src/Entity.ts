@@ -997,6 +997,12 @@ export class Entity {
    * on their own, so do not rely on reaching them from here. An entity a
    * rolled-back batch reserved but never ran `setup()` for is skipped.
    *
+   * Children are torn down before their parent, on every path, so a child's
+   * `onDestroy` finds its parent whole. One exception: a destroyed child that
+   * `addChild` or `spawnChild` replaced under its name before the flush is
+   * already detached, so its `onDestroy` sees `parent === null` and a world
+   * transform equal to its local one.
+   *
    * A pooled entity going back to its pool is not destroyed: that runs
    * {@link Entity.onRelease}. `onDestroy` runs only when the pool destroys
    * its members (`dispose()`, or the scene exiting).

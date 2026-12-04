@@ -3,7 +3,11 @@ import { Entity, _resetEntityIdCounter } from "./Entity.js";
 import { Component } from "./Component.js";
 import { createMockScene } from "./test-utils.js";
 import { defineBlueprint } from "./Blueprint.js";
-import { ErrorBoundaryKey, QueryCacheKey } from "./EngineContext.js";
+import {
+  ErrorBoundaryKey,
+  EventBusKey,
+  QueryCacheKey,
+} from "./EngineContext.js";
 import type { QueryCache } from "./QueryCache.js";
 import { EntityPool } from "./EntityPool.js";
 import { Transform } from "./Transform.js";
@@ -315,6 +319,134 @@ describe("Entity", () => {
 
       expect(crate.calls).toBe(1);
       expect(crate.sawComponent).toBe(true);
+    });
+
+    describe("at scene exit", () => {
+      /** Records what its own onDestroy saw of its parent. */
+      class Arm extends Entity {
+        parentHadTransform: boolean | undefined;
+        worldX = Number.NaN;
+        setup(): void {
+          this.add(new Transform({ position: new Vec2(5, 0) }));
+        }
+        onDestroy(): void {
+          this.parentHadTransform = this.parent?.has(Transform);
+          this.worldX = this.get(Transform).worldPosition.x;
+        }
+      }
+
+      it("tears a child down before a parent spawned earlier", () => {
+        const { scene } = createMockScene();
+        const parent = scene.spawn("parent");
+        parent.add(new Transform({ position: new Vec2(100, 0) }));
+        const arm = parent.spawnChild("arm", Arm);
+
+        scene._destroyAllEntities();
+
+        expect(arm.parentHadTransform).toBe(true);
+        expect(arm.worldX).toBe(105);
+      });
+
+      it("runs component onDestroy and entity:destroyed child first", () => {
+        const order: string[] = [];
+        class Tracer extends Component {
+          constructor(private readonly label: string) {
+            super();
+          }
+          onDestroy(): void {
+            order.push(`component:${this.label}`);
+          }
+        }
+        const { scene, context } = createMockScene();
+        context
+          .resolve(EventBusKey)
+          .on("entity:destroyed", ({ entity }) =>
+            order.push(`event:${entity.name}`),
+          );
+        const parent = scene.spawn("parent");
+        parent.add(new Tracer("parent"));
+        parent.spawnChild("child").add(new Tracer("child"));
+
+        scene._destroyAllEntities();
+
+        expect(order).toEqual([
+          "component:child",
+          "event:child",
+          "component:parent",
+          "event:parent",
+        ]);
+      });
+
+      it("stops at a child's throwing onDestroy, before the parent's runs", () => {
+        class Exploding extends Entity {
+          onDestroy(): void {
+            throw new Error("boom");
+          }
+        }
+        class Owner extends Entity {
+          calls = 0;
+          onDestroy(): void {
+            this.calls++;
+          }
+        }
+        const { scene, context } = createMockScene("yard");
+        const owner = scene.spawn(Owner);
+        owner.spawnChild("bomb", Exploding);
+
+        expect(() => scene._destroyAllEntities()).toThrow("boom");
+        expect(owner.calls).toBe(0);
+        expect(context.resolve(ErrorBoundaryKey).getCallbackErrors()).toEqual([
+          {
+            kind: "Entity onDestroy hook",
+            entity: "Exploding",
+            scene: "yard",
+            error: "boom",
+          },
+        ]);
+      });
+
+      it("terminates on a parent cycle, running each hook once", () => {
+        class Node extends Entity {
+          calls = 0;
+          onDestroy(): void {
+            this.calls++;
+          }
+        }
+        const { scene } = createMockScene();
+        const a = scene.spawn(Node);
+        const b = a.spawnChild("b", Node);
+        b.addChild("a", a);
+
+        scene._destroyAllEntities();
+
+        expect(a.calls).toBe(1);
+        expect(b.calls).toBe(1);
+      });
+    });
+
+    it("sees no parent for a destroyed child replaced under its name before the flush", () => {
+      class Marker extends Entity {
+        sawParent: Entity | null | undefined;
+        worldX = Number.NaN;
+        setup(): void {
+          this.add(new Transform({ position: new Vec2(5, 0) }));
+        }
+        onDestroy(): void {
+          this.sawParent = this.parent;
+          this.worldX = this.get(Transform).worldPosition.x;
+        }
+      }
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      parent.add(new Transform({ position: new Vec2(100, 0) }));
+      const old = parent.spawnChild("marker", Marker);
+
+      old.destroy();
+      parent.spawnChild("marker", Marker);
+      scene._flushDestroyQueue();
+
+      expect(old.sawParent).toBeNull();
+      expect(old.worldX).toBe(5);
     });
 
     it("runs for a destroyed child through the parent's cascade", () => {
