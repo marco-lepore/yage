@@ -527,7 +527,7 @@ Synthetic injection also reaches no `@yagejs/ui` element: it writes manager stat
 Held keyboard, gamepad and pointer input is released when the window loses
 focus, the page is hidden, or the host reports the app inactive — all three
 read from `Host`. The release goes through the normal release paths, and the
-browser events queued before that boundary are discarded, along with queued synthetic key, gamepad and pointer changes (`clearPointerButtons()` drops queued synthetic pointer changes). Queued action pulses, action-source changes and wheel edges remain. Action-source holds are independent and remain held until
+browser events queued before that boundary are discarded, along with queued synthetic key, gamepad and pointer changes (`clearPointerButtons()` drops queued synthetic pointer changes); applied `fireGamepadAxis` values reset to zero. Queued action pulses, action-source changes and wheel edges remain. Action-source holds are independent and remain held until
 their owner releases them.
 
 ## Pointer / wheel consume

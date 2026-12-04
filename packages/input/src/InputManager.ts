@@ -2645,6 +2645,10 @@ export class InputManager {
       this.releaseKeyCode(code, "engine");
     }
     this._releaseAllGamepadState();
+    // Queued synthetic axis changes were dropped above, so the applied
+    // synthetic axis values go too; a stick left at its last value would
+    // keep reading after focus returns, past a queued return to zero.
+    this.syntheticAxisState.clear();
     this.clearPointerButtons();
   }
 

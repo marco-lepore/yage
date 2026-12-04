@@ -851,6 +851,7 @@ When the window loses focus, the page becomes hidden, or the operating system
 turns the app inactive, held keyboard, gamepad, and pointer input releases
 through the normal paths. Browser events queued before that boundary are
 discarded, and so are queued synthetic key, gamepad and pointer changes.
+Synthetic stick and trigger values from `fireGamepadAxis` return to zero.
 Synthetic action-source holds, action pulses and wheel edges remain, and an
 action source keeps its holds until it releases them.
 

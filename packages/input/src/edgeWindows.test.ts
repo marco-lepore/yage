@@ -535,6 +535,18 @@ describe("queued synthetic input on a standalone manager", () => {
     expect(input.getPointer(8)).toBeUndefined();
   });
 
+  it("clears synthetic axis values on a focus loss along with queued axis changes", () => {
+    const input = polled();
+    input._clearFrameState();
+    input.fireGamepadAxis("leftX", 1); // between frames: applies at once
+    expect(input.getStick("left").x).toBe(1);
+    input._markFramePolled();
+    input.fireGamepadAxis("leftX", 0); // during the frame: queued
+    input._releaseAllPhysicalState(); // focus loss drops the queued zero
+    nextFrame(input);
+    expect(input.getStick("left").x).toBe(0);
+  });
+
   it("applies a trigger's value and its button edge together", () => {
     const input = polled();
     input.fireGamepadAxis("leftTrigger", 1);
