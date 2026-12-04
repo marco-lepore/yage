@@ -563,14 +563,7 @@ export class Entity {
     // throw site the game hits often while it is being written. Attribute it
     // to the component, the way `onEnable` and `update` are attributed.
     const onAdd = component.onAdd;
-    if (onAdd) {
-      const boundary = this._scene?.context.tryResolve(ErrorBoundaryKey);
-      if (boundary) {
-        boundary.wrapComponent(component, () => onAdd.call(component));
-      } else {
-        onAdd.call(component);
-      }
-    }
+    if (onAdd) component._callHook(onAdd);
     this.callbacks?.onComponentAdded(this, cls);
     component._refreshEnabled();
     return component;
@@ -628,7 +621,8 @@ export class Entity {
     if (!comp) return;
     comp._applyEnabled(false);
     comp._runCleanups();
-    comp.onDestroy?.();
+    const onDestroy = comp.onDestroy;
+    if (onDestroy) comp._callHook(onDestroy);
     comp._markTornDown();
     this.components.delete(cls);
     this._unindex(comp, cls);
@@ -971,7 +965,8 @@ export class Entity {
     for (const [cls, comp] of this.components) {
       run(() => comp._applyEnabled(false));
       comp._runCleanups(onError);
-      run(() => comp.onDestroy?.());
+      const onDestroy = comp.onDestroy;
+      if (onDestroy) run(() => comp._callHook(onDestroy));
       comp._markTornDown();
       run(() => this.callbacks?.onComponentRemoved(this, cls));
     }
