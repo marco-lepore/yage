@@ -194,6 +194,22 @@ export function checkReadings(
     );
   });
   caseCheck(
+    "world-scope",
+    "world-scope: one world pass, the HUD left alone",
+    (worldScope) => {
+      const plain = worldScope["plain"] as Record<string, number[]> | null;
+      const graded = worldScope["worldGrade"] as Record<
+        string,
+        number[]
+      > | null;
+      if (!plain || !graded) return false;
+      const hudKept = [0, 1, 2].every(
+        (i) => Math.abs(plain["hud"]![i]! - graded["hud"]![i]!) <= 2,
+      );
+      return worldScope["worldPasses"] === 1 && hudKept;
+    },
+  );
+  caseCheck(
     "lighting",
     "lighting: the lamp lights its own position",
     (lighting) =>
