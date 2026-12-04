@@ -673,7 +673,7 @@ describe("canvas layers", () => {
     expect(bars.space).toBe("canvas");
     expect(bars.container.parent).toBe(canvasRoot);
     expect(tree.root.children).not.toContain(bars.container);
-    expect(tree.get("world").container.parent).toBe(tree.root);
+    expect(tree.get("world").container.parent?.parent).toBe(tree.root);
     expect(stage.children).toEqual([tree.root]);
   });
 
@@ -872,10 +872,12 @@ describe("render-target layers", () => {
     expect(
       (radar.container as unknown as InstanceType<typeof MockContainer>).parent,
     ).toBeNull();
-    expect(tree.root.children).toEqual([
+    const [worldGroup, uiGroup] = tree.root.children;
+    expect(worldGroup?.children).toEqual([
       tree.get("default").container,
       tree.get("world").container,
     ]);
+    expect(uiGroup?.children).toEqual([]);
     expect(tree.get("world").renderTarget).toBeUndefined();
   });
 

@@ -12,6 +12,12 @@ export type LayerSpace = "world" | "screen" | "canvas";
 export type RenderLayerSpace = LayerSpace | "texture";
 
 /**
+ * Which part of the scene's picture an on-screen layer belongs to. See
+ * `LayerDef.group`.
+ */
+export type LayerGroup = "world" | "ui";
+
+/**
  * What a layer's depth-key function reads for one child of the layer.
  *
  * `DisplaySystem` reuses one item for every child, so read its fields inside
@@ -117,6 +123,38 @@ export interface OnScreenLayerDef {
    */
   space?: LayerSpace;
   /**
+   * Whether the layer is part of the world picture or of the UI drawn over
+   * it. `tree.world.fx` and `tree.world.setMask` cover the world group and
+   * leave the UI group alone, so a color grade or a blur on the world keeps
+   * the HUD sharp.
+   *
+   * The scene's layers split at one point in draw order: every layer at or
+   * below the topmost world layer is in the world group, and every layer
+   * above it is in the UI group. A world layer is one with
+   * `group: "world"`, or one with `space: "world"` and no `group`. So a
+   * screen-space backdrop below the world joins the world group, and a
+   * screen-space HUD above it is UI, with no `group` set.
+   *
+   * - `"world"`: makes the layer a world layer whatever its `space`, so
+   *   every layer below it joins the world group too. Use it for a
+   *   screen-space layer that belongs to the picture above the gameplay
+   *   layers, such as fog or a lighting overlay.
+   * - `"ui"`: keeps the layer out of the world group. It must draw above
+   *   every world layer: one at or below a world layer throws when it is
+   *   created, naming both layers, and so does a world layer created later
+   *   above it. Use it for a world-space layer that must stay crisp, such
+   *   as floating damage numbers.
+   *
+   * A screen-space layer with no `group` that a world layer created later
+   * lands above moves into the world group, with a development warning.
+   * Give it `group: "ui"` to keep it in the UI group, or `"world"` to make
+   * the move explicit. A `"canvas"` layer is in neither group and takes no
+   * `group`. "World" names both a coordinate space and a group: `space`
+   * decides whether cameras move the layer, `group` decides which effects
+   * cover it.
+   */
+  group?: LayerGroup;
+  /**
    * Depth-key function applied to the layer's children. When set,
    * `DisplaySystem` computes every child's key each frame and the layer
    * draws its children in key order. Default: unset (insertion order).
@@ -172,7 +210,7 @@ export interface OnScreenLayerDef {
  */
 export interface RenderTargetLayerDef extends Omit<
   OnScreenLayerDef,
-  "order" | "space" | "renderTarget"
+  "order" | "space" | "group" | "renderTarget"
 > {
   /** The texture the layer draws into. */
   renderTarget: LayerRenderTargetOptions;
@@ -180,4 +218,6 @@ export interface RenderTargetLayerDef extends Omit<
   order?: never;
   /** A render-target layer draws in its texture's pixels. */
   space?: never;
+  /** A render-target layer draws into its texture, in neither group. */
+  group?: never;
 }

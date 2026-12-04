@@ -447,14 +447,9 @@ export class SceneRenderTreeProviderImpl implements SceneRenderTreeProvider {
       this.renderTargets,
     );
 
-    // Check every declaration before any layer allocates a texture or
+    // Checks every declaration before any layer allocates a texture or
     // registers a key, and before the roots join the stage.
-    manager.assertCanCreate(layers);
-    for (const def of layers) {
-      if (manager.tryGet(def.name)) continue;
-      warnUiLayerShadow(def);
-      manager.createFromDef(def);
-    }
+    manager.createDeclared(layers, warnUiLayerShadow);
     this.stage.addChild(root);
     if (canvasRoot) this.canvasStage?.addChild(canvasRoot);
 

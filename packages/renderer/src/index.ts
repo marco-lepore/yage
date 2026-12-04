@@ -227,6 +227,7 @@ export type {
   OnScreenLayerDef,
   RenderTargetLayerDef,
   RenderLayerSpace,
+  LayerGroup,
   SortItem,
 } from "./LayerDef.js";
 export { ySort } from "./ySort.js";
