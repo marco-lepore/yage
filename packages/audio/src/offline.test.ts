@@ -5,7 +5,10 @@ import { clearRegisteredSounds, registerSound } from "./assets.js";
 import { FakeAudioContext, fakeBuffer } from "./test-helpers.js";
 import type { SoundHandle } from "./SoundHandle.js";
 
-/** An offline context that runs its suspensions in time order. */
+/**
+ * An offline context that runs its suspensions in time order. Like a browser,
+ * it pauses only on 128-frame block boundaries, rounding a time up.
+ */
 class FakeOfflineContext extends FakeAudioContext {
   static last: FakeOfflineContext | undefined;
   private readonly suspensions: Array<{ time: number; resolve: () => void }> =
@@ -31,7 +34,9 @@ class FakeOfflineContext extends FakeAudioContext {
     for (const suspension of [...this.suspensions].sort(
       (a, b) => a.time - b.time,
     )) {
-      this.currentTime = suspension.time;
+      this.currentTime =
+        (Math.ceil((suspension.time * this.sampleRate) / 128) * 128) /
+        this.sampleRate;
       const resumed = new Promise<void>((resolve) => {
         this.resumeNext = resolve;
       });
@@ -84,10 +89,23 @@ describe("renderAudio", () => {
         voice = audio.play("a", { loop: true });
       },
     );
+    const boundary = (time: number): number =>
+      (Math.ceil((time * 44100) / 128) * 128) / 44100;
     expect(seen).toEqual([
-      [0.5, 0.5, true],
-      [1.25, 1.25, false],
+      [0.5, boundary(0.5), true],
+      [1.25, boundary(1.25), false],
     ]);
+    expect(boundary(0.2)).toBeCloseTo(0.20027, 5);
+  });
+  it("disposes the manager when the plan throws", async () => {
+    let manager: { play(alias: string): unknown } | undefined;
+    await expect(
+      renderAudio({ duration: 1 }, (audio) => {
+        manager = audio;
+        throw new Error("plan failed");
+      }),
+    ).rejects.toThrow("plan failed");
+    expect(() => manager!.play("a")).toThrow("disposed");
   });
   it("rejects the render when a checkpoint throws", async () => {
     await expect(
@@ -128,11 +146,13 @@ describe("renderAudio", () => {
     FakeOfflineContext.last = undefined;
     const onCheckpoint = (): void => {};
     for (const [checkpoints, message] of [
-      [[1], "below duration 1, got 1"],
+      [[1], "checkpoint 1 rounds up to sample 44160"],
       [[-0.1], "got -0.1"],
       [[NaN], "got NaN"],
       [[0.5, 0.2], "got 0.2 after 0.5"],
-      [[0.5, 0.501], "at least one 128-sample block, got 0.501 after 0.5"],
+      [[0.5, 0.501], "got 0.501 after 0.5"],
+      [[127 / 44100, 128 / 44100], `got ${128 / 44100} after ${127 / 44100}`],
+      [[0.9995], "0.9995 rounds up to sample 44160, at or past the end"],
     ] as const)
       await expect(
         renderAudio({ duration: 1, checkpoints, onCheckpoint }, () => {}),

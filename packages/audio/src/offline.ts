@@ -59,56 +59,75 @@ export async function renderAudio(
     throw new Error(
       `renderAudio: channels must be an integer from 1 to 32, got ${channels}.`,
     );
+  const length = Math.ceil(options.duration * sampleRate);
   const checkpoints = options.checkpoints ?? [];
-  validateCheckpoints(checkpoints, options.duration, sampleRate);
-  if (checkpoints.length && !options.onCheckpoint)
+  const frames = checkpointFrames(checkpoints, length, sampleRate);
+  const onCheckpoint = options.onCheckpoint;
+  if (checkpoints.length && !onCheckpoint)
     throw new Error("renderAudio: checkpoints require onCheckpoint.");
-  const context = new OfflineAudioContext(
-    channels,
-    Math.ceil(options.duration * sampleRate),
-    sampleRate,
-  );
+  const context = new OfflineAudioContext(channels, length, sampleRate);
   const audio = new AudioManager(context, options.mix, options.random);
   // No interval, unlock or browser listeners are installed in an offline render.
-  plan(audio);
+  try {
+    plan(audio);
+  } catch (error) {
+    audio.dispose();
+    throw error;
+  }
   const buffer = await new Promise<AudioBuffer>((resolve, reject) => {
-    for (const time of checkpoints)
+    checkpoints.forEach((time, i) => {
+      if (!onCheckpoint) return;
+      // Half a sample before the boundary, so floating-point error in the
+      // browser's own rounding up cannot carry it to the next block.
       context
-        .suspend(time)
+        .suspend(Math.max(0, (frames[i] ?? 0) - 0.5) / sampleRate)
         .then(() => {
           audio._runCallback(
-            () => options.onCheckpoint!(audio, time),
+            () => onCheckpoint(audio, time),
             "Audio checkpoint callback",
           );
           return context.resume();
         })
         // A failed checkpoint leaves the render suspended; it never settles.
         .catch(reject);
+    });
     context.startRendering().then(resolve, reject);
   }).finally(() => audio.dispose());
   return buffer;
 }
 
-function validateCheckpoints(
+/**
+ * The frame each checkpoint runs at: the first 128-frame block boundary at or
+ * after its time, where an offline render can pause. Throws an authored error
+ * for a time that is not finite or negative, boundaries out of order or
+ * repeated, and a boundary at or past the end of the render.
+ */
+function checkpointFrames(
   checkpoints: readonly number[],
-  duration: number,
+  length: number,
   sampleRate: number,
-): void {
-  let previousBlock = -1;
-  let previous = 0;
+): number[] {
+  const frames: number[] = [];
+  let previous: number | undefined;
   for (const time of checkpoints) {
-    if (!Number.isFinite(time) || time < 0 || time >= duration)
+    if (!Number.isFinite(time) || time < 0)
       throw new Error(
-        `renderAudio: checkpoints must be finite, >= 0 and below duration ${duration}, got ${time}.`,
+        `renderAudio: checkpoints must be finite and >= 0, got ${time}.`,
       );
-    const block = Math.floor((time * sampleRate) / 128);
-    if (block <= previousBlock)
+    const frame = Math.ceil((time * sampleRate) / 128) * 128;
+    if (frame >= length)
       throw new Error(
-        `renderAudio: checkpoints must increase by at least one 128-sample block, got ${time} after ${previous}.`,
+        `renderAudio: checkpoint ${time} rounds up to sample ${frame}, at or past the end of the render (${length} samples).`,
       );
-    previousBlock = block;
+    const last = frames.at(-1);
+    if (last !== undefined && frame <= last)
+      throw new Error(
+        `renderAudio: checkpoints must round up to increasing 128-sample block boundaries, got ${time} after ${previous}.`,
+      );
+    frames.push(frame);
     previous = time;
   }
+  return frames;
 }
 /** Sample statistics, not a perceptual-quality or true-peak measurement. */
 export function measureAudio(
