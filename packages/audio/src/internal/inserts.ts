@@ -256,16 +256,19 @@ function rangeOf(
 }
 
 /**
- * Throw an authored error unless `inserts` is a valid chain: known types,
- * non-empty unique ids, and every setting finite and in range.
+ * Plain copies of the own enumerable settings of each insert, after checking
+ * the chain is valid: known types, non-empty unique ids, required settings,
+ * and every setting finite and in range. Build from the copies: they hold
+ * exactly what was checked.
  */
 export function validateInserts(
   context: string,
   inserts: readonly ChannelInsert[],
   sampleRate: number,
-): void {
+): ChannelInsert[] {
   const ids = new Set<string>();
-  for (const insert of inserts) {
+  const copies = inserts.map((insert) => ({ ...insert }));
+  for (const insert of copies) {
     const id = (insert as { id?: unknown }).id;
     if (typeof id !== "string" || !id.trim())
       throw new Error(
@@ -295,6 +298,7 @@ export function validateInserts(
         `${context}: insert "${id}" type must be "filter" or "compressor", got ${String(type)}.`,
       );
   }
+  return copies;
 }
 
 function assertSettings(
@@ -330,16 +334,20 @@ function assertSettings(
 }
 
 /**
- * Throw an authored error unless `values` are settings `insert` has, each
- * finite and in range.
+ * A plain copy of the own enumerable settings in `values`, after checking
+ * each is a setting `insert` has, finite and in range. Apply the copy: it
+ * holds exactly what was checked, never an inherited property or a getter
+ * read a second time.
  */
 export function validateInsertValues(
   context: string,
   insert: InsertState,
   values: InsertValues,
   sampleRate: number,
-): void {
-  assertSettings(context, insert, values, [], sampleRate, false);
+): InsertValues {
+  const settings: InsertValues = { ...values };
+  assertSettings(context, insert, settings, [], sampleRate, false);
+  return settings;
 }
 
 /**

@@ -172,6 +172,29 @@ describe("setInsert", () => {
     ).toThrow('filter insert "lp" has no setting "toString"');
     expect(filter.frequency.events).toHaveLength(before);
   });
+  it("applies only the settings it validated: own properties", () => {
+    const filter = context.filters[0]!;
+    const before = filter.frequency.events.length;
+    const values = Object.create({ q: NaN }) as { frequency?: number };
+    values.frequency = 500;
+    audio.setInsert("music", "muffle", values);
+    expect(filter.frequency.events.at(-1)).toMatchObject({ value: 500 });
+    expect(filter.frequency.events.length).toBeGreaterThan(before);
+    expect(filter.Q.value).toBe(1);
+    const inherited = Object.create({ frequency: 3 }) as object;
+    context.currentTime = 1;
+    audio.setInsert("music", "muffle", inherited);
+    expect(filter.frequency.events.at(-1)).toMatchObject({ value: 500 });
+    const config = Object.create({ q: NaN }) as Record<string, unknown>;
+    Object.assign(config, {
+      id: "lp",
+      type: "filter",
+      kind: "lowpass",
+      frequency: 300,
+    });
+    audio.createChannel("own", { inserts: [config as never] });
+    expect(context.filters.at(-1)!.Q.value).toBe(1);
+  });
   it("rejects a configuration object as settings before changing anything", () => {
     const filter = context.filters[0]!;
     const before = filter.frequency.events.length;
