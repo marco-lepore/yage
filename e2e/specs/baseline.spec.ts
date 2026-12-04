@@ -155,7 +155,11 @@ test.describe("baseline fixture", () => {
   });
 
   test("audio: offline renders apply the configured mix", async ({ page }) => {
-    const reading = await readCase(page, "audio");
+    await openBaseline(page, "?case=audio&audioMix=1");
+    await waitForSettled(page);
+    const baseline = await read(page);
+    expect(baseline.errors.callbackErrors).toEqual([]);
+    const reading = baseline.readings["audio"]!;
     expect(reading["mixFailure"]).toBeNull();
     const mix = reading["mix"] as Record<string, MixMeasurement>;
     // A 500 Hz low-pass removes most of the noise's high-band energy.

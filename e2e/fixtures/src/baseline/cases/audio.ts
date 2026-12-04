@@ -8,6 +8,7 @@ import {
   sound,
 } from "@yagejs/audio";
 import type { AudioConfig, AudioManager } from "@yagejs/audio";
+import { launchSearch } from "../boot.js";
 import { CaseProbe } from "../probe.js";
 import type { CaseReading } from "../probe.js";
 
@@ -132,6 +133,20 @@ async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
  * that holds audio until a gesture reads `unlocked` false, which is an
  * observation about the host rather than a failure.
  */
+/**
+ * Whether an `audioMix` launch flag asks the case to measure the mix
+ * features. The offline renders take a few seconds on a slow machine, so
+ * only a page that reads them asks for them.
+ */
+function measuresMix(): boolean {
+  const requested = new URLSearchParams(launchSearch()).get("audioMix");
+  if (requested === null || requested === "") return false;
+  if (requested === "1") return true;
+  throw new Error(
+    `Baseline: unknown audioMix ${JSON.stringify(requested)}. Known values: 1.`,
+  );
+}
+
 export class AudioProbe extends CaseProbe {
   private readonly audio = this.service(AudioManagerKey);
   private played = false;
@@ -149,6 +164,10 @@ export class AudioProbe extends CaseProbe {
       this.refusal = (error as Error).message;
     }
     this.done = true;
+    if (!measuresMix()) {
+      this.mixDone = true;
+      return;
+    }
     measureMixFeatures().then(
       (mix) => {
         this.mix = mix;
