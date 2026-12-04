@@ -636,6 +636,26 @@ describe("DisplaySystem", () => {
     expect(world.position.x).toBe(-200);
   });
 
+  it("among equal priorities, the newest camera entity wins, even after a reactivation", () => {
+    const { scene, tree } = setup();
+    tree.ensureLayer({ name: "world", order: 0 });
+    const older = spawnEntityInScene(scene, "cam-older");
+    older.add(new CameraComponent({ position: new Vec2(100, 0), zoom: 1 }));
+    const newer = spawnEntityInScene(scene, "cam-newer");
+    newer.add(new CameraComponent({ position: new Vec2(300, 0), zoom: 2 }));
+    // Rejoining the camera query puts `older` last in query order.
+    older.setActive(false);
+    older.setActive(true);
+
+    system.update();
+
+    const world = tree.get("world").container as unknown as InstanceType<
+      typeof mocks.MockContainer
+    >;
+    expect(world.scale.x).toBe(2);
+    expect(world.position.x).toBe(-200);
+  });
+
   it("refuses, when the camera is added, a binding that names a canvas layer", () => {
     const { scene, tree } = setup();
     tree.ensureLayer({ name: "bars", order: 1, space: "canvas" });

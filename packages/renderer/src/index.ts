@@ -183,6 +183,7 @@ export type {
 export { CameraEntity } from "./CameraEntity.js";
 export type { CameraEntityParams, CameraFitToRect } from "./CameraEntity.js";
 export { CameraComponent } from "./CameraComponent.js";
+export { compareCameras, primaryCamera } from "./cameraOrder.js";
 export type {
   CameraBounds,
   CameraFollowOptions,

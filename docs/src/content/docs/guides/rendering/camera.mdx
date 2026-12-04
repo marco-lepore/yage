@@ -184,6 +184,14 @@ transform, not any layer's — a layer bound with a ratio below `1` (parallax,
 a dampened-zoom layer) renders under a different transform, so the result
 does not name a point on that layer.
 
+Pointer reads from `@yagejs/input` use this conversion with no setup.
+`input.getPointerPosition()` goes through the camera of the topmost scene on
+the stack that has one, paused or not. Within that scene it uses the primary
+camera: the highest `priority`, and among equal priorities the camera whose
+entity was created last. That is also the camera that wins on layers several
+cameras share, and the one lighting uses. `renderer.pointerCamera()` returns
+it, and `primaryCamera(cameras)` applies the same rule to a list.
+
 For repeated queries, keep a `Vec2Buffer` and pass it to the corresponding
 `Into` method:
 

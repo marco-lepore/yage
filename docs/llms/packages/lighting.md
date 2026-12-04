@@ -538,7 +538,7 @@ const glow: LightingRendererFactory = ({ scene, world, renderer, bounce }) => {
   const backend: LightingRenderer = {
     render(frame) {
       // Read world.sources and world.occluders.
-      // frame.camera is the highest-priority enabled camera in this scene.
+      // frame.camera is the scene's primary camera (renderer primaryCamera).
       // frame.width and frame.height are the virtual viewport size.
     },
     destroy() {

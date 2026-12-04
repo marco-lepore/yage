@@ -278,6 +278,7 @@ export { RendererAdapterKey } from "./RendererAdapter.js";
 export type {
   RendererAdapter,
   RendererUIHit,
+  RendererPointerCamera,
   RendererPointerEventType,
 } from "./RendererAdapter.js";
 

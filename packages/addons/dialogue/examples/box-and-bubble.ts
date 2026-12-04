@@ -33,7 +33,7 @@ import {
   CameraEntity,
   GraphicsComponent,
 } from "@yagejs/renderer";
-import { InputPlugin, InputManagerKey } from "@yagejs/input";
+import { InputPlugin } from "@yagejs/input";
 import {
   DialogueController,
   DialogueLineEvent,
@@ -167,10 +167,9 @@ class DialogueScene extends Scene {
   private controller!: DialogueController;
 
   onEnter(): void {
-    const cam = this.spawn(CameraEntity, {
+    this.spawn(CameraEntity, {
       position: new Vec2(WIDTH / 2, HEIGHT / 2),
     });
-    this.context.resolve(InputManagerKey).setCamera(cam);
 
     // The in-world bubble speaker.
     const guide = this.spawn("guide-entity");
@@ -201,10 +200,6 @@ class DialogueScene extends Scene {
     host.on(DialogueEndedEvent, () => probe.onEnded());
 
     this.controller.play(SCRIPT);
-  }
-
-  onExit(): void {
-    this.context.resolve(InputManagerKey).clearCamera();
   }
 }
 

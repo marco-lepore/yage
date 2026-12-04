@@ -1443,6 +1443,10 @@ not restore a snapshot or affect other modifiers. Modifiers are transient.
 
 `screenToWorld` / `worldToScreen` use the camera's own transform, not any layer's. A layer bound with a ratio below `1` (parallax, dampened zoom) renders under a different transform, so the result does not name a point on that layer. `screenToWorld`'s result is undefined at a zoom of `0`.
 
+**Primary camera.** One rule picks a scene's primary camera: the effectively enabled camera with the highest `priority`; among equal priorities, the one whose entity was created last (highest entity id, stable across `setActive`). Cameras are applied in `compareCameras` order (ascending priority, then entity id), so the primary camera wins on shared layers; lighting renders with it. `primaryCamera(cameras: Iterable<CameraComponent>): CameraComponent | null` and `compareCameras(a, b)` are exported.
+
+`renderer.pointerCamera(): CameraComponent | null` is the camera `@yagejs/input` converts pointer world positions through when no `input.setCamera` override is set: the primary camera of the topmost scene on the stack that has an enabled camera, paused or not.
+
 `CameraComponent` and `CameraEntity` also accept caller-owned `Vec2Buffer`
 outputs from `@yagejs/core`:
 

@@ -17,6 +17,7 @@ import { SceneRenderTreeProviderKey } from "./SceneRenderTree.js";
 import type { RendererPlugin } from "./RendererPlugin.js";
 import { RendererKey } from "./types.js";
 import { CameraComponent } from "./CameraComponent.js";
+import { compareCameras } from "./cameraOrder.js";
 import { SortGroupComponent, sortOwnerOf } from "./SortGroupComponent.js";
 import { VisualComponent } from "./VisualComponent.js";
 import { attributed } from "./internal/attribution.js";
@@ -201,7 +202,7 @@ export class DisplaySystem extends System {
     for (const entity of this.cameraQuery) {
       const cam = entity.get(CameraComponent);
       const scene = entity.tryScene;
-      if (!scene || !cam.enabled) continue;
+      if (!scene || !cam.effectiveEnabled) continue;
       const list = camerasByScene.get(scene);
       if (list) list.push(cam);
       else camerasByScene.set(scene, [cam]);
@@ -211,7 +212,7 @@ export class DisplaySystem extends System {
       const tree = this.treeProvider.getTree(scene);
       if (!tree) continue;
 
-      cameras.sort((a, b) => a.priority - b.priority);
+      cameras.sort(compareCameras);
 
       for (const cam of cameras) {
         const bindings = cam.getResolvedBindings(tree);

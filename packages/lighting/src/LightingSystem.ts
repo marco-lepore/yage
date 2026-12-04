@@ -1,6 +1,6 @@
 import { Phase, QueryCacheKey, System } from "@yagejs/core";
 import type { EngineContext, QueryResult, Scene } from "@yagejs/core";
-import { CameraComponent, RendererKey } from "@yagejs/renderer";
+import { CameraComponent, RendererKey, primaryCamera } from "@yagejs/renderer";
 import type { RendererPlugin } from "@yagejs/renderer";
 import type { LightingWorldManager } from "./LightingWorldManager.js";
 import { LightingWorldManagerKey } from "./types.js";
@@ -23,22 +23,20 @@ export class LightingSystem extends System {
   }
 
   update(): void {
-    const cameras = new Map<Scene, CameraComponent>();
+    const byScene = new Map<Scene, CameraComponent[]>();
     for (const entity of this.cameraQuery) {
       const scene = entity.tryScene;
       if (!scene) continue;
+      const list = byScene.get(scene);
       const camera = entity.get(CameraComponent);
-      if (!camera.effectiveEnabled) continue;
-      const current = cameras.get(scene);
-      if (!current || camera.priority >= current.priority) {
-        cameras.set(scene, camera);
-      }
+      if (list) list.push(camera);
+      else byScene.set(scene, [camera]);
     }
 
     const viewport = this.renderer.virtualSize;
     for (const [scene, world] of this.manager.getAllWorlds()) {
       world._render({
-        camera: cameras.get(scene) ?? null,
+        camera: primaryCamera(byScene.get(scene) ?? []),
         width: viewport.width,
         height: viewport.height,
       });

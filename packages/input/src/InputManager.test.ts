@@ -580,6 +580,52 @@ describe("InputManager", () => {
     expect(pos.y).toBe(100);
   });
 
+  describe("default pointer camera", () => {
+    function rendererWith(camera: { scale: number } | null) {
+      return {
+        canvas: document.createElement("canvas"),
+        pointerCamera: () =>
+          camera && {
+            screenToWorld: (sx: number, sy: number) =>
+              new Vec2(sx * camera.scale, sy * camera.scale),
+          },
+      };
+    }
+
+    it("goes through the renderer's camera when none is set", () => {
+      input._setRenderer(rendererWith({ scale: 3 }));
+      input.firePointerMove(10, 20);
+      expect(input.getPointerPosition()).toEqual(new Vec2(30, 60));
+      expect(input.tryGetPointerPosition()).toEqual(new Vec2(30, 60));
+      input.firePointerDown(0);
+      expect(input.getPointerPresses()[0]?.worldPos).toEqual(new Vec2(30, 60));
+    });
+
+    it("follows the renderer's camera as it changes", () => {
+      const camera = { scale: 2 };
+      let current: typeof camera | null = camera;
+      input._setRenderer({
+        canvas: document.createElement("canvas"),
+        pointerCamera: () => rendererWith(current).pointerCamera(),
+      });
+      input.firePointerMove(10, 20);
+      expect(input.getPointerPosition()).toEqual(new Vec2(20, 40));
+      current = null;
+      expect(input.getPointerPosition()).toEqual(new Vec2(10, 20));
+    });
+
+    it("is overridden by setCamera until clearCamera", () => {
+      input._setRenderer(rendererWith({ scale: 3 }));
+      input.setCamera({
+        screenToWorld: (sx: number, sy: number) => new Vec2(sx + 1, sy + 1),
+      });
+      input.firePointerMove(10, 20);
+      expect(input.getPointerPosition()).toEqual(new Vec2(11, 21));
+      input.clearCamera();
+      expect(input.getPointerPosition()).toEqual(new Vec2(30, 60));
+    });
+  });
+
   it("getPointerPosition returns screen coords when no camera", () => {
     input.firePointerMove(100, 50);
     const pos = input.getPointerPosition();

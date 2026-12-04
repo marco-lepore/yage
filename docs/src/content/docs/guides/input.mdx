@@ -422,8 +422,8 @@ class PauseMenu extends Scene {
 
 ## Pointer (Mouse / Touch)
 
-Add `PlayerWeapon` to a player with a `Transform`. Set the scene camera with
-`input.setCamera(camera)` first. `Bullet` is your game’s entity type: its
+Add `PlayerWeapon` to a player with a `Transform` in a scene that spawns a
+`CameraEntity`. `Bullet` is your game’s entity type: its
 `setup()` accepts a starting `position` and a `target`, both world positions.
 This example fires every frame while the pointer is held.
 
@@ -448,9 +448,18 @@ class PlayerWeapon extends Component {
 }
 ```
 
-`getPointerPosition()` returns world coordinates after wiring the camera with
-`input.setCamera(camera)`. If no camera is set, screen coordinates are
-returned.
+`getPointerPosition()` returns world coordinates through the camera of the
+topmost scene on the stack that has one, with no setup. Paused or not does not
+matter: the camera follows what is drawn, so a HUD overlay or a pause menu
+without a camera of its own reads through the level's camera under it. When
+that scene has several cameras, the one with the highest `priority` is used.
+Among equal priorities, the camera whose entity was created last is used.
+With no camera in any scene on the stack, screen coordinates are returned. `PointerPressInfo.worldPos` from
+`getPointerPresses()` uses the same camera at the moment of the press.
+
+`input.setCamera(camera)` overrides that choice until `input.clearCamera()`.
+Use it for a projection of your own: any object with `screenToWorld(x, y)`
+works.
 
 `getPointerPosition()` and `getPointerScreenPosition()` return `Vec2.ZERO`
 when no pointer is tracked. That happens for a keyboard or gamepad player who

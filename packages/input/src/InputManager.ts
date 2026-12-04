@@ -1052,8 +1052,10 @@ export class InputManager {
   // -- Pointer --
 
   /**
-   * Primary pointer's position in world coordinates (via Camera), or screen
-   * coords if no camera. Returns `Vec2.ZERO` when no pointer is tracked, which
+   * Primary pointer's position in world coordinates, or screen coords if no
+   * camera applies. The camera is the one given to {@link setCamera}, or
+   * otherwise the primary camera of the topmost scene on the stack that has
+   * one, paused or not. Returns `Vec2.ZERO` when no pointer is tracked, which
    * is indistinguishable from a pointer at the top-left corner: use
    * {@link tryGetPointerPosition} when there may be no pointer (keyboard and
    * gamepad play, touch between taps).
@@ -1111,12 +1113,19 @@ export class InputManager {
   }
 
   private pointerWorldPosition(pointer: MutablePointerInfo): Vec2 {
-    if (!this.camera) return pointer.screenPos;
-    const w = this.camera.screenToWorld(
-      pointer.screenPos.x,
-      pointer.screenPos.y,
-    );
+    const camera = this.pointerCamera();
+    if (!camera) return pointer.screenPos;
+    const w = camera.screenToWorld(pointer.screenPos.x, pointer.screenPos.y);
     return new Vec2(w.x, w.y);
+  }
+
+  /**
+   * The camera pointer world positions go through: the one given to
+   * {@link setCamera}, otherwise the renderer's camera for the topmost scene
+   * on the stack that has one.
+   */
+  private pointerCamera(): CameraLike | null {
+    return this.camera ?? this.renderer?.pointerCamera?.() ?? null;
   }
 
   /**
@@ -2905,7 +2914,10 @@ export class InputManager {
   private drainPointerDown(info: PointerEventInfo, generation: number): void {
     const pointer = this.upsertPointer(info, generation);
     pointer.screenPos = new Vec2(info.screenX, info.screenY);
-    const world = this.camera?.screenToWorld(info.screenX, info.screenY);
+    const world = this.pointerCamera()?.screenToWorld(
+      info.screenX,
+      info.screenY,
+    );
     const worldPos = world ? new Vec2(world.x, world.y) : pointer.screenPos;
     if (this.renderer?.hitTestUI?.(info.screenX, info.screenY)) {
       this.consumedPointers.set(info.id, generation);
@@ -3442,12 +3454,19 @@ export class InputManager {
     }
   }
 
-  /** Set camera for pointer world-coord conversion. */
+  /**
+   * Override the camera pointer world positions go through. Not needed for a
+   * scene's `CameraEntity`: without an override, pointer world positions use
+   * the primary camera of the topmost scene on the stack that has one,
+   * paused or not. Use it for a camera of your own (any object with
+   * `screenToWorld(x, y)`) or to read through a different camera than that
+   * default. The override stays until {@link clearCamera}.
+   */
   setCamera(camera: CameraLike): void {
     this.camera = camera;
   }
 
-  /** Clear the camera reference (e.g. on scene exit). */
+  /** Remove the {@link setCamera} override and return to the default camera. */
   clearCamera(): void {
     this.camera = null;
   }
