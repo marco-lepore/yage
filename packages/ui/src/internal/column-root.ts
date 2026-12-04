@@ -1,8 +1,9 @@
 import { Container } from "pixi.js";
 import type { DisplayContainer } from "@yagejs/renderer";
 import type { Node as YogaNode } from "yoga-layout";
-import { Align, Display, FlexDirection } from "yoga-layout";
-import type { UIContainerElement, UIElement } from "../types.js";
+import { Align, Display, FlexDirection, Justify } from "yoga-layout";
+import type { Anchor, UIContainerElement, UIElement } from "../types.js";
+import { anchorFractions } from "./anchor.js";
 import { UIElementBase } from "../UIElementBase.js";
 import { createYogaNode } from "../yoga-helpers.js";
 import { addChild, insertChildBefore, removeChild } from "./child-list.js";
@@ -14,13 +15,27 @@ import {
 } from "./tree-context.js";
 import type { UITreeContext } from "./tree-context.js";
 
+/** The Yoga alignment that puts a child at an anchor fraction of its box. */
+function justifyAt(fraction: number): Justify {
+  if (fraction === 0) return Justify.FlexStart;
+  return fraction === 1 ? Justify.FlexEnd : Justify.Center;
+}
+
+function alignAt(fraction: number): Align {
+  if (fraction === 0) return Align.FlexStart;
+  return fraction === 1 ? Align.FlexEnd : Align.Center;
+}
+
 /**
- * The invisible container at the top of a UI tree that has no panel of its
- * own: a float's content and a React `UIRoot`'s top-level elements. It stacks
- * its children in a column, each at its natural width, and adds nothing else:
- * no background, no hit area, no focus. Because the children hang under one
- * Yoga node, adding, removing, reordering or hiding one marks that node dirty,
- * the same signal every other UI tree is laid out from.
+ * The invisible container at the top of a UI tree: a float's content, a
+ * React `UIRoot`'s top-level elements, and a `UISurface`'s root panel. It
+ * stacks its children in a column and draws nothing: no background, no hit
+ * area, no focus. By default it shrinks to its children, each at its natural
+ * width; with {@link setBox} it is a fixed box (the viewport) whose children
+ * are aligned to an anchor and resolve percentages and absolute positions
+ * against it. Because the children hang under one Yoga node, adding,
+ * removing, reordering or hiding one marks that node dirty, the same signal
+ * every other UI tree is laid out from.
  * @internal
  */
 export class UIColumnRoot extends UIElementBase implements UIContainerElement {
@@ -77,9 +92,32 @@ export class UIColumnRoot extends UIElementBase implements UIContainerElement {
   }
 
   /**
-   * Lay the column out shrink-to-content, at most `maxWidth` wide when one is
-   * given (a text without a width of its own wraps to it), and place every
-   * shown child. Returns the column's size.
+   * Give the column a fixed box, `width × height`, with its children stacked
+   * at `anchor` inside it, or (`null`) let it shrink to its content with the
+   * children at the top left, the default. In a fixed box, a child's
+   * percentage sizes and absolute position resolve against that box.
+   */
+  setBox(box: { width: number; height: number; anchor: Anchor } | null): void {
+    const node = this.yogaNode;
+    if (box === null) {
+      node.setWidth(undefined);
+      node.setHeight(undefined);
+      node.setJustifyContent(Justify.FlexStart);
+      node.setAlignItems(Align.FlexStart);
+      return;
+    }
+    node.setWidth(box.width);
+    node.setHeight(box.height);
+    const at = anchorFractions(box.anchor);
+    node.setJustifyContent(justifyAt(at.y));
+    node.setAlignItems(alignAt(at.x));
+  }
+
+  /**
+   * Lay the column out and place every shown child. Without a box it shrinks
+   * to its content, at most `maxWidth` wide when one is given (a text
+   * without a width of its own wraps to it); with a box it keeps that size.
+   * Returns the column's size.
    */
   layout(maxWidth?: number): { width: number; height: number } {
     const cap =

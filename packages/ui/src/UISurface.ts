@@ -20,6 +20,7 @@ import type {
 import type { Anchor } from "./types.js";
 import { bindUIErrorBoundary } from "./error-boundary.js";
 import { fontsLoaded } from "./internal/fonts.js";
+import { UIColumnRoot } from "./internal/column-root.js";
 
 /** A non-finite offset would reach the tree's position on every layout pass. */
 function finiteOffset(value: number, name: string): number {
@@ -43,6 +44,13 @@ export class UISurface extends Component {
    * `destroy()` is idempotent) and must not be re-added elsewhere.
    */
   readonly root: UIPanel;
+  /**
+   * The column the root panel hangs in. In `"anchor"` positioning it is the
+   * viewport, so the root's percentages and absolute position resolve
+   * against the screen and the anchor aligns the root inside it.
+   * @internal
+   */
+  readonly _box = new UIColumnRoot();
   /** @internal */ readonly _anchor: Anchor | undefined;
   /** @internal */ readonly _offset: { x: number; y: number };
   /** @internal */ readonly _layer: string | undefined;
@@ -58,6 +66,9 @@ export class UISurface extends Component {
       ...opts,
       consumeInput: opts?.consumeInput ?? true,
     });
+    this._box.addElement(this.root);
+    // The layer sorts the box, so the root's zIndex is written there.
+    this.root._transform.sortThrough(this._box.displayObject);
     this._userVisible = opts?.visible ?? true;
     this._anchor = opts?.anchor;
     // Copied so `setOffset` writes this surface's own object, never the one
@@ -221,7 +232,7 @@ export class UISurface extends Component {
     }
 
     layer.container.eventMode = "static";
-    layer.container.addChild(this.root.displayObject);
+    layer.container.addChild(this._box.displayObject);
     // A component is never effectively enabled during `onAdd` — `onEnable`
     // runs right after, and only for an active entity. Start hidden so a tree
     // mounted on a dormant entity doesn't show before it should.
@@ -229,9 +240,9 @@ export class UISurface extends Component {
   }
 
   onDestroy(): void {
-    // `root.destroy()` detaches the tree, which takes every scope off the
-    // stack.
-    this.root.displayObject.removeFromParent();
-    this.root.destroy();
+    // Destroying the box destroys the root, and `root.destroy()` detaches the
+    // tree, which takes every scope off the stack.
+    this._box.displayObject.removeFromParent();
+    this._box.destroy();
   }
 }

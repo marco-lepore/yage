@@ -13,7 +13,6 @@ import { Container } from "pixi.js";
 import {
   Anchor,
   pivotOffsetFromAnchor,
-  resolveAnchor,
   UI_DEFAULT_LAYER,
   UI_DEFAULT_LAYER_ORDER,
   UIFocusScope,
@@ -47,6 +46,11 @@ function finiteOffset(value: number, name: string): number {
 
 /** Options for UIRoot. */
 export interface UIRootOptions {
+  /**
+   * Where the tree sits. With `positioning: "anchor"`, the tree's box is the
+   * viewport and the top-level elements are stacked at this point of it
+   * (default top left). With `"transform"`, the pivot on the tree's own box.
+   */
   anchor?: Anchor;
   offset?: { x: number; y: number };
   /**
@@ -66,11 +70,14 @@ export interface UIRootOptions {
   /**
    * How the tree's outer container is positioned each frame.
    *
-   * - `"anchor"` (default) — resolve `anchor` against the viewport
-   *   (`virtualSize`). Classic HUD behavior.
+   * - `"anchor"` (default) — the tree's box is the viewport
+   *   (`virtualSize`), and `anchor` places the top-level elements inside it.
+   *   A top-level element's percentage sizes (`width="100%"`, `ZStack`'s
+   *   default) and `position="absolute"` resolve against the viewport.
    * - `"transform"` — read `entity.get(Transform).worldPosition` in the
    *   target layer's local coord space and use `anchor` as a pivot on the
-   *   rendered tree. Requires a `Transform` on the entity. Pair with
+   *   rendered tree, which shrinks to its content. Requires a `Transform`
+   *   on the entity. Pair with
    *   `ScreenFollow` from `@yagejs/renderer` on a screen-space layer for
    *   a billboard that stays axis-aligned and constant-size, or place on
    *   a world-space layer for genuinely diegetic UI.
@@ -334,46 +341,38 @@ export class UIRoot extends Component {
   /** @internal Run Yoga layout and anchor positioning. */
   _layoutAndAnchor(): void {
     if (this._content.children.length === 0) return;
-    const { width: maxWidth, height: totalHeight } = this._content.layout();
-
-    // Position the outer container. "anchor" resolves against the
-    // viewport; "transform" pins to the entity's Transform with `anchor`
-    // as a pivot on the rendered tree.
     const anchor = this._anchor;
 
     if (this._positioning === "transform") {
+      // Pinned to a point: the tree shrinks to its content, and `anchor` is
+      // the pivot on that box.
+      this._content.setBox(null);
+      const { width, height } = this._content.layout();
       const source = this.entity
         .get(Transform)
         .getWorldPositionInto(this.positionScratch);
+      let x = source.x + this._offset.x;
+      let y = source.y + this._offset.y;
       if (anchor !== undefined) {
-        const pivot = pivotOffsetFromAnchor(anchor, maxWidth, totalHeight);
-        this._container.position.set(
-          source.x + pivot.x + this._offset.x,
-          source.y + pivot.y + this._offset.y,
-        );
-      } else {
-        this._container.position.set(
-          source.x + this._offset.x,
-          source.y + this._offset.y,
-        );
+        const pivot = pivotOffsetFromAnchor(anchor, width, height);
+        x += pivot.x;
+        y += pivot.y;
       }
-    } else if (anchor !== undefined) {
-      const renderer = this.use(RendererKey);
-      const vs = renderer.virtualSize;
-      const pos = resolveAnchor(
-        anchor,
-        vs.width,
-        vs.height,
-        maxWidth,
-        totalHeight,
-      );
-      this._container.position.set(
-        pos.x + this._offset.x,
-        pos.y + this._offset.y,
-      );
-    } else {
-      this._container.position.set(this._offset.x, this._offset.y);
+      this._container.position.set(x, y);
+      return;
     }
+
+    // Against the viewport: the tree's box is the viewport, so percentages
+    // and absolute positions resolve against the screen, and `anchor` places
+    // the stack inside that box.
+    const viewport = this.use(RendererKey).virtualSize;
+    this._content.setBox({
+      width: viewport.width,
+      height: viewport.height,
+      anchor: anchor ?? Anchor.TopLeft,
+    });
+    this._content.layout();
+    this._container.position.set(this._offset.x, this._offset.y);
   }
 
   onEnable(): void {

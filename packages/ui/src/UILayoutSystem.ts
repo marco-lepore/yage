@@ -7,11 +7,10 @@ import {
 } from "@yagejs/core";
 import type { EngineContext, QueryResult } from "@yagejs/core";
 import { RendererKey } from "@yagejs/renderer";
-import { Direction } from "yoga-layout";
 import { Anchor } from "./types.js";
 import { UISurface } from "./UISurface.js";
 import { setViewport } from "./yoga-helpers.js";
-import { placeElement } from "./internal/element-transform.js";
+import { anchorFractions } from "./internal/anchor.js";
 
 /**
  * Resolves anchor positions and runs Yoga layout for all UISurface components.
@@ -44,62 +43,44 @@ export class UILayoutSystem extends System {
     for (const entity of this.surfaceQuery) {
       const surface = entity.get(UISurface);
       if (!surface.enabled || !surface.visible) continue;
-      if (this.onlyChanged && !surface.root.yogaNode.isDirty()) continue;
-
-      const node = surface.root;
-
-      // 1. Run Yoga layout (NaN = shrink-to-content; explicit sizes still work)
-      node.yogaNode.calculateLayout(undefined, undefined, Direction.LTR);
-
-      // 2. Apply computed positions to Pixi display objects
-      node.applyLayout();
-
-      // 3. Read computed size
-      const pw = node.yogaNode.getComputedWidth();
-      const ph = node.yogaNode.getComputedHeight();
-
-      // 4. Place the root panel. Two modes:
-      //    - "anchor" (default) resolves `anchor` against the viewport.
-      //    - "transform" reads `entity.get(Transform).worldPosition` in
-      //      the layer's local coord space and uses `anchor` as a pivot
-      //      on the panel itself.
-      //    The layer's `space` is independent: a `"transform"`-positioned
-      //    panel on a world-space layer pins to world coords (diegetic UI
-      //    that scales with the camera); on a screen-space layer it pins
-      //    to screen coords (pair with a `ScreenFollow` component that
-      //    writes projected coords each frame for constant-size
-      //    billboards).
+      const box = surface._box;
+      if (this.onlyChanged && !box.yogaNode.isDirty()) continue;
       const anchor = surface._anchor;
+      const offset = surface._offset;
 
-      let left = 0;
-      let top = 0;
+      // "transform" pins the root panel to the entity's Transform, in the
+      // layer's local space: the panel shrinks to its content and `anchor`
+      // is the pivot on it. The layer's `space` is independent: on a
+      // world-space layer that is diegetic UI that scales with the camera;
+      // on a screen-space layer, pair it with a `ScreenFollow` that writes
+      // projected coordinates each frame for a constant-size billboard.
       if (surface._positioning === "transform") {
+        box.setBox(null);
+        const { width, height } = box.layout();
         const source = entity
           .get(Transform)
           .getWorldPositionInto(this.positionScratch);
-        left = source.x;
-        top = source.y;
+        let left = source.x + offset.x;
+        let top = source.y + offset.y;
         if (anchor !== undefined) {
-          const pivot = pivotOffsetFromAnchor(anchor, pw, ph);
+          const pivot = pivotOffsetFromAnchor(anchor, width, height);
           left += pivot.x;
           top += pivot.y;
         }
-      } else if (anchor !== undefined) {
-        const pos = resolveAnchor(
-          anchor,
-          this.virtualWidth,
-          this.virtualHeight,
-          pw,
-          ph,
-        );
-        left = pos.x;
-        top = pos.y;
+        box.displayObject.position.set(left, top);
+        continue;
       }
-      placeElement(
-        surface.root,
-        left + surface._offset.x,
-        top + surface._offset.y,
-      );
+
+      // "anchor" (default): the box is the viewport, so the root's
+      // percentages and absolute position resolve against the screen, and
+      // `anchor` aligns the root inside it.
+      box.setBox({
+        width: this.virtualWidth,
+        height: this.virtualHeight,
+        anchor: anchor ?? Anchor.TopLeft,
+      });
+      box.layout();
+      box.displayObject.position.set(offset.x, offset.y);
     }
   }
 }
@@ -128,48 +109,8 @@ export function resolveAnchor(
   pw: number,
   ph: number,
 ): { x: number; y: number } {
-  let x = 0;
-  let y = 0;
-
-  // Horizontal
-  switch (anchor) {
-    case Anchor.TopLeft:
-    case Anchor.CenterLeft:
-    case Anchor.BottomLeft:
-      x = 0;
-      break;
-    case Anchor.TopCenter:
-    case Anchor.Center:
-    case Anchor.BottomCenter:
-      x = (vw - pw) / 2;
-      break;
-    case Anchor.TopRight:
-    case Anchor.CenterRight:
-    case Anchor.BottomRight:
-      x = vw - pw;
-      break;
-  }
-
-  // Vertical
-  switch (anchor) {
-    case Anchor.TopLeft:
-    case Anchor.TopCenter:
-    case Anchor.TopRight:
-      y = 0;
-      break;
-    case Anchor.CenterLeft:
-    case Anchor.Center:
-    case Anchor.CenterRight:
-      y = (vh - ph) / 2;
-      break;
-    case Anchor.BottomLeft:
-    case Anchor.BottomCenter:
-    case Anchor.BottomRight:
-      y = vh - ph;
-      break;
-  }
-
-  return { x, y };
+  const at = anchorFractions(anchor);
+  return { x: (vw - pw) * at.x, y: (vh - ph) * at.y };
 }
 
 /**
@@ -186,44 +127,7 @@ export function pivotOffsetFromAnchor(
   pw: number,
   ph: number,
 ): { x: number; y: number } {
-  let x = 0;
-  let y = 0;
-
-  switch (anchor) {
-    case Anchor.TopLeft:
-    case Anchor.CenterLeft:
-    case Anchor.BottomLeft:
-      x = 0;
-      break;
-    case Anchor.TopCenter:
-    case Anchor.Center:
-    case Anchor.BottomCenter:
-      x = -pw / 2;
-      break;
-    case Anchor.TopRight:
-    case Anchor.CenterRight:
-    case Anchor.BottomRight:
-      x = -pw;
-      break;
-  }
-
-  switch (anchor) {
-    case Anchor.TopLeft:
-    case Anchor.TopCenter:
-    case Anchor.TopRight:
-      y = 0;
-      break;
-    case Anchor.CenterLeft:
-    case Anchor.Center:
-    case Anchor.CenterRight:
-      y = -ph / 2;
-      break;
-    case Anchor.BottomLeft:
-    case Anchor.BottomCenter:
-    case Anchor.BottomRight:
-      y = -ph;
-      break;
-  }
-
-  return { x, y };
+  const at = anchorFractions(anchor);
+  // `0 - …`, not `-…`: a left or top anchor gives 0, never -0.
+  return { x: 0 - pw * at.x, y: 0 - ph * at.y };
 }

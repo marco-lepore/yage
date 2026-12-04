@@ -177,9 +177,16 @@ lives on (screen-space HUD or world-space overlay) and its
 
 ### `positioning: "anchor"` (default)
 
-`anchor` resolves against the viewport (`virtualSize`), `offset` is a
-pixel nudge. This is the classic HUD / menu behavior and the default
-for a reason — it's what HUDs want.
+The root panel is laid out in a box the size of the viewport
+(`virtualSize`), and `anchor` places it inside that box at its natural
+size. `offset` is a pixel nudge. This is the classic HUD and menu
+behavior, and the default.
+
+Because the root has the screen as its box, it can size itself against
+the screen. `width: "100%"` makes a full-width bar, and
+`position: "absolute"` with `top` and `right` pins it to a corner. Its
+`margin`, `alignSelf` and `flexGrow` work against the screen too, and a
+root with no width wraps its text at the screen width.
 
 ### `positioning: "transform"`
 

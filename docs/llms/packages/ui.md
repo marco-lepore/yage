@@ -20,8 +20,8 @@ engine.use(
 
 Root UI component — mounts a UI tree on an entity. Its public `root` is the tree's root `UIPanel` element (`surface.root`). The builder methods below forward to it. Positioning is chosen explicitly via the `positioning` option (default `"anchor"`):
 
-- `positioning: "anchor"` — `anchor` resolves against the viewport (`virtualSize`), `offset` is a pixel nudge. Classic HUD. No Transform required.
-- `positioning: "transform"` — panel is positioned at `entity.get(Transform).worldPosition` in the target layer's local coord space; `anchor` is reinterpreted as the pivot on the panel itself (e.g. `Anchor.BottomCenter` → panel's bottom-center sits at the Transform). `offset` is still a pixel nudge. Throws at add time if the entity has no `Transform`.
+- `positioning: "anchor"` — the root panel is laid out in a box the size of the viewport (`virtualSize`) and `anchor` aligns it inside that box; `offset` is a pixel nudge. The root's percentage sizes (`width: "100%"`), `position: "absolute"` with `top`/`right`/…, `margin`, `alignSelf` and `flexGrow` resolve against the screen, and a root with no width wraps its text at the screen width. Classic HUD. No Transform required.
+- `positioning: "transform"` — panel is positioned at `entity.get(Transform).worldPosition` in the target layer's local coord space; the panel shrinks to its content and `anchor` is reinterpreted as the pivot on the panel itself (e.g. `Anchor.BottomCenter` → panel's bottom-center sits at the Transform). `offset` is still a pixel nudge. Throws at add time if the entity has no `Transform`.
 
 The positioning mode is independent of the target layer's `space`:
 
