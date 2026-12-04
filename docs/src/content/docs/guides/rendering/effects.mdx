@@ -1,18 +1,18 @@
 ---
 title: "Visual Effects & Masks"
-description: "Filters at component / layer / scene / screen scope, masks, blend modes, and offscreen render targets."
+description: "Filters at component / layer / world / scene / screen scope, masks, blend modes, and offscreen render targets."
 ---
 
 YAGE wraps PixiJS filters and masks behind a consistent handle-based API
-that works identically at four scopes — per-component, per-layer,
-per-scene, per-screen. Pre-built effect presets ship in
+that works identically at five scopes — per-component, per-layer, the
+scene's world, per-scene, per-screen. Pre-built effect presets ship in
 `@yagejs/effects`. Wrap a custom shader with `rawFilter(...)`.
 
 ## The handle pattern
 
 Every `fx.addEffect(...)` call returns a typed `EffectHandle` you keep around
-to control the effect later. Components, layers, scenes, and the renderer
-all expose effects through the same `.fx` property:
+to control the effect later. Components, layers, a scene's world, scenes,
+and the renderer all expose effects through the same `.fx` property:
 
 ```ts yage-context="entity"
 import { hitFlash } from "@yagejs/effects";
@@ -57,10 +57,10 @@ The common `setIntensity` method changes the current 0–1 strength. A preset
 setter such as `setThickness` or `setBloomScale` changes what full strength
 means while preserving the current intensity ratio.
 
-## Four scopes
+## Five scopes
 
 ```ts yage-context="entity,scene-enter"
-import { bloom, crt, hitFlash, vignette } from "@yagejs/effects";
+import { bloom, colorGrade, crt, hitFlash, vignette } from "@yagejs/effects";
 import {
   RendererKey,
   SceneRenderTreeKey,
@@ -68,23 +68,28 @@ import {
 } from "@yagejs/renderer";
 
 const sprite = entity.get(SpriteComponent);
+const tree = this.use(SceneRenderTreeKey);
 
 // 1. Component scope — any visual component.
 sprite.fx.addEffect(hitFlash({ /* ... */ }));
 
 // 2. Layer scope — every entity in this layer.
-this.use(SceneRenderTreeKey).get("world").fx.addEffect(bloom({ /* ... */ }));
+tree.get("world").fx.addEffect(bloom({ /* ... */ }));
 
-// 3. Scene scope — the entire per-scene root.
-this.use(SceneRenderTreeKey).fx.addEffect(crt({ /* ... */ }));
+// 3. World scope — the scene's world picture, without the HUD above it.
+tree.world.fx.addEffect(colorGrade({ preset: "night" }));
 
-// 4. Screen scope — cross-scene, on app.stage.
+// 4. Scene scope — the entire per-scene root, HUD included.
+tree.fx.addEffect(crt({ /* ... */ }));
+
+// 5. Screen scope — cross-scene, on app.stage.
 this.use(RendererKey).fx.addEffect(vignette({ /* ... */ }));
 ```
 
-Pixi processes filters bottom-up the display tree, so an outer scope
-sees the previous scope's rasterized output. A screen-scope `pixelate`
-will pixelate already-bloomed gameplay, not the raw pre-bloom pixels.
+Pixi processes filters bottom-up the display tree, in the order component,
+layer, world, scene, screen, so an outer scope sees the previous scope's
+rasterized output. A screen-scope `pixelate` will pixelate already-bloomed
+gameplay, not the raw pre-bloom pixels.
 
 Blur and halo sizes use the host’s local pixels and follow its scale. For
 example, doubling the world layer’s scale also doubles its bloom radius.
@@ -93,14 +98,15 @@ See [Effect sizes and padding](#effect-sizes-and-padding) for the unit reference
 :::caution[Scene and screen scope also filter the UI]
 `@yagejs/ui` mounts its screen-space `"ui"` layer inside the scene's
 render tree, so a scene-scope effect (`tree.fx.addEffect(...)`) and a
-screen-scope effect both post-process the HUD along with the world.
+screen-scope effect both post-process the HUD along with the world. Use
+world scope (`tree.world.fx`) to leave the HUD out.
 :::
 
-## Covering some layers, or all but one visual
+## Effects on the world, not the HUD
 
-A screen-wide look usually belongs on the world and not on the HUD.
-`addLayerEffect` names the layers it covers and hands back one handle for
-all of them:
+A night grade, a pause-menu blur or a shockwave usually belongs on the world
+and not on the HUD. `tree.world.fx` covers the scene's world picture and
+leaves the UI above it alone:
 
 ```ts yage-context="scene-enter"
 import { colorGrade } from "@yagejs/effects";
@@ -108,22 +114,69 @@ import { SceneRenderTreeKey } from "@yagejs/renderer";
 
 const tree = this.use(SceneRenderTreeKey);
 
-const grade = tree.addLayerEffect(colorGrade({ preset: "night" }), [
-  "background",
-  "world",
-  "props",
-]);
-grade.fadeOut(1); // fades on all three
-grade.remove(); // removes all three
+const grade = tree.world.fx.addEffect(colorGrade({ preset: "night" }));
+grade.fadeOut(1);
+grade.remove();
 ```
 
-The factory runs once per layer, so this is one filter pass per listed
-layer: three fullscreen layers cost three fullscreen passes per frame. For
-a single layer use `tree.get("world").fx.addEffect(...)` instead.
+The effect is one filter on one container, so it costs one pass however many
+layers the world has, and an effect that samples around a pixel, such as a
+blur or a shockwave, shows no seams where the layers overlap. Its coordinates
+are virtual pixels: `shockwave` at world scope takes the same `trigger(x, y)`
+as at scene scope.
+
+### Which layers are the world
+
+Each scene splits its on-screen layers at one point in draw order. Every
+layer at or below the topmost world layer is in the world group, and every
+layer above it is in the UI group. A world layer is one with
+`space: "world"` (the default), or one declared with `group: "world"`.
+
+With no `group` anywhere, that gives the usual result: a screen-space
+backdrop below the world is part of the world picture, and a screen-space
+HUD above it is UI. Two cases need `group`:
+
+```ts
+import { Scene } from "@yagejs/core";
+import type { LayerDef } from "@yagejs/renderer";
+
+class ArenaScene extends Scene {
+  readonly name = "arena";
+  readonly layers: readonly LayerDef[] = [
+    { name: "backdrop", order: -100, space: "screen" }, // world group
+    { name: "world", order: 0 }, // world group
+    // Screen-space, but part of the picture: a world grade should cover it.
+    { name: "fog", order: 50, space: "screen", group: "world" },
+    // World-space, but must stay crisp under a world blur.
+    { name: "damage", order: 80, group: "ui" },
+    { name: "hud", order: 100, space: "screen" }, // UI group
+  ];
+}
+```
+
+- `group: "world"` makes a screen-space layer a world layer, so world-scope
+  effects cover it and every layer below it. The lighting overlay of
+  `@yagejs/lighting` declares it, so a world grade also grades the light.
+- `group: "ui"` keeps a world-space layer out of the world group. It must
+  draw above every world layer: a `"ui"` layer at or below one throws when it
+  is created, naming both layers, and so does a world layer created later
+  above it.
+- A screen-space layer with no `group` that a world layer created later
+  lands above moves into the world group, and a development build warns once.
+  Give it `group: "ui"` to keep it in the UI group.
+- A `"canvas"` layer and a render-target layer are in neither group and take
+  no `group`.
+
+`layer.group` reports where a layer ended up, and `tree.world.layers` lists
+the world group's layers. "World" names both a coordinate space and a group:
+`space` decides whether cameras move the layer, `group` decides which effects
+cover it.
+
+### Lifting one visual out
 
 Going the other way, `renderAboveEffects` lifts one visual out of every
-layer- and scene-scope effect — a cursor, a boss-fight portrait, a tutorial
-arrow that should stay crisp under a full-screen grade:
+layer-, world- and scene-scope effect — a cursor, a boss-fight portrait, a
+tutorial arrow that should stay crisp under a full-screen grade:
 
 ```ts yage-context="entity"
 import { SpriteComponent } from "@yagejs/renderer";
@@ -137,11 +190,12 @@ cursor.renderAboveEffects = false;
 ```
 
 The visual draws after the scene's layers while its logical parent still
-drives position, alpha, visibility, and camera. It escapes layer and scene
-filters, `layer.setMask`, `tree.setMask`, and the `irisReveal` /
-`chessboard` transition masks — during those reveals it shows at once. A
-screen-scope effect still covers it. Hit testing follows the logical tree,
-so a UI element drawn under it still receives the pointer first.
+drives position, alpha, visibility, and camera. It escapes layer, world and
+scene filters, `layer.setMask`, `tree.world.setMask`, `tree.setMask`, and the
+`irisReveal` / `chessboard` transition masks — during those reveals it shows
+at once. A screen-scope effect still covers it. Hit testing follows the
+logical tree, so a UI element drawn under it still receives the pointer
+first.
 
 On a `SortGroupComponent` the flag applies to the component's own render
 object; the group's container is not lifted. A layer declared with
@@ -154,6 +208,7 @@ restriction).
 |---|---|---|
 | Component | The owning component is destroyed (or its entity) | The entity's scene |
 | Layer | The owning scene exits | The owning scene |
+| World | The owning scene exits | The owning scene |
 | Scene | The owning scene exits | The owning scene |
 | Screen | `RendererPlugin.onDestroy` (engine teardown) | Never — fades run in engine time |
 
@@ -377,8 +432,8 @@ frame grows to hold it — `app.stage`, the screen-scope host, has no
 reaches. The frame includes padding from child effects and resizes with the
 camera and the bars. Host-local effect sizes follow that scale automatically.
 
-Four presets read best at scene scope (or higher) rather than
-on a single component:
+Four presets read best at world or scene scope rather than on a single
+component:
 
 - **`godRay`** — its alpha-aware fragment shader treats fully transparent
   host pixels as black, so on a per-component sprite the rays render
@@ -544,6 +599,13 @@ tree.get("hud").setMask(graphicsMask((g) => {
   g.circle(layout.x, layout.y, 100).fill(0xffffff); // read live state, don't snapshot
 }));
 // After layout changes, call .redraw() to re-run the closure.
+
+// The world group takes one too: a spyglass view of the world, HUD unmasked.
+tree.world.setMask(graphicsMask((g) => {
+  g.clear();
+  g.circle(layout.x, layout.y, 160).fill(0xffffff);
+}));
+tree.world.clearMask();
 ```
 
 Two gotchas inside a `graphicsMask` closure:

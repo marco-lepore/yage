@@ -730,7 +730,13 @@ const customLighting: LightingRendererFactory = ({
   const lightContainer = new Container();
   const layer = scene
     .use(SceneRenderTreeKey)
-    .ensureLayer({ name: "lighting", order: 900, space: "screen" });
+    // group "world": world-scope effects cover the light, not the HUD above it.
+    .ensureLayer({
+      name: "lighting",
+      order: 900,
+      space: "screen",
+      group: "world",
+    });
 
   // renderer.capabilities says which graphics API drew the scene and what it
   // can do, for a factory that builds one of two renderers.

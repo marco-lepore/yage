@@ -577,7 +577,13 @@ const composited: LightingRendererFactory = ({
   const lightContainer = new Container();
   const layer = scene
     .use(SceneRenderTreeKey)
-    .ensureLayer({ name: "lighting", order: 900, space: "screen" });
+    // group "world": world-scope effects cover the light, not the HUD above it.
+    .ensureLayer({
+      name: "lighting",
+      order: 900,
+      space: "screen",
+      group: "world",
+    });
 
   const composite = new LightingComposite(renderer, {
     world, // reports the drawn bounce blend to the diagnostics
