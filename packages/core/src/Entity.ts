@@ -128,6 +128,33 @@ export class Entity {
    */
   declare readonly fixedUpdate?: never;
 
+  /**
+   * Reserved: a subclass that declares `onAdd` fails to compile.
+   *
+   * `onAdd` is a component hook, called when a component is added to an
+   * entity; nothing calls it on an entity. Put the work in `setup()`, or in
+   * the `onAdd` of a component the entity adds.
+   */
+  declare readonly onAdd?: never;
+
+  /**
+   * Reserved: a subclass that declares `onEnable` fails to compile.
+   *
+   * `onEnable` is a component hook; nothing calls it on an entity. To react
+   * to the entity being activated, put the work in the `onEnable` of a
+   * component the entity holds: it fires when the entity becomes active.
+   */
+  declare readonly onEnable?: never;
+
+  /**
+   * Reserved: a subclass that declares `onDisable` fails to compile.
+   *
+   * `onDisable` is a component hook; nothing calls it on an entity. Put the
+   * work in the `onDisable` of a component the entity holds: it fires when
+   * the entity is deactivated or destroyed.
+   */
+  declare readonly onDisable?: never;
+
   private components = new Map<ComponentClass, Component>();
   /**
    * Ancestor index: every class in a component's prototype chain maps to the
