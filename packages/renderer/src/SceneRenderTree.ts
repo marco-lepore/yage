@@ -18,8 +18,35 @@ import type { CreateTextureOptions } from "./RendererPlugin.js";
  */
 export type EnsureLayerOptions = Pick<
   CreateLayerOptions,
-  "space" | "eventMode"
+  "space" | "group" | "eventMode"
 >;
+
+/**
+ * The scene's world group: every on-screen layer at or below its topmost
+ * world layer (see `LayerDef.group`). Reached as `tree.world`.
+ */
+export interface SceneWorldLayers {
+  /**
+   * World-scope effects host. `.fx.addEffect(...)` attaches one filter to
+   * the world group's container, so it covers every world-group layer in one
+   * pass, with no seams where layers overlap, and leaves the UI group
+   * above it untouched. It applies after layer-scope effects and before
+   * scene-scope ones. Effect coordinates are virtual pixels. Use it for a
+   * color grade, blur, shockwave or hit flash on the world that must keep
+   * the HUD sharp. Survives until the scene exits or the handle is
+   * `.remove()`d.
+   */
+  readonly fx: EffectsHost;
+  /**
+   * Attach a mask to the world group, replacing any existing one. Clips the
+   * world layers and leaves the UI group alone. Torn down on scene exit.
+   */
+  setMask(factory: MaskFactory): MaskHandle;
+  /** Detach and destroy the world mask, if any. */
+  clearMask(): void;
+  /** The layers in the world group, sorted by draw order. */
+  readonly layers: readonly RenderLayer[];
+}
 
 /**
  * Scene-owned render tree. Created by `SceneRenderTreeProvider` when a scene
@@ -28,9 +55,11 @@ export type EnsureLayerOptions = Pick<
 export interface SceneRenderTree {
   /** The single root container for the scene's world and screen layers.
    * Lives under the renderer's world-root container (which sits under
-   * `app.stage` and holds the fit transform). For code that adds its own
-   * Pixi objects to the scene; game code changes the scene's look through
-   * `alpha`, `visible`, `setOffset`, `fx` and `setMask`. */
+   * `app.stage` and holds the fit transform). Its children are two group
+   * containers, the world group and the UI group above it, which hold the
+   * layers' containers. For code that adds its own Pixi objects to the
+   * scene; game code changes the scene's look through `alpha`, `visible`,
+   * `setOffset`, `fx`, `world` and `setMask`. */
   readonly root: DisplayContainer;
   /**
    * Opacity of the whole scene, canvas layers included, multiplied into
@@ -72,7 +101,9 @@ export interface SceneRenderTree {
   ensureLayer(def: LayerDef, opts?: EnsureLayerOptions): RenderLayer;
   /**
    * Scene-scope effects host — `.fx.addEffect(...)` attaches a filter to the
-   * entire per-scene root container, after layer-scope effects have composited.
+   * entire per-scene root container, after layer- and world-scope effects
+   * have composited. It covers the UI group too; use `world.fx` to leave
+   * the HUD out.
    * Common use: scene-wide CRT, color grade, vignette. Survives until the
    * scene exits or the handle is `.remove()`d.
    *
@@ -80,6 +111,13 @@ export interface SceneRenderTree {
    * longer has its original handle.
    */
   readonly fx: EffectsHost;
+  /**
+   * The scene's world group and its effects host and mask: every on-screen
+   * layer at or below the topmost world layer. `tree.world.fx` grades or
+   * blurs the world and leaves the HUD above it alone; `tree.fx` covers
+   * both. See {@link SceneWorldLayers} and `LayerDef.group`.
+   */
+  readonly world: SceneWorldLayers;
   /**
    * Attach one effect to several layers and control it through one handle.
    * The factory is called once per layer, so this is one filter pass per

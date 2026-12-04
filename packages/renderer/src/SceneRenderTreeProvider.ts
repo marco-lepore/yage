@@ -5,6 +5,7 @@ import type { LayerDef } from "./LayerDef.js";
 import type {
   SceneRenderTree,
   SceneRenderTreeProvider,
+  SceneWorldLayers,
   EnsureLayerOptions,
 } from "./SceneRenderTree.js";
 import { RenderLayerManager, layerDefToOptions } from "./RenderLayer.js";
@@ -38,8 +39,46 @@ interface SceneEntry {
   tree: SceneRenderTreeImpl;
 }
 
+/** The world group of one scene: its effects host, mask and layers. */
+class SceneWorldLayersImpl implements SceneWorldLayers {
+  readonly fx: EffectsHost;
+  private _mask: MaskHandle | undefined;
+
+  constructor(
+    private readonly manager: RenderLayerManager,
+    queueFactory?: EffectQueueFactory,
+  ) {
+    this.fx = new EffectsHost(
+      () => this.manager.worldGroup,
+      "world",
+      queueFactory,
+    );
+  }
+
+  get layers(): readonly RenderLayer[] {
+    return this.manager.worldLayers();
+  }
+
+  setMask(factory: MaskFactory): MaskHandle {
+    this._mask?.remove();
+    this._mask = attachMask(this.manager.worldGroup, factory);
+    return this._mask;
+  }
+
+  clearMask(): void {
+    this._mask?.remove();
+    this._mask = undefined;
+  }
+
+  /** @internal — called by the provider before container teardown. */
+  _destroyMask(): void {
+    this.clearMask();
+  }
+}
+
 class SceneRenderTreeImpl implements SceneRenderTree {
   readonly fx: EffectsHost;
+  readonly world: SceneWorldLayersImpl;
   private _mask: SuspendableMask | undefined;
   /** The transition mask that has set `_mask` aside, if any. */
   private _transitionMask: MaskHandle | undefined;
@@ -76,6 +115,7 @@ class SceneRenderTreeImpl implements SceneRenderTree {
     private readonly bakeTexture?: TextureBaker,
   ) {
     this.fx = new EffectsHost(() => this.root, "scene", queueFactory);
+    this.world = new SceneWorldLayersImpl(manager, queueFactory);
   }
 
   /** Textures baked through {@link createTexture} and not yet destroyed. */
@@ -370,10 +410,12 @@ function isUnder(node: DisplayContainer, ancestor: DisplayContainer): boolean {
  * ```
  * app.stage                  // identity
  *  ├── _worldRoot           // fit transform lives here
- *  │    ├── scene A root
- *  │    │    ├── layer "bg" (order -10)
- *  │    │    ├── layer "world" (order 0)
- *  │    │    └── layer "hud" (order 100)
+ *  │    ├── scene A root    // tree.fx, tree.setMask
+ *  │    │    ├── world group  // tree.world.fx, tree.world.setMask
+ *  │    │    │    ├── layer "bg" (order -10)
+ *  │    │    │    └── layer "world" (order 0)
+ *  │    │    └── ui group
+ *  │    │         └── layer "hud" (order 100, space "screen")
  *  │    └── scene B root
  *  │         └── ...
  *  └── _canvasRoot          // canvas pixels, no fit, no letterbox clip
@@ -473,6 +515,8 @@ export class SceneRenderTreeProviderImpl implements SceneRenderTreeProvider {
     // via root.destroy({ children: true })).
     entry.tree.fx.destroy();
     entry.tree._destroyMask();
+    entry.tree.world.fx.destroy();
+    entry.tree.world._destroyMask();
     entry.manager.destroyEffects();
     entry.manager.destroyMasks();
     const released = entry.manager.destroyRenderTargets();

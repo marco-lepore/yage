@@ -7,7 +7,7 @@ import type { EffectHandle } from "./EffectHandle.js";
 
 /**
  * Per-attachment-site holder for an `EffectStack`. Every scope (component,
- * layer, scene, screen) carries its own `EffectsHost` exposed as `.fx`, so
+ * layer, world, scene, screen) carries its own `EffectsHost` exposed as `.fx`, so
  * the user-facing API for adding / finding / fading effects is identical
  * regardless of where the effect lives.
  *
@@ -53,7 +53,7 @@ export class EffectsHost {
   }
 
   /**
-   * @internal — torn down by the owning site (component/layer/scene/screen)
+   * @internal — torn down by the owning site (component/layer/world/scene/screen)
    * before its container is destroyed, so user-assigned external filters
    * survive the EffectStack teardown.
    */

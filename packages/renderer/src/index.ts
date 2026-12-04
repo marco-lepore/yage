@@ -235,6 +235,7 @@ export type {
   EnsureLayerOptions,
   SceneRenderTree,
   SceneRenderTreeProvider,
+  SceneWorldLayers,
 } from "./SceneRenderTree.js";
 export {
   SceneRenderTreeKey,

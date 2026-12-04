@@ -185,6 +185,12 @@ export class MockSceneRenderTreeProvider implements SceneRenderTreeProvider {
 
     const sceneFx = new EffectsHost(() => root as never, "scene", queueFactory);
     let sceneMask: MaskHandle | undefined;
+    const worldFx = new EffectsHost(
+      () => manager.worldGroup,
+      "world",
+      queueFactory,
+    );
+    let worldMask: MaskHandle | undefined;
     // Stand-in for the production Pixi `RenderLayer`: the mock containers
     // have no renderer, so membership is all a test can observe.
     const aboveNodes = new Set<MockContainer>();
@@ -220,6 +226,21 @@ export class MockSceneRenderTreeProvider implements SceneRenderTreeProvider {
       ensureLayer: (def, opts) =>
         manager.tryGet(def.name) ?? manager.createFromDef(def, opts),
       fx: sceneFx,
+      world: {
+        fx: worldFx,
+        setMask(factory: MaskFactory): MaskHandle {
+          worldMask?.remove();
+          worldMask = attachMask(manager.worldGroup, factory);
+          return worldMask;
+        },
+        clearMask(): void {
+          worldMask?.remove();
+          worldMask = undefined;
+        },
+        get layers() {
+          return manager.worldLayers();
+        },
+      },
       addLayerEffect<H extends EffectHandle>(
         factory: EffectFactory<H>,
         layers: readonly string[],
@@ -255,11 +276,13 @@ export class MockSceneRenderTreeProvider implements SceneRenderTreeProvider {
 
     const destroyEffects = (): void => {
       sceneFx.destroy();
+      worldFx.destroy();
       manager.destroyEffects();
     };
 
     const destroyMasks = (): void => {
       sceneMask?.remove();
+      worldMask?.remove();
       sceneMask = undefined;
       manager.destroyMasks();
     };
