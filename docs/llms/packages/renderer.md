@@ -196,7 +196,7 @@ new RendererPlugin({
 | `cover`     | uniform `max(cw/vw, ch/vh)` | centers; overflow clipped by canvas edge | fills the host element; accept CSS-cover-style clipping on one axis. Rare for gameplay — aspect affects what the player sees.                                                                            |
 | `stretch`   | non-uniform per axis        | none                                     | fills the host element; virtual rect squashed. Use for menus or editor panels, not gameplay.                                                                                                             |
 
-`letterbox` and `expand` produce the same stage transform. They differ in convention: letterbox expects bars to be the flat `backgroundColor`; expand expects the game to fill them via `extendedVirtualRects`.
+`letterbox` and `expand` produce the same stage transform. They differ in clipping: `letterbox` clips every world and screen layer to the virtual rect, so nothing on them reaches the bars; `expand` does not clip, so the game fills the bars by drawing into `extendedVirtualRects` (below). To paint the bars (backdrop, frame, texture), switch to `fit: { mode: "expand" }`. A canvas layer (`space: "canvas"`) also reaches the bars under `letterbox`, in canvas pixels.
 
 ### The page in the bars: `backgroundColor: "transparent"`
 
