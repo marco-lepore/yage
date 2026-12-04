@@ -2,8 +2,6 @@ import { ServiceKey } from "@yagejs/core";
 import type { Scene } from "@yagejs/core";
 import type { LayerDef } from "./LayerDef.js";
 import type { RenderLayer, CreateLayerOptions } from "./RenderLayer.js";
-import type { EffectFactory } from "./effects/Effect.js";
-import type { EffectHandle } from "./effects/EffectHandle.js";
 import type { EffectsHost } from "./effects/EffectsHost.js";
 import type { MaskFactory } from "./masks/MaskFactory.js";
 import type { MaskHandle } from "./masks/MaskHandle.js";
@@ -118,30 +116,6 @@ export interface SceneRenderTree {
    * both. See {@link SceneWorldLayers} and `LayerDef.group`.
    */
   readonly world: SceneWorldLayers;
-  /**
-   * Attach one effect to several layers and control it through one handle.
-   * The factory is called once per layer, so this is one filter pass per
-   * listed layer: N fullscreen layers cost N fullscreen passes per frame. For
-   * a single layer prefer `tree.get(name).fx.addEffect(...)`.
-   *
-   * Handle methods fan out to every layer; values (`enabled`, return values
-   * of extras such as `trigger`) come from the first listed layer. Layers
-   * with different camera bindings receive the same layer-local arguments.
-   * Throws when `layers` is empty or names a layer the scene does not have.
-   *
-   * ```ts
-   * const grade = tree.addLayerEffect(colorGrade({ preset: "night" }), [
-   *   "background",
-   *   "world",
-   *   "props",
-   * ]);
-   * grade.fadeOut(1); // fades on all three
-   * ```
-   */
-  addLayerEffect<H extends EffectHandle>(
-    factory: EffectFactory<H>,
-    layers: readonly string[],
-  ): H;
   /**
    * Attach a scene-scope mask, replacing any existing one. Clips the entire
    * per-scene root. Torn down on scene exit. While a transition mask is set,

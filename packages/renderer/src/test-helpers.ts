@@ -24,10 +24,7 @@ import {
   SceneRenderTreeKey,
   SceneRenderTreeProviderKey,
 } from "./SceneRenderTree.js";
-import type { EffectFactory } from "./effects/Effect.js";
-import type { EffectHandle } from "./effects/EffectHandle.js";
 import { EffectsHost } from "./effects/EffectsHost.js";
-import { fanOutHandle } from "./effects/fanOutHandle.js";
 import { attachMask } from "./masks/attachMask.js";
 import type { MaskFactory } from "./masks/MaskFactory.js";
 import type { MaskHandle } from "./masks/MaskHandle.js";
@@ -240,14 +237,6 @@ export class MockSceneRenderTreeProvider implements SceneRenderTreeProvider {
         get layers() {
           return manager.worldLayers();
         },
-      },
-      addLayerEffect<H extends EffectHandle>(
-        factory: EffectFactory<H>,
-        layers: readonly string[],
-      ): H {
-        return fanOutHandle(
-          layers.map((name) => manager.get(name).fx.addEffect(factory)),
-        );
       },
       setMask(factory: MaskFactory): MaskHandle {
         sceneMask?.remove();

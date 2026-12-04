@@ -10,10 +10,7 @@ import type {
 } from "./SceneRenderTree.js";
 import { RenderLayerManager, layerDefToOptions } from "./RenderLayer.js";
 import type { EffectQueueFactory, RenderLayer } from "./RenderLayer.js";
-import type { EffectFactory } from "./effects/Effect.js";
-import type { EffectHandle } from "./effects/EffectHandle.js";
 import { EffectsHost } from "./effects/EffectsHost.js";
-import { fanOutHandle } from "./effects/fanOutHandle.js";
 import { attachMask, createMask } from "./masks/attachMask.js";
 import type { SuspendableMask } from "./masks/attachMask.js";
 import type { MaskFactory } from "./masks/MaskFactory.js";
@@ -225,41 +222,6 @@ class SceneRenderTreeImpl implements SceneRenderTree {
       }
     }
     return existing;
-  }
-
-  addLayerEffect<H extends EffectHandle>(
-    factory: EffectFactory<H>,
-    layers: readonly string[],
-  ): H {
-    if (layers.length === 0) {
-      throw new Error(
-        "SceneRenderTree.addLayerEffect: layers must name at least one layer, got [].",
-      );
-    }
-    // Resolve every name before attaching anything, so an unknown name
-    // leaves no half-applied effect behind.
-    const targets: RenderLayer[] = [];
-    for (const name of layers) {
-      if (targets.some((t) => t.name === name)) {
-        throw new Error(
-          `SceneRenderTree.addLayerEffect: layer "${name}" is listed twice; ` +
-            `each layer gets one filter pass.`,
-        );
-      }
-      const layer = this.manager.tryGet(name);
-      if (!layer) {
-        const declared = this.manager
-          .getAll()
-          .map((l) => l.name)
-          .join(", ");
-        throw new Error(
-          `SceneRenderTree.addLayerEffect: unknown layer "${name}". ` +
-            `Declared layers: ${declared}.`,
-        );
-      }
-      targets.push(layer);
-    }
-    return fanOutHandle(targets.map((layer) => layer.fx.addEffect(factory)));
   }
 
   setMask(factory: MaskFactory): MaskHandle {
