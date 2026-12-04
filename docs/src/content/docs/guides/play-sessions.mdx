@@ -290,7 +290,7 @@ when the point is over a consume surface, where a press fires no gameplay
 action. [UI vs gameplay clicks](/guides/input/#ui-vs-gameplay-clicks) describes
 consume surfaces. `blocker` is `null` unless the point landed outside a modal
 focus scope that reads input, which takes every press around itself. Then it
-is `{ scope }`, where `scope` is the node hosting that focus scope, or `null`
+is `{ owner }`, where `owner` is the node hosting that focus scope, or `null`
 for a React `UIRoot`'s own scope. A click that reached nothing because of a
 modal dialog shows up here.
 

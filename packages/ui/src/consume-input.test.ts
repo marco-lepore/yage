@@ -74,7 +74,7 @@ function pointerEvent(
 
 describe("createPointerBlocker", () => {
   it("claims the pointer for the UI until the mark is cleared", () => {
-    const blocker = createPointerBlocker();
+    const blocker = createPointerBlocker(new Container());
     expect(isPointerConsumeContainer(blocker)).toBe(true);
     expect(blocker.eventMode).toBe("static");
 
@@ -86,7 +86,7 @@ describe("createPointerBlocker", () => {
     const root = new Container();
     root.addChild(hitSurface(0, 0, 30));
     const before = root.getLocalBounds().rectangle.clone();
-    const blocker = createPointerBlocker();
+    const blocker = createPointerBlocker(root);
     root.addChildAt(blocker as Container, 0);
 
     expect(hitAt(root, 4000, -9000)).toBe(blocker);
@@ -113,7 +113,7 @@ describe("a pointer blocker under a dialog", () => {
     root.addChild(behind);
     const dialog = new Container();
     root.addChild(dialog);
-    const blocker = createPointerBlocker();
+    const blocker = createPointerBlocker(dialog);
     dialog.addChild(blocker as Container);
     const dialogRow = hitSurface(200, 200);
     dialog.addChild(dialogRow);
@@ -178,7 +178,7 @@ describe("a pointer blocker under a dialog", () => {
     // A second blocker, for a scope nested inside the dialog.
     const nested = new Container();
     dialog.addChild(nested);
-    const inner = createPointerBlocker();
+    const inner = createPointerBlocker(nested);
     nested.addChild(inner as Container);
     const innerRow = hitSurface(210, 210, 5);
     nested.addChild(innerRow);

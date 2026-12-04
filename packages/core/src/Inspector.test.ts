@@ -17,8 +17,8 @@ import { EventBus } from "./EventBus.js";
 import type { EngineEvents } from "./EventBus.js";
 import { defineEvent } from "./EventToken.js";
 import {
-  markPointerBlocker,
-  unmarkPointerBlocker,
+  markPointerConsumeContainer,
+  unmarkPointerConsumeContainer,
 } from "./ui-consume-registry.js";
 import {
   EngineContext,
@@ -2597,11 +2597,13 @@ describe("Inspector.pointer", () => {
     expect(hit.consumed).toBe(false);
   });
 
-  it("reports a modal focus scope's blocker and the node hosting the scope", async () => {
+  it("reports a surface that blocks the pointer and the node it blocks for", async () => {
     const { inspector, rootElement, surfaceId, hitTestUIPath } =
       await pointerSetup();
     const blocker = {};
-    markPointerBlocker(blocker, rootElement.displayObject!);
+    markPointerConsumeContainer(blocker, true, {
+      owner: rootElement.displayObject!,
+    });
     hitTestUIPath.mockReturnValue({
       path: [blocker, rootElement.displayObject!],
       consumed: true,
@@ -2610,20 +2612,20 @@ describe("Inspector.pointer", () => {
     const hit = inspector.pointer.hitTest({ x: 5, y: 5 });
 
     expect(hit.blocker).toEqual({
-      scope: { id: surfaceId, type: "UIPanel" },
+      owner: { id: surfaceId, type: "UIPanel" },
     });
-    unmarkPointerBlocker(blocker);
+    unmarkPointerConsumeContainer(blocker);
     expect(inspector.pointer.hitTest({ x: 5, y: 5 }).blocker).toBeNull();
   });
 
-  it("reports a blocker whose scope host is no snapshot node", async () => {
+  it("reports a blocker whose owner is no snapshot node", async () => {
     const { inspector, hitTestUIPath } = await pointerSetup();
     const blocker = {};
-    markPointerBlocker(blocker, {});
+    markPointerConsumeContainer(blocker, true, { owner: {} });
     hitTestUIPath.mockReturnValue({ path: [blocker], consumed: true });
 
     expect(inspector.pointer.hitTest({ x: 5, y: 5 }).blocker).toEqual({
-      scope: null,
+      owner: null,
     });
   });
 

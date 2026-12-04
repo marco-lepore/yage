@@ -644,7 +644,7 @@ pointer handlers on custom containers as needed. Reparenting takes effect on
 the next hit test. Floating content inherits from its display parent, not its
 React owner. Modal focus blockers explicitly consume the blocked area.
 
-A custom element that swallows the pointer around a modal panel, the way a modal focus scope's blocker does, marks its blocker with `markPointerBlocker(blocker, owner)` (`owner` is the panel's display container), so `inspector.pointer` reports it in `hit.blocker`. `getPointerBlockerOwner(container)` reads the mark back and `unmarkPointerBlocker(blocker)` removes it.
+`markPointerConsumeContainer(container, true, { owner })` marks a surface that claims the pointer on another element's behalf; `inspector.pointer` reports `owner` in `hit.blocker`. `unmarkPointerConsumeContainer` clears the owner with the policy.
 
 ## SpriteComponent opt-in
 

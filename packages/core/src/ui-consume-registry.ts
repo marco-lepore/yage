@@ -5,7 +5,22 @@
  */
 export type PointerConsumePolicy = boolean | "inherit";
 
-const registry = new WeakMap<object, PointerConsumePolicy>();
+/** Options for {@link markPointerConsumeContainer}. */
+export interface PointerConsumeOptions {
+  /**
+   * The display object this surface claims the pointer for, when it blocks
+   * the pointer on another element's behalf. The Inspector's pointer hit
+   * reports it as `blocker`.
+   */
+  owner?: object;
+}
+
+interface Entry {
+  readonly policy: PointerConsumePolicy;
+  readonly owner: object | undefined;
+}
+
+const registry = new WeakMap<object, Entry>();
 
 /**
  * Set a display object's pointer-consumption policy. The renderer resolves
@@ -15,8 +30,9 @@ const registry = new WeakMap<object, PointerConsumePolicy>();
 export function markPointerConsumeContainer(
   container: object,
   policy: PointerConsumePolicy = true,
+  options?: PointerConsumeOptions,
 ): void {
-  registry.set(container, policy);
+  registry.set(container, { policy, owner: options?.owner });
 }
 
 /** Remove this display object's policy, including its UI default. */
@@ -28,31 +44,19 @@ export function unmarkPointerConsumeContainer(container: object): void {
 export function getPointerConsumePolicy(
   container: object,
 ): PointerConsumePolicy | undefined {
-  return registry.get(container);
+  return registry.get(container)?.policy;
 }
 
 /** Whether this display object explicitly consumes input. */
 export function isPointerConsumeContainer(container: object): boolean {
-  return registry.get(container) === true;
+  return registry.get(container)?.policy === true;
 }
-
-const blockers = new WeakMap<object, object>();
 
 /**
- * Mark `blocker` as the pointer blocker of a modal focus scope hosted by
- * `owner` (the scope host's display object). The Inspector's hit test reports
- * a point the blocker took, and which scope it belongs to.
+ * The display object a surface claims the pointer for, as passed to
+ * {@link markPointerConsumeContainer}, or `undefined`.
+ * @internal Read by the Inspector's pointer hit.
  */
-export function markPointerBlocker(blocker: object, owner: object): void {
-  blockers.set(blocker, owner);
-}
-
-/** Remove a blocker's mark. */
-export function unmarkPointerBlocker(blocker: object): void {
-  blockers.delete(blocker);
-}
-
-/** The scope host whose blocker `container` is, or `undefined`. */
-export function getPointerBlockerOwner(container: object): object | undefined {
-  return blockers.get(container);
+export function getPointerConsumeOwner(container: object): object | undefined {
+  return registry.get(container)?.owner;
 }

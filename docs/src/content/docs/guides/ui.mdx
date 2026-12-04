@@ -1028,11 +1028,13 @@ inventory.focusScope?.setOptions({ modal: false }); // and back at runtime
 
 A scope that shares the screen with other controls needs `modal: false`
 too: a row of dialogue choices beside a menu bar, or a talk panel under a
-top bar. Left modal, it makes every control outside it ignore the mouse and
-touch while it reads input. Keyboard and gamepad play keep working, so the
-problem is easy to miss. During development, the first press it swallows
-over an interactive element outside the scope logs a console warning that
-names `modal: false`. A production build skips the check.
+top bar. Left modal, it makes every control drawn under it ignore the mouse
+and touch while it reads input. Keyboard and gamepad play keep working, so
+the problem is easy to miss. During development, the first press it takes
+over a control outside the scope logs a console warning. If that control
+should stay usable, give the scope `modal: false`. A scope meant to block
+it, like a dialog over a menu, can ignore the warning. A production build
+skips the check.
 
 Two things to expect. A row already hovered when the dialog appears keeps its
 hover look until the player next moves the mouse, because the hit test runs on
