@@ -87,8 +87,8 @@ export interface CompressorInsert {
 /**
  * A convolution reverb in a channel's or the master's insert chain. Its
  * output is the reverberated sound only, so it usually sits on a channel that
- * other channels send to. Changing the impulse crossfades between two
- * convolvers.
+ * other channels send to. Changing the impulse crossfades from the old
+ * reverb to the new one.
  */
 export interface ConvolverInsert {
   /** Unique within its chain; `setInsert` names the insert by it. */
