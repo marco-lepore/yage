@@ -47,6 +47,8 @@ interface ActiveAfterimage {
   opacity: VisualOpacityModifierHandle;
   scale: VisualTransformModifierHandle;
   textureKey: string;
+  /** The frame registered under `textureKey`, so release removes only it. */
+  texture: TextureResource;
   createdAt: number;
 }
 
@@ -124,11 +126,12 @@ export function feelAfterimage(options: FeelAfterimageOptions): FeelNode {
           opacity: visual.modifiers.addOpacity(),
           scale: visual.modifiers.addTransform(),
           textureKey,
+          texture,
           createdAt,
         });
       } catch (error) {
         entity?.destroy();
-        if (registered) unregisterTexture(textureKey);
+        if (registered) unregisterTexture(textureKey, texture);
         throw error;
       }
     };
@@ -137,7 +140,7 @@ export function feelAfterimage(options: FeelAfterimageOptions): FeelNode {
       afterimage.opacity.remove();
       afterimage.scale.remove();
       afterimage.entity.destroy();
-      unregisterTexture(afterimage.textureKey);
+      unregisterTexture(afterimage.textureKey, afterimage.texture);
     };
 
     return {

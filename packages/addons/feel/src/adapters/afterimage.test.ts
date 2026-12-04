@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Transform, Vec2, createMockEntity } from "@yagejs/core";
 import {
   GraphicsComponent,
@@ -9,9 +9,16 @@ import {
   unregisterTexture,
   type SceneRenderTree,
 } from "@yagejs/renderer";
-import { Texture } from "pixi.js";
+import { Assets, Texture } from "pixi.js";
 import { Feel } from "../Feel.js";
 import { feelAfterimage } from "./afterimage.js";
+
+// Records the keys the afterimage registers, so a test can act as a second
+// owner of one.
+vi.mock("@yagejs/renderer", async (importOriginal) => {
+  const renderer = await importOriginal<typeof import("@yagejs/renderer")>();
+  return { ...renderer, registerTexture: vi.fn(renderer.registerTexture) };
+});
 
 const SOURCE_TEXTURE = "feel-afterimage-test-source";
 
@@ -136,6 +143,32 @@ describe("feelAfterimage", () => {
     expect(copies[1]?.isDestroyed).toBe(false);
     feel.update(0.05);
     expect(copies[1]?.isDestroyed).toBe(true);
+  });
+
+  it("leaves a copy's texture key alone once another texture has taken it", () => {
+    const { entity, visual } = createRenderedHost();
+    const feel = entity.add(
+      new Feel({
+        dash: feelAfterimage({ target: visual, count: 1, lifetime: 0.1 }),
+      }),
+    );
+    const register = vi.mocked(registerTexture);
+    register.mockClear();
+
+    const playback = feel.play("dash");
+    const copyKey = register.mock.calls
+      .map(([key]) => key)
+      .find((key) => key.startsWith("@yagejs-addons/feel:afterimage:"));
+    expect(copyKey).toBeDefined();
+    const other = new Texture();
+    registerTexture(copyKey!, other);
+    playback?.stop();
+
+    try {
+      expect(Assets.cache.get(copyKey!)).toBe(other);
+    } finally {
+      unregisterTexture(copyKey!);
+    }
   });
 
   it("rejects invalid timing and copy counts", () => {
