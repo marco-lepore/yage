@@ -4,6 +4,7 @@
  * siblings. None of it changes the element's Yoga box.
  */
 
+import type { DisplayContainer } from "@yagejs/renderer";
 import type { LayoutProps, UIElement } from "../types.js";
 
 /**
@@ -34,6 +35,8 @@ type TransformProps = Pick<
 export class ElementTransform {
   private readonly _origin = { x: 0, y: 0 };
   private readonly _scale = { x: 1, y: 1 };
+  /** Where the draw order is written, when not the element's own container. */
+  private _sortTarget: DisplayContainer | null = null;
 
   /**
    * @param element The element whose `displayObject` layout places and whose
@@ -84,11 +87,26 @@ export class ElementTransform {
   }
 
   get zIndex(): number {
-    return this.element.displayObject.zIndex;
+    return (this._sortTarget ?? this.element.displayObject).zIndex;
   }
 
   set zIndex(value: number) {
-    this.element.displayObject.zIndex = this._finite("zIndex", value);
+    const zIndex = this._finite("zIndex", value);
+    (this._sortTarget ?? this.element.displayObject).zIndex = zIndex;
+  }
+
+  /**
+   * Write the element's draw order to `target` from now on: the container
+   * its layer sorts when an owner hangs the element in a wrapper of its own
+   * (a `UISurface` root in its viewport box). The zIndex already set moves
+   * to `target`.
+   * @internal
+   */
+  sortThrough(target: DisplayContainer): void {
+    const display = this.element.displayObject;
+    target.zIndex = display.zIndex;
+    display.zIndex = 0;
+    this._sortTarget = target;
   }
 
   /**

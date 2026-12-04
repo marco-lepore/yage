@@ -67,6 +67,8 @@ export class UISurface extends Component {
       consumeInput: opts?.consumeInput ?? true,
     });
     this._box.addElement(this.root);
+    // The layer sorts the box, so the root's zIndex is written there.
+    this.root._transform.sortThrough(this._box.displayObject);
     this._userVisible = opts?.visible ?? true;
     this._anchor = opts?.anchor;
     // Copied so `setOffset` writes this surface's own object, never the one
