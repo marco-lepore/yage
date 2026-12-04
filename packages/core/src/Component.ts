@@ -1,4 +1,5 @@
-import type { EngineContext, ServiceKey } from "./EngineContext.js";
+import { ServiceKey } from "./EngineContext.js";
+import type { EngineContext } from "./EngineContext.js";
 import type { Entity } from "./Entity.js";
 import type { EngineEvents } from "./EventBus.js";
 import type { EventSource, EventToken } from "./EventToken.js";
@@ -10,6 +11,17 @@ import type { StateDefinitions, StateMachineOptions } from "./StateMachine.js";
 import { LoggerKey, ErrorBoundaryKey, EventBusKey } from "./EngineContext.js";
 import { isolate } from "./internal/isolate.js";
 import { lazyRefPrototype } from "./internal/lazyRef.js";
+
+/** The slice of `@yagejs/input`'s `InputManager` that {@link Component.listenAction} uses. */
+interface ActionListenerSource {
+  onAction(name: string, fn: (name: string) => void): () => void;
+}
+
+// @yagejs/input owns this service id (`InputManagerKey`). Re-declared here so
+// core can offer `listenAction` without a runtime dependency on input.
+const InputManagerRuntimeKey = new ServiceKey<ActionListenerSource>(
+  "inputManager",
+);
 
 /**
  * Base class for all components.
@@ -269,9 +281,39 @@ export abstract class Component {
   }
 
   /**
+   * Run `handler` on each press of an input action (`@yagejs/input`), while
+   * this component's scene is not paused, and unsubscribe on removal. A press
+   * that arrives while the scene is paused (a pause menu above it with
+   * `pauseBelow`, the host inactive, or `scene.paused`) is skipped, not
+   * delivered on resume. Throws when the entity is not in a scene or when
+   * `InputPlugin` is not installed.
+   *
+   * ```ts
+   * this.listenAction("jump", () => this.jump());
+   * ```
+   */
+  protected listenAction(
+    action: string,
+    handler: (action: string) => void,
+  ): void {
+    const scene = this.scene;
+    const input = scene.context.tryResolve(InputManagerRuntimeKey);
+    if (!input) {
+      throw new Error(
+        `Component.listenAction(): no input manager to listen to "${action}" on. ` +
+          "Install InputPlugin from @yagejs/input before the scene starts.",
+      );
+    }
+    const unsub = input.onAction(action, (name) => {
+      if (!scene.isPaused) handler(name);
+    });
+    this.addCleanup(unsub);
+  }
+
+  /**
    * Register a cleanup function to run when this component is removed or
-   * destroyed, before `onDestroy`. Use it for what `listen`, `listenScene`
-   * and `listenBus` do not cover, such as an unsubscribe from a custom
+   * destroyed, before `onDestroy`. Use it for what `listen`, `listenScene`,
+   * `listenBus` and `listenAction` do not cover, such as an unsubscribe from a custom
    * emitter.
    */
   protected addCleanup(fn: () => void): void {

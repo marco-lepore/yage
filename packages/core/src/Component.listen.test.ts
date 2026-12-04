@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Component } from "./Component.js";
 import { _resetEntityIdCounter } from "./Entity.js";
 import { defineEvent } from "./EventToken.js";
-import { EventBusKey } from "./EngineContext.js";
+import { EventBusKey, ServiceKey } from "./EngineContext.js";
+import type { Scene } from "./Scene.js";
 import { createMockScene, createMockEntity } from "./test-utils.js";
 
 beforeEach(() => {
@@ -208,5 +209,78 @@ describe("Component.addCleanup", () => {
 
     // Only the first call runs cleanups
     expect(comp.cleanupOrder).toEqual(["cleanup1", "cleanup2"]);
+  });
+});
+
+describe("Component.listenAction", () => {
+  /** A stand-in for `@yagejs/input`'s manager: records listeners per action. */
+  class FakeInput {
+    listeners = new Map<string, Set<(name: string) => void>>();
+
+    onAction(name: string, fn: (name: string) => void): () => void {
+      let set = this.listeners.get(name);
+      if (!set) this.listeners.set(name, (set = new Set()));
+      set.add(fn);
+      return () => set.delete(fn);
+    }
+
+    press(name: string): void {
+      for (const fn of [...(this.listeners.get(name) ?? [])]) fn(name);
+    }
+  }
+
+  class Jumper extends Component {
+    jumps: string[] = [];
+
+    onAdd() {
+      this.listenAction("jump", (action) => this.jumps.push(action));
+    }
+  }
+
+  function setup(): { scene: Scene; input: FakeInput } {
+    const { scene, context } = createMockScene();
+    const input = new FakeInput();
+    context.register(new ServiceKey<FakeInput>("inputManager"), input);
+    return { scene, input };
+  }
+
+  it("runs the handler on each press of the action", () => {
+    const { scene, input } = setup();
+    const jumper = scene.spawn("player").add(new Jumper());
+    input.press("jump");
+    input.press("fire");
+    input.press("jump");
+    expect(jumper.jumps).toEqual(["jump", "jump"]);
+  });
+
+  it("skips presses while the scene is paused, without delivering them later", () => {
+    const { scene, input } = setup();
+    const jumper = scene.spawn("player").add(new Jumper());
+    scene.paused = true;
+    input.press("jump");
+    scene.paused = false;
+    expect(jumper.jumps).toEqual([]);
+    input.press("jump");
+    expect(jumper.jumps).toEqual(["jump"]);
+  });
+
+  it("unsubscribes when the component is removed or its entity destroyed", () => {
+    const { scene, input } = setup();
+    const removed = scene.spawn("a");
+    removed.add(new Jumper());
+    const destroyed = scene.spawn("b");
+    destroyed.add(new Jumper());
+    expect(input.listeners.get("jump")?.size).toBe(2);
+
+    removed.remove(Jumper);
+    destroyed._performDestroy();
+    expect(input.listeners.get("jump")?.size).toBe(0);
+  });
+
+  it("throws, naming the action, when no input plugin is installed", () => {
+    const { scene } = createMockScene();
+    expect(() => scene.spawn("player").add(new Jumper())).toThrow(
+      'Component.listenAction(): no input manager to listen to "jump" on.',
+    );
   });
 });
