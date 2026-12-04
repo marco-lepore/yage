@@ -66,11 +66,6 @@ class SceneWorldLayersImpl implements SceneWorldLayers {
     this._mask?.remove();
     this._mask = undefined;
   }
-
-  /** @internal — called by the provider before container teardown. */
-  _destroyMask(): void {
-    this.clearMask();
-  }
 }
 
 class SceneRenderTreeImpl implements SceneRenderTree {
@@ -81,6 +76,8 @@ class SceneRenderTreeImpl implements SceneRenderTree {
   private _transitionMask: MaskHandle | undefined;
   private readonly _offset = { x: 0, y: 0 };
   private readonly warnedOrders = new Map<string, Set<number>>();
+  /** Layer name and requested group pairs `ensureLayer` already warned about. */
+  private readonly warnedGroups = new Set<string>();
   /**
    * Pixi render layer holding the nodes drawn after this scene's layers.
    * Built on the first `renderAboveEffects` call.
@@ -218,6 +215,19 @@ class SceneRenderTreeImpl implements SceneRenderTree {
         orders.add(def.order);
         devWarn(
           `SceneRenderTree.ensureLayer: layer "${def.name}" has order ${existing.order}; requested ${def.order}. The existing order is preserved.`,
+        );
+      }
+    }
+    const group = def.group ?? opts?.group;
+    if (isDev() && group !== undefined && existing.group !== group) {
+      const key = `${def.name}\u0000${group}`;
+      if (!this.warnedGroups.has(key)) {
+        this.warnedGroups.add(key);
+        devWarn(
+          `SceneRenderTree.ensureLayer: layer "${def.name}" is in group ` +
+            `"${existing.group ?? "none"}"; requested "${group}". The ` +
+            `existing layer is kept as it is: declare it with group: ` +
+            `"${group}" if it belongs there.`,
         );
       }
     }
@@ -478,7 +488,7 @@ export class SceneRenderTreeProviderImpl implements SceneRenderTreeProvider {
     entry.tree.fx.destroy();
     entry.tree._destroyMask();
     entry.tree.world.fx.destroy();
-    entry.tree.world._destroyMask();
+    entry.tree.world.clearMask();
     entry.manager.destroyEffects();
     entry.manager.destroyMasks();
     const released = entry.manager.destroyRenderTargets();

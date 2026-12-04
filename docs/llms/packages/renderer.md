@@ -1571,7 +1571,8 @@ class ArenaScene extends Scene {
 
 - `LayerGroup = "world" | "ui"`; `layer.group` reports where the layer is (`undefined` for canvas and render-target layers, which are in neither and throw if given a `group`).
 - A `"ui"` layer at or below a world layer throws at creation, naming both; so does a world layer created later above a `"ui"` layer.
-- A screen layer with no `group` that a later world layer lands above moves into the world group with one dev warning per tree and layer. Declared layers are placed together without the warning.
+- A screen layer with no `group` that draws between world layers (declared there, or moved there by a later world layer) is in the world group with one dev warning per tree and layer. Fix with `group: "world"` (on purpose) or an order above every world layer (UI); `group: "ui"` would throw. A screen layer below every world layer (a backdrop) joins silently.
+- `ensureLayer` keeps an existing layer's group: a requested `group` that differs dev-warns once per tree, layer and group. The lighting renderers throw when their layer is not in the world group, e.g. a scene declared `{ name: "lighting", space: "screen" }` with no world layer above it — declare it `group: "world"`.
 - The lighting renderers' overlay layer is `group: "world"`. A custom lighting renderer drawing a screen-space overlay above the world should pass `group: "world"` to `ensureLayer` too.
 - Cameras, layer `fx` and layer masks still act on each layer's own container; the group containers have identity transforms.
 - "World" is both a coordinate space and a group: `space` decides whether cameras move the layer, `group` decides which effects cover it.

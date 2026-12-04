@@ -49,7 +49,10 @@ a screen-space `"lighting"` layer at order `900`. It multiplies ambient colour
 and soft radial lights over the scene. A light is drawn only where no occluder
 stands between it and the surface. A light with a cone is drawn as a pie
 slice. Coloured lights tint the surfaces they reach. UI on the conventional
-order `1000` remains above the lighting layer.
+order `1000` remains above the lighting layer. The layer is created with
+`group: "world"`, so `tree.world.fx` / `tree.world.setMask` cover the light;
+a scene that declares the lighting layer itself must declare it
+`group: "world"`, or the renderer throws naming the layer.
 
 The overlay draws hard shadow edges whatever a light's `size` says, and a hard
 cone edge whatever its `softness` says. With neither set, the drawn picture is

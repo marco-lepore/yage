@@ -321,7 +321,11 @@ Leave `renderers` out entirely and you get `overlayLighting()` under the name
 throws at install rather than guessing which of them a scene should get.
 
 The default layer is screen-space and uses order `900`. A UI layer at the
-conventional order `1000` stays above the lighting. Lower
+conventional order `1000` stays above the lighting. The lighting layer is in
+the scene's world group, so `tree.world.fx` and `tree.world.setMask` cover the
+light along with the world, and the HUD above stays out. A scene that declares
+the lighting layer itself declares it with `group: "world"`, or the renderer
+throws when the scene enters. Lower
 `resolutionScale` to reduce the light buffer's GPU cost at the expense of
 sharper gradient edges.
 

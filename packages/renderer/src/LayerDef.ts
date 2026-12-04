@@ -145,10 +145,12 @@ export interface OnScreenLayerDef {
    *   above it. Use it for a world-space layer that must stay crisp, such
    *   as floating damage numbers.
    *
-   * A screen-space layer with no `group` that a world layer created later
-   * lands above moves into the world group, with a development warning.
-   * Give it `group: "ui"` to keep it in the UI group, or `"world"` to make
-   * the move explicit. A `"canvas"` layer is in neither group and takes no
+   * A screen-space layer with no `group` that draws between world layers
+   * is in the world group, and a development build warns once for it,
+   * whether it was declared there or a world layer created later landed
+   * above it: it may be a HUD that world effects now cover. Give it
+   * `group: "world"` if it belongs to the world picture, or an order above
+   * every world layer to keep it in the UI group. A `"canvas"` layer is in neither group and takes no
    * `group`. "World" names both a coordinate space and a group: `space`
    * decides whether cameras move the layer, `group` decides which effects
    * cover it.

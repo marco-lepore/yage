@@ -186,6 +186,38 @@ describe("ensureLayer order", () => {
     provider.destroyAll();
     warn.mockRestore();
   });
+
+  it("keeps an existing layer's group and warns once per layer and requested group", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const provider = new SceneRenderTreeProviderImpl(
+        new MockContainer() as never,
+      );
+      const tree = provider.createForScene(
+        makeFakeScene("test", [
+          { name: "lighting", order: 900, space: "screen" },
+        ]),
+      );
+      const request = {
+        name: "lighting",
+        order: 900,
+        space: "screen",
+        group: "world",
+      } as const;
+      const layer = tree.ensureLayer(request);
+      expect(layer.group).toBe("ui");
+      tree.ensureLayer(request);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(
+        /layer "lighting" is in group "ui"; requested "world"/,
+      );
+      // A request that matches is silent.
+      tree.ensureLayer({ name: "lighting", order: 900, group: "ui" });
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 function makeScene(name: string, transparentBelow = false): Scene {

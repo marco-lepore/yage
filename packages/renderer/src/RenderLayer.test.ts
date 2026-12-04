@@ -398,8 +398,40 @@ describe("RenderLayerManager groups", () => {
       ]);
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0]?.[0]).toMatch(
-        /RenderLayer "hud" \(order 100, space "screen"\) moved into the world group, because world layer "sky"/,
+        /RenderLayer "hud" \(order 100, space "screen"\) draws between world layers "default" \(order 0\) and "sky" \(order 200\)/,
       );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("warns once for a declared screen layer between world layers", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { manager } = setup();
+      manager.createDeclared([
+        { name: "hud", order: 100, space: "screen" },
+        { name: "sky", order: 200 },
+        { name: "clouds", order: 300 },
+      ]);
+      expect(manager.get("hud").group).toBe("world");
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(/RenderLayer "hud"/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("does not warn for a screen layer with group world between world layers", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { manager } = setup();
+      manager.createDeclared([
+        { name: "fog", order: 50, space: "screen", group: "world" },
+        { name: "sky", order: 200 },
+      ]);
+      expect(manager.get("fog").group).toBe("world");
+      expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
     }

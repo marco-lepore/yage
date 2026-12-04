@@ -1,7 +1,7 @@
 import { Container } from "pixi.js";
 import type { EventMode } from "pixi.js";
 import type { ScopedProcessQueue } from "@yagejs/core";
-import { devWarn } from "@yagejs/core";
+import { devWarn, isDev } from "@yagejs/core";
 import type {
   LayerDef,
   LayerGroup,
@@ -243,10 +243,8 @@ export class RenderLayerManager {
   private readonly _queueFactory: EffectQueueFactory | undefined;
   private readonly _worldGroup: DisplayContainer;
   private readonly _uiGroup: DisplayContainer;
-  /** Whether a layer moved into the world group is reported. */
-  private _reportMoves = true;
-  /** Layers already reported as moved into the world group. */
-  private readonly _reportedMoves = new Set<string>();
+  /** Layers already reported as drawing between world layers. */
+  private readonly _reportedBetween = new Set<string>();
 
   constructor(
     root: DisplayContainer,
@@ -274,24 +272,18 @@ export class RenderLayerManager {
   }
 
   /**
-   * Create a scene's declared layers. A screen-space layer that one of
-   * them puts into the world group joins it without a warning, since the
-   * declaration places it there.
+   * Create a scene's declared layers, after checking all of them together
+   * (see {@link assertCanCreate}).
    */
   createDeclared(
     defs: readonly LayerDef[],
     beforeEach?: (def: LayerDef) => void,
   ): void {
     this.assertCanCreate(defs);
-    this._reportMoves = false;
-    try {
-      for (const def of defs) {
-        if (this.layers.has(def.name)) continue;
-        beforeEach?.(def);
-        this.createFromDef(def);
-      }
-    } finally {
-      this._reportMoves = true;
+    for (const def of defs) {
+      if (this.layers.has(def.name)) continue;
+      beforeEach?.(def);
+      this.createFromDef(def);
     }
   }
 
@@ -523,7 +515,7 @@ export class RenderLayerManager {
     return this._worldGroup;
   }
 
-  /** The container holding the UI group's layers. See `LayerDef.group`. */
+  /** The container holding the UI group's layers, for tests. @internal */
   get uiGroup(): DisplayContainer {
     return this._uiGroup;
   }
@@ -611,8 +603,8 @@ export class RenderLayerManager {
       layer.container.zIndex = layer.order;
       if (layer.space === "canvas" || layer.space === "texture") continue;
       const group: LayerGroup = layer.order <= cut ? "world" : "ui";
-      if (layer._group === "ui" && group === "world") this.reportMove(layer);
       layer._group = group;
+      if (group === "world") this.reportBetween(layer);
       const parent = group === "world" ? this._worldGroup : this._uiGroup;
       // Re-parenting keeps a lifted visual's render-layer attachment: Pixi
       // detaches only the moved container's own.
@@ -625,20 +617,34 @@ export class RenderLayerManager {
     }
   }
 
-  /** Warn once per layer that a later world layer pulled it into the world group. */
-  private reportMove(layer: RenderLayer): void {
-    if (!this._reportMoves || this._reportedMoves.has(layer.name)) return;
-    this._reportedMoves.add(layer.name);
-    const above = this.getAll()
-      .filter((other) => other.order >= layer.order && other !== layer)
-      .filter((other) => isWorldLayer(other.space, other._declaredGroup))
-      .at(-1);
+  /**
+   * Warn once per layer when a screen-space layer with no `group` draws
+   * between world layers, which puts it in the world group: it may be a
+   * HUD that `tree.world.fx` now covers. A backdrop below every world layer
+   * is not reported.
+   */
+  private reportBetween(layer: RenderLayer): void {
+    if (!isDev()) return;
+    if (layer.space !== "screen" || layer._declaredGroup !== undefined) return;
+    if (this._reportedBetween.has(layer.name)) return;
+    const worlds = this.getAll().filter(
+      (other) =>
+        other !== layer &&
+        other.space !== "canvas" &&
+        other.space !== "texture" &&
+        isWorldLayer(other.space, other._declaredGroup),
+    );
+    const below = worlds.filter((other) => other.order < layer.order).at(-1);
+    const above = worlds.find((other) => other.order >= layer.order);
+    if (!below || !above) return;
+    this._reportedBetween.add(layer.name);
     devWarn(
-      `RenderLayer "${layer.name}" (order ${layer.order}, space ` +
-        `"${layer.space}") moved into the world group, because world layer ` +
-        `"${above?.name ?? "?"}" draws above it, so tree.world.fx and ` +
-        `tree.world.setMask now cover it. Declare it with group: "ui" to ` +
-        `keep it out, or group: "world" to place it there on purpose.`,
+      `RenderLayer "${layer.name}" (order ${layer.order}, space "screen") ` +
+        `draws between world layers "${below.name}" (order ${below.order}) ` +
+        `and "${above.name}" (order ${above.order}), so it is in the world ` +
+        `group and tree.world.fx and tree.world.setMask cover it. Declare it ` +
+        `with group: "world" if it belongs to the world picture, or give it ` +
+        `an order above ${above.order} to keep it in the UI group.`,
     );
   }
 }

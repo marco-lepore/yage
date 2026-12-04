@@ -28,7 +28,12 @@ import { LightingWorldKey, LightingWorldManagerKey } from "./types.js";
 function stubRenderTree(): SceneRenderTree {
   const container = new Container();
   return {
-    ensureLayer: () => ({ name: "lighting", space: "screen", container }),
+    ensureLayer: () => ({
+      name: "lighting",
+      space: "screen",
+      group: "world",
+      container,
+    }),
   } as unknown as SceneRenderTree;
 }
 

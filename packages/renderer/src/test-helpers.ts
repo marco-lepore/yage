@@ -273,6 +273,7 @@ export class MockSceneRenderTreeProvider implements SceneRenderTreeProvider {
       sceneMask?.remove();
       worldMask?.remove();
       sceneMask = undefined;
+      worldMask = undefined;
       manager.destroyMasks();
     };
 

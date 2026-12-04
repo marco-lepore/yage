@@ -135,6 +135,15 @@ export class OverlayLightingRenderer implements LightingRenderer {
         `OverlayLightingRenderer: layer "${layer.name}" must use screen space.`,
       );
     }
+    // `ensureLayer` keeps a layer the scene declared as it is, so a declared
+    // lighting layer outside the world group would escape `tree.world`.
+    if (layer.group !== "world") {
+      throw new Error(
+        `OverlayLightingRenderer: layer "${layer.name}" must be in the world group, ` +
+          `got group "${layer.group ?? "none"}". Declare it with ` +
+          `group: "world", or leave it undeclared.`,
+      );
+    }
 
     this.source.label = `lighting-source:${context.scene.name}`;
     this.ambient = new AmbientFill("lighting-ambient");
