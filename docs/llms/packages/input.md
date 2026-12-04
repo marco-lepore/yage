@@ -286,7 +286,15 @@ class PauseMenu extends Scene {
 input.getPointerPosition(); // Vec2 in world coords (if camera set)
 input.getPointerScreenPosition(); // Vec2 in virtual-space coords
 input.isPointerDown(); // primary pointer has any of buttons 0/1/2 held
+
+// Vec2 | undefined: undefined when no pointer is tracked
+input.tryGetPointerPosition();
+input.tryGetPointerScreenPosition({ consumed: "exclude" }); // skip claimed pointers
 ```
+
+`getPointerPosition()` / `getPointerScreenPosition()` return `Vec2.ZERO` when no pointer is tracked (keyboard or gamepad play, touch with no finger down), which reads as a cursor at the top-left corner. Use the `tryGet*` pair when there may be no pointer. `PointerPositionOptions.consumed` defaults to `"include"`; `"exclude"` reads the pointer that would be primary if claimed pointers (`consumePointer`, UI, virtual controls) were not tracked, so a finger on an on-screen button does not move the aim. A mouse whose press is claimed reads as absent too, until its button is released. Any other value throws.
+
+A touch is tracked only while the finger is down, so read taps from `getPointerPresses()`, not the primary pointer.
 
 Mouse buttons map to actions: `MouseLeft`, `MouseMiddle`, `MouseRight`. Touch / pen primary contacts fire `MouseLeft` (matches `PointerEvent.button === 0`), so existing click-handler bindings work for taps unchanged.
 
@@ -321,7 +329,7 @@ off();
 
 `PointerInfo` carries `{ id, generation, screenPos: Vec2, type: "mouse" | "pen" | "touch", isPrimary: boolean, buttons: ReadonlySet<number>, isDown: boolean, button: number }`. `generation` changes when the browser reuses an id for a new press cycle. Treat the object as an immutable snapshot.
 
-`PointerPressInfo` adds `worldPos` and `consumed`. `getPointerPresses()` is the polling API for tap-driven gameplay and addons. It preserves a down edge even when its up or cancel arrives before the frame runs. `screenPos`, `worldPos`, `buttons`, and `isDown` describe the applied down edge; a later pointer move or camera move does not alter the record. The default query excludes consumed presses.
+`PointerPressInfo` adds `worldPos` and `consumed`. `getPointerPresses()` is the polling API for tap-driven gameplay and addons. It preserves a down edge even when its up or cancel arrives before the frame runs. `screenPos`, `worldPos`, `buttons`, and `isDown` describe the applied down edge; a later pointer move or camera move does not alter the record. The default query excludes consumed presses; a `consumed` value other than `"exclude"`, `"include"` or `"only"` throws.
 
 `button` is the edge that triggered the event: `0`/`1`/`2` for the pressed/released button in an `onPointerDown`/`onPointerUp` listener, `-1` for `onPointerMove`, `pointercancel`-driven up notifications, and `getPointers()`/`getPointer()` snapshots. **In a down/up listener, filter by `p.button`, not `p.buttons`** — down and up listeners run during input drain, before that edge changes `buttons`.
 

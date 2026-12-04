@@ -209,8 +209,20 @@ export interface PointerInfo {
 export interface PointerPressOptions {
   /** Button edge to include. Omit to include every button. */
   button?: number;
-  /** Whether claimed presses are returned. Default: `"exclude"`. */
+  /** Whether claimed presses are returned. Default: `"exclude"`; any other value throws. */
   consumed?: "exclude" | "include" | "only";
+}
+
+/** Options for {@link InputManager.tryGetPointerPosition} and {@link InputManager.tryGetPointerScreenPosition}. */
+export interface PointerPositionOptions {
+  /**
+   * Whether a claimed pointer (see {@link InputManager.consumePointer}) can be
+   * the one read. `"exclude"` reads the pointer that would be primary if
+   * claimed pointers were not tracked, so a finger holding an on-screen button
+   * does not move the aim. A mouse whose press is claimed reads as absent
+   * until its button is released. Default: `"include"`.
+   */
+  consumed?: "include" | "exclude";
 }
 
 /** Pointer-down edge retained for the current rendered frame. */

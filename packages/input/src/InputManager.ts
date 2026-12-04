@@ -14,6 +14,7 @@ import type {
   InputActionSource,
   PointerPressInfo,
   PointerPressOptions,
+  PointerPositionOptions,
   PointerEventInfo,
   PointerInfo,
   PointerType,
@@ -164,6 +165,26 @@ interface ClockState {
  */
 function repeatCount(held: number, delay: number, interval: number): number {
   return held < delay ? 0 : 1 + Math.floor((held - delay) / interval);
+}
+
+/**
+ * A `consumed` option checked against the values the calling query accepts.
+ * Omitted, it is `fallback`; anything else throws, naming the query.
+ */
+function consumedOption<T extends string>(
+  value: T | undefined,
+  fallback: T,
+  allowed: readonly T[],
+  method: string,
+): T {
+  if (value === undefined) return fallback;
+  if (!allowed.includes(value)) {
+    const names = allowed.map((v) => `"${v}"`).join(", ");
+    throw new Error(
+      `InputManager.${method}: consumed must be one of ${names}, got ${String(value)}`,
+    );
+  }
+  return value;
 }
 
 function assertRepeatTiming(delay: number, interval: number): void {
@@ -940,28 +961,117 @@ export class InputManager {
 
   /**
    * Primary pointer's position in world coordinates (via Camera), or screen
-   * coords if no camera. Returns `Vec2.ZERO` when no pointer is tracked.
+   * coords if no camera. Returns `Vec2.ZERO` when no pointer is tracked, which
+   * is indistinguishable from a pointer at the top-left corner: use
+   * {@link tryGetPointerPosition} when there may be no pointer (keyboard and
+   * gamepad play, touch between taps).
+   *
+   * A touch is tracked only while the finger is down, so a quick tap is gone
+   * by the next read. Read taps from {@link getPointerPresses}, which keeps
+   * every press of the current frame with its position.
    *
    * For multi-pointer access (touch UIs etc.) iterate {@link getPointers} and
    * convert each `screenPos` via the camera as needed.
    */
   getPointerPosition(): Vec2 {
     const primary = this.getPrimaryPointer();
-    if (!primary) return Vec2.ZERO;
-    if (this.camera) {
-      const w = this.camera.screenToWorld(
-        primary.screenPos.x,
-        primary.screenPos.y,
-      );
-      return new Vec2(w.x, w.y);
-    }
-    return primary.screenPos;
+    return primary ? this.pointerWorldPosition(primary) : Vec2.ZERO;
   }
 
-  /** Primary pointer's raw position in screen coordinates, or `Vec2.ZERO` when no pointer is tracked. */
+  /**
+   * Primary pointer's raw position in screen coordinates, or `Vec2.ZERO` when
+   * no pointer is tracked. Use {@link tryGetPointerScreenPosition} when there
+   * may be no pointer, and {@link getPointerPresses} for taps.
+   */
   getPointerScreenPosition(): Vec2 {
     const primary = this.getPrimaryPointer();
     return primary ? primary.screenPos : Vec2.ZERO;
+  }
+
+  /**
+   * Primary pointer's position in world coordinates (via Camera, or screen
+   * coords if no camera), or `undefined` when no pointer is tracked. Pass
+   * `{ consumed: "exclude" }` to leave claimed pointers out, so a finger on a
+   * UI button or a virtual control is not read as the aim. Read taps from
+   * {@link getPointerPresses}: a touch is tracked only while the finger is
+   * down.
+   */
+  tryGetPointerPosition(
+    options: PointerPositionOptions = {},
+  ): Vec2 | undefined {
+    const pointer = this.readablePrimaryPointer(
+      options,
+      "tryGetPointerPosition",
+    );
+    return pointer ? this.pointerWorldPosition(pointer) : undefined;
+  }
+
+  /**
+   * Primary pointer's raw position in screen coordinates, or `undefined` when
+   * no pointer is tracked. Takes the same options as
+   * {@link tryGetPointerPosition}.
+   */
+  tryGetPointerScreenPosition(
+    options: PointerPositionOptions = {},
+  ): Vec2 | undefined {
+    return this.readablePrimaryPointer(options, "tryGetPointerScreenPosition")
+      ?.screenPos;
+  }
+
+  private pointerWorldPosition(pointer: MutablePointerInfo): Vec2 {
+    if (!this.camera) return pointer.screenPos;
+    const w = this.camera.screenToWorld(
+      pointer.screenPos.x,
+      pointer.screenPos.y,
+    );
+    return new Vec2(w.x, w.y);
+  }
+
+  /**
+   * The primary pointer, or with `consumed: "exclude"` the pointer that would
+   * be primary if claimed pointers were not tracked.
+   */
+  private readablePrimaryPointer(
+    options: PointerPositionOptions,
+    method: string,
+  ): MutablePointerInfo | null {
+    const consumed = consumedOption(
+      options.consumed,
+      "include",
+      ["include", "exclude"],
+      method,
+    );
+    const primary = this.getPrimaryPointer();
+    if (
+      consumed === "include" ||
+      !primary ||
+      !this.isClaimed(primary.id, primary.generation)
+    ) {
+      return primary;
+    }
+    return this.pickPrimary((p) => this.isClaimed(p.id, p.generation));
+  }
+
+  /**
+   * The tracked pointer to treat as primary: one the browser flagged primary,
+   * otherwise the first one found. Pointers for which `skip` returns true are
+   * left out.
+   */
+  private pickPrimary(
+    skip?: (pointer: MutablePointerInfo) => boolean,
+  ): MutablePointerInfo | null {
+    let next: MutablePointerInfo | null = null;
+    for (const p of this.pointers.values()) {
+      if (skip?.(p)) continue;
+      if (p.isPrimary) return p;
+      next ??= p;
+    }
+    return next;
+  }
+
+  /** Whether this press cycle of pointer `id` is claimed. */
+  private isClaimed(id: number, generation: number): boolean {
+    return this.consumedPointers.get(id) === generation;
   }
 
   /** Whether the primary pointer has any button held. */
@@ -994,7 +1104,12 @@ export class InputManager {
   getPointerPresses(
     options: PointerPressOptions = {},
   ): readonly PointerPressInfo[] {
-    const consumed = options.consumed ?? "exclude";
+    const consumed = consumedOption(
+      options.consumed,
+      "exclude",
+      ["exclude", "include", "only"],
+      "getPointerPresses",
+    );
     const out: PointerPressInfo[] = [];
     for (const press of this.pointerPressesThisFrame) {
       if (
@@ -1116,9 +1231,7 @@ export class InputManager {
   /** Whether the pointer is currently marked consumed. */
   isPointerConsumed(id: number): boolean {
     const generation = this.claimablePointerGeneration(id);
-    return (
-      generation !== undefined && this.consumedPointers.get(id) === generation
-    );
+    return generation !== undefined && this.isClaimed(id, generation);
   }
 
   private claimablePointerGeneration(id: number): number | undefined {
@@ -2563,7 +2676,7 @@ export class InputManager {
       "pointerdown",
       info.button,
     );
-    const consumed = this.consumedPointers.get(info.id) === generation;
+    const consumed = this.isClaimed(info.id, generation);
     if (info.button >= 0 && info.button <= 2) {
       pointer.buttons.add(info.button);
       pointer.isDown = true;
@@ -2602,7 +2715,7 @@ export class InputManager {
       // End of event cycle — clear the consume mark so the next press starts
       // unmarked. Touch / pen pointers also vanish here (mouse persists for
       // hover queries; the browser does not emit a separate "leave").
-      if (this.consumedPointers.get(info.id) === generation) {
+      if (this.isClaimed(info.id, generation)) {
         this.consumedPointers.delete(info.id);
       }
       if (pointer.type !== "mouse") {
@@ -2637,7 +2750,7 @@ export class InputManager {
         "pointercancel",
       );
     }
-    if (this.consumedPointers.get(id) === generation) {
+    if (this.isClaimed(id, generation)) {
       this.consumedPointers.delete(id);
     }
     if (pointer.type !== "mouse") {
@@ -2920,17 +3033,8 @@ export class InputManager {
     this.pointers.delete(id);
     if (this.primaryPointerId === id) {
       // Promote any remaining tracked pointer to primary so singular getters
-      // keep returning sensible state. Prefer one the browser already flagged
-      // primary, otherwise the first one we find.
-      let next: number | null = null;
-      for (const p of this.pointers.values()) {
-        if (p.isPrimary) {
-          next = p.id;
-          break;
-        }
-        if (next === null) next = p.id;
-      }
-      this.primaryPointerId = next;
+      // keep returning sensible state.
+      this.primaryPointerId = this.pickPrimary()?.id ?? null;
     }
   }
 
@@ -2948,7 +3052,7 @@ export class InputManager {
     if (!code) return;
     let nowAny = false;
     for (const p of this.pointers.values()) {
-      if (this.consumedPointers.get(p.id) === p.generation) continue;
+      if (this.isClaimed(p.id, p.generation)) continue;
       if (p.buttons.has(button)) {
         nowAny = true;
         break;
