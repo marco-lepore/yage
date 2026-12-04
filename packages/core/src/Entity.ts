@@ -144,6 +144,12 @@ export class Entity {
   private _updateOrder: Component[] | null = null;
   private _hasUpdatePriorities = false;
   private _destroyed = false;
+  /**
+   * Internal: true while a spawn batch has reserved this entity and not yet
+   * run its `setup()`. Teardown skips `onDestroy` for an entity never built.
+   * @internal
+   */
+  _setupPending = false;
   private _generation = 0;
   private _pooled = false;
   private _pool: EntityPoolOwner | null = null;
@@ -936,6 +942,27 @@ export class Entity {
     // to be torn down after one of them throws.
     const run = isolate(onError);
 
+    // The entity's own hook runs first, while its parent link (and so its
+    // world transform), its components and its scene are all still intact.
+    // A reserved entity whose batch rolled back before its setup() ran was
+    // never built, so it has nothing of its own to clean up.
+    const onDestroy = this.onDestroy;
+    if (onDestroy && !this._setupPending) {
+      run(() => {
+        const boundary = this._scene?.context.tryResolve(ErrorBoundaryKey);
+        if (!boundary) {
+          onDestroy.call(this);
+          return;
+        }
+        const sceneName = this._scene?.name;
+        boundary.wrapCallback(() => onDestroy.call(this), {
+          kind: "Entity onDestroy hook",
+          entity: this.name,
+          ...(sceneName !== undefined ? { scene: sceneName } : {}),
+        });
+      });
+    }
+
     this._detachFromParent();
 
     // Clear own children references (they are destroyed separately via cascade)
@@ -958,6 +985,29 @@ export class Entity {
     // returns null.
     this._setScene(null, null);
   }
+
+  /**
+   * Optional teardown hook. Called once when the entity is torn down: at the
+   * end-of-frame flush after `destroy()`, when its scene exits, or when a
+   * `scene.spawnBatch` that built it rolls back. It runs first in the
+   * teardown, before the entity leaves its parent and before its components'
+   * `onDestroy`, so `this.parent`, the world transform, `this.scene` and the
+   * entity's components are still reachable; `isDestroyed` already reads
+   * `true` and the entity is out of every query. Its children are torn down
+   * on their own, so do not rely on reaching them from here. An entity a
+   * rolled-back batch reserved but never ran `setup()` for is skipped.
+   *
+   * Children are torn down before their parent, on every path, so a child's
+   * `onDestroy` finds its parent whole. One exception: a destroyed child that
+   * `addChild` or `spawnChild` replaced under its name before the flush is
+   * already detached, so its `onDestroy` sees `parent === null` and a world
+   * transform equal to its local one.
+   *
+   * A pooled entity going back to its pool is not destroyed: that runs
+   * {@link Entity.onRelease}. `onDestroy` runs only when the pool destroys
+   * its members (`dispose()`, or the scene exiting).
+   */
+  onDestroy?(): void;
 
   /**
    * Optional setup method. Called by `scene.spawn(Class, params)` after the

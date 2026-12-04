@@ -3,8 +3,13 @@ import { Entity, _resetEntityIdCounter } from "./Entity.js";
 import { Component } from "./Component.js";
 import { createMockScene } from "./test-utils.js";
 import { defineBlueprint } from "./Blueprint.js";
-import { ErrorBoundaryKey, QueryCacheKey } from "./EngineContext.js";
+import {
+  ErrorBoundaryKey,
+  EventBusKey,
+  QueryCacheKey,
+} from "./EngineContext.js";
 import type { QueryCache } from "./QueryCache.js";
+import { EntityPool } from "./EntityPool.js";
 import { Transform } from "./Transform.js";
 import { Vec2 } from "./Vec2.js";
 
@@ -258,6 +263,319 @@ describe("Entity", () => {
       e.add(new PositionComponent());
       e._performDestroy();
       expect(e.has(PositionComponent)).toBe(false);
+    });
+  });
+
+  describe("onDestroy hook", () => {
+    /** Records what its own onDestroy could still reach. */
+    class Crate extends Entity {
+      calls = 0;
+      sawScene: string | null = null;
+      sawComponent = false;
+      sawDestroyed = false;
+      componentTornDownFirst = false;
+      setup(): void {
+        this.add(new LifecycleComponent());
+      }
+      onDestroy(): void {
+        this.calls++;
+        this.sawScene = this.scene.name;
+        this.sawComponent = this.has(LifecycleComponent);
+        this.sawDestroyed = this.isDestroyed;
+        this.componentTornDownFirst =
+          this.get(LifecycleComponent).destroyCalled;
+      }
+    }
+
+    it("runs once at the end-of-frame flush, not at destroy()", () => {
+      const { scene } = createMockScene("yard");
+      const crate = scene.spawn(Crate);
+
+      crate.destroy();
+      expect(crate.calls).toBe(0);
+
+      scene._flushDestroyQueue();
+      expect(crate.calls).toBe(1);
+      expect(crate.sawScene).toBe("yard");
+      expect(crate.sawDestroyed).toBe(true);
+    });
+
+    it("runs before the components are torn down", () => {
+      const { scene } = createMockScene();
+      const crate = scene.spawn(Crate);
+
+      crate.destroy();
+      scene._flushDestroyQueue();
+
+      expect(crate.sawComponent).toBe(true);
+      expect(crate.componentTornDownFirst).toBe(false);
+    });
+
+    it("runs when the scene tears its entities down", () => {
+      const { scene } = createMockScene();
+      const crate = scene.spawn(Crate);
+
+      scene._destroyAllEntities();
+
+      expect(crate.calls).toBe(1);
+      expect(crate.sawComponent).toBe(true);
+    });
+
+    describe("at scene exit", () => {
+      /** Records what its own onDestroy saw of its parent. */
+      class Arm extends Entity {
+        parentHadTransform: boolean | undefined;
+        worldX = Number.NaN;
+        setup(): void {
+          this.add(new Transform({ position: new Vec2(5, 0) }));
+        }
+        onDestroy(): void {
+          this.parentHadTransform = this.parent?.has(Transform);
+          this.worldX = this.get(Transform).worldPosition.x;
+        }
+      }
+
+      it("tears a child down before a parent spawned earlier", () => {
+        const { scene } = createMockScene();
+        const parent = scene.spawn("parent");
+        parent.add(new Transform({ position: new Vec2(100, 0) }));
+        const arm = parent.spawnChild("arm", Arm);
+
+        scene._destroyAllEntities();
+
+        expect(arm.parentHadTransform).toBe(true);
+        expect(arm.worldX).toBe(105);
+      });
+
+      it("runs component onDestroy and entity:destroyed child first", () => {
+        const order: string[] = [];
+        class Tracer extends Component {
+          constructor(private readonly label: string) {
+            super();
+          }
+          onDestroy(): void {
+            order.push(`component:${this.label}`);
+          }
+        }
+        const { scene, context } = createMockScene();
+        context
+          .resolve(EventBusKey)
+          .on("entity:destroyed", ({ entity }) =>
+            order.push(`event:${entity.name}`),
+          );
+        const parent = scene.spawn("parent");
+        parent.add(new Tracer("parent"));
+        parent.spawnChild("child").add(new Tracer("child"));
+
+        scene._destroyAllEntities();
+
+        expect(order).toEqual([
+          "component:child",
+          "event:child",
+          "component:parent",
+          "event:parent",
+        ]);
+      });
+
+      it("stops at a child's throwing onDestroy, before the parent's runs", () => {
+        class Exploding extends Entity {
+          onDestroy(): void {
+            throw new Error("boom");
+          }
+        }
+        class Owner extends Entity {
+          calls = 0;
+          onDestroy(): void {
+            this.calls++;
+          }
+        }
+        const { scene, context } = createMockScene("yard");
+        const owner = scene.spawn(Owner);
+        owner.spawnChild("bomb", Exploding);
+
+        expect(() => scene._destroyAllEntities()).toThrow("boom");
+        expect(owner.calls).toBe(0);
+        expect(context.resolve(ErrorBoundaryKey).getCallbackErrors()).toEqual([
+          {
+            kind: "Entity onDestroy hook",
+            entity: "Exploding",
+            scene: "yard",
+            error: "boom",
+          },
+        ]);
+      });
+
+      it("terminates on a parent cycle, running each hook once", () => {
+        class Node extends Entity {
+          calls = 0;
+          onDestroy(): void {
+            this.calls++;
+          }
+        }
+        const { scene } = createMockScene();
+        const a = scene.spawn(Node);
+        const b = a.spawnChild("b", Node);
+        b.addChild("a", a);
+
+        scene._destroyAllEntities();
+
+        expect(a.calls).toBe(1);
+        expect(b.calls).toBe(1);
+      });
+    });
+
+    it("sees no parent for a destroyed child replaced under its name before the flush", () => {
+      class Marker extends Entity {
+        sawParent: Entity | null | undefined;
+        worldX = Number.NaN;
+        setup(): void {
+          this.add(new Transform({ position: new Vec2(5, 0) }));
+        }
+        onDestroy(): void {
+          this.sawParent = this.parent;
+          this.worldX = this.get(Transform).worldPosition.x;
+        }
+      }
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      parent.add(new Transform({ position: new Vec2(100, 0) }));
+      const old = parent.spawnChild("marker", Marker);
+
+      old.destroy();
+      parent.spawnChild("marker", Marker);
+      scene._flushDestroyQueue();
+
+      expect(old.sawParent).toBeNull();
+      expect(old.worldX).toBe(5);
+    });
+
+    it("runs for a destroyed child through the parent's cascade", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      const crate = parent.spawnChild("crate", Crate);
+
+      parent.destroy();
+      scene._flushDestroyQueue();
+
+      expect(crate.calls).toBe(1);
+    });
+
+    it("does not run when a pooled member is released, only when the pool disposes", () => {
+      class PooledCrate extends Crate {
+        onAcquire(): void {}
+      }
+      const { scene } = createMockScene();
+      const pool = new EntityPool(scene, PooledCrate, { prewarm: 1 });
+      const member = pool.acquire();
+
+      member.destroy();
+      scene._flushDestroyQueue();
+      expect(member.calls).toBe(0);
+
+      pool.dispose();
+      scene._flushDestroyQueue();
+      expect(member.calls).toBe(1);
+    });
+
+    it("runs while the parent link and world transform are intact", () => {
+      class Marker extends Entity {
+        sawParent: Entity | null = null;
+        sawWorldX = Number.NaN;
+        setup(): void {
+          this.add(new Transform({ position: new Vec2(5, 0) }));
+        }
+        onDestroy(): void {
+          this.sawParent = this.parent;
+          this.sawWorldX = this.get(Transform).worldPosition.x;
+        }
+      }
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      parent.add(new Transform({ position: new Vec2(100, 0) }));
+      const marker = parent.spawnChild("marker", Marker);
+
+      marker.destroy();
+      scene._flushDestroyQueue();
+
+      expect(marker.sawParent).toBe(parent);
+      expect(marker.sawWorldX).toBe(105);
+    });
+
+    it("is skipped for a reserved entity whose batch rolled back before its setup() ran", () => {
+      const { scene } = createMockScene();
+      let reserved: Crate | undefined;
+
+      expect(() =>
+        scene.spawnBatch((batch) => {
+          reserved = batch.reserve(Crate);
+          throw new Error("abort");
+        }),
+      ).toThrow("abort");
+
+      expect(reserved?.isDestroyed).toBe(true);
+      expect(reserved?.calls).toBe(0);
+    });
+
+    it("runs for a committed batch entity even if it declares no setup()", () => {
+      class Bare extends Entity {
+        calls = 0;
+        onDestroy(): void {
+          this.calls++;
+        }
+      }
+      const { scene } = createMockScene();
+      const bare = scene.spawnBatch((batch) => batch.reserve(Bare));
+
+      bare.destroy();
+      scene._flushDestroyQueue();
+
+      expect(bare.calls).toBe(1);
+    });
+
+    it("runs for a reserved entity when its spawn batch rolls back", () => {
+      const { scene } = createMockScene();
+      let reserved: Crate | undefined;
+
+      expect(() =>
+        scene.spawnBatch((batch) => {
+          reserved = batch.reserve(Crate);
+          batch.setup(reserved);
+          throw new Error("abort");
+        }),
+      ).toThrow("abort");
+
+      expect(reserved?.calls).toBe(1);
+    });
+
+    it("reaches the flush unchanged and is attributed to the entity", () => {
+      class Exploding extends Entity {
+        onDestroy(): void {
+          throw new Error("boom");
+        }
+      }
+      const { scene, context } = createMockScene("yard");
+      const e = scene.spawn(Exploding);
+
+      e.destroy();
+      expect(() => scene._flushDestroyQueue()).toThrow("boom");
+      expect(context.resolve(ErrorBoundaryKey).getCallbackErrors()).toEqual([
+        {
+          kind: "Entity onDestroy hook",
+          entity: "Exploding",
+          scene: "yard",
+          error: "boom",
+        },
+      ]);
+    });
+
+    it("still throws to the caller with no boundary to report to", () => {
+      class Exploding extends Entity {
+        onDestroy(): void {
+          throw new Error("boom");
+        }
+      }
+      const e = new Exploding();
+      expect(() => e._performDestroy()).toThrow("boom");
     });
   });
 

@@ -1177,8 +1177,9 @@ export abstract class Scene {
   /**
    * Destroy all entities — used during scene exit. Applies the same destroy
    * contract as `_flushDestroyQueue`: entities are marked destroyed, torn
-   * down, detached from the scene, and `entity:destroyed` is emitted once
-   * per entity (including entities queued but not yet flushed). Clears the
+   * down child-first (a child before its parent, as the flush does),
+   * detached from the scene, and `entity:destroyed` is emitted once per
+   * entity (including entities queued but not yet flushed). Clears the
    * identity index in bulk; per-entity key removal in `_flushDestroyQueue`
    * is the in-game path.
    * @internal
@@ -1205,19 +1206,30 @@ export abstract class Scene {
       this._pools.clear();
     }
 
+    // Child-first, as the flush is: an entity's children are torn down before
+    // it, so a child's `onDestroy` still finds its parent whole (components,
+    // world transform) whatever order the entities were spawned in. `seen`
+    // guards entities reached both from a parent and from the outer loop, and
+    // a cycle `addChild` can form. A throw ends the teardown there.
+    //
     // A live Set visits an entity added during this loop — a component
     // `onDestroy` that spawns (a death effect, say) adds one after the
     // marking pass above already ran. Mark and deactivate it here too before
     // tearing it down.
-    for (const entity of this.entities) {
+    const seen = new Set<Entity>();
+    const tearDown = (entity: Entity): void => {
+      if (seen.has(entity)) return;
+      seen.add(entity);
       if (!entity.isDestroyed) {
         entity._markDestroyed();
         entity._deactivateForDestroy();
       }
+      for (const child of [...entity.children.values()]) tearDown(child);
       entity._performDestroy();
       this.queryCache?.onEntityDestroyed(entity);
       this.bus?.emit("entity:destroyed", { entity, scene: this });
-    }
+    };
+    for (const entity of this.entities) tearDown(entity);
     this.entities.clear();
     this.destroyQueue.length = 0;
     this._entityEventHandlers?.clear();
