@@ -43,7 +43,7 @@ interface EffectTargets {
 
 /**
  * Every effect the sidebar can toggle, by key, and the scope it attaches at:
- * one component, one layer, a set of layers, the scene, or the screen.
+ * one component, one layer, the world, the scene, or the screen.
  */
 const EFFECTS = {
   // ---- Component: one entity's visual ----
@@ -70,14 +70,10 @@ const EFFECTS = {
       .get("world")
       .fx.addEffect(wave({ amplitude: 5, wavelength: 60, speed: 0.8 })),
 
-  // ---- Layer set: one handle over a named list of layers ----
-  // A world-wide grade that leaves the sidebar alone. Each listed layer costs
-  // one filter pass.
-  nightGrade: (t) =>
-    t.tree.addLayerEffect(colorGrade({ preset: "night" }), [
-      "background",
-      "world",
-    ]),
+  // ---- World: every layer under the sidebar ----
+  // A grade over the whole world picture that leaves the sidebar alone: one
+  // filter on the scene's world group, so one pass however many layers.
+  nightGrade: (t) => t.tree.world.fx.addEffect(colorGrade({ preset: "night" })),
 
   // ---- Scene: the whole scene tree, sidebar included ----
   // godRay, bulgePinch and shockwave attach here rather than to the world

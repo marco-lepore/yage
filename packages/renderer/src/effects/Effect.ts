@@ -4,9 +4,11 @@ import type { EffectHandle } from "./EffectHandle.js";
 /**
  * Scope identifier for an effect target. Passed to `Effect.onAttach` so
  * factories can specialize behavior per scope (e.g. clamp size to viewport
- * on `screen`, no-op on `component`).
+ * on `screen`, no-op on `component`). Filters apply in this order:
+ * component, layer, world (the scene's world group, `tree.world.fx`), scene,
+ * screen.
  */
-export type EffectScope = "component" | "layer" | "scene" | "screen";
+export type EffectScope = "component" | "layer" | "world" | "scene" | "screen";
 
 /** Context passed to `Effect.onAttach`. */
 export interface EffectTarget {
