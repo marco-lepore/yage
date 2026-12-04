@@ -1574,3 +1574,13 @@ describe("ParticleEmitterComponent", () => {
     });
   });
 });
+
+describe("a second emitter on one entity", () => {
+  it("is pointed to one child entity per emitter", () => {
+    const { entity } = setupEntity(createEmitter());
+
+    expect(() => entity.add(createEmitter())).toThrow(
+      /ParticleSystem ticks one emitter per entity: spawn one child entity per emitter/,
+    );
+  });
+});

@@ -90,25 +90,33 @@ entity.remove(SpriteComponent);
 when the component is required. `entity.tryGet(Type)` returns `undefined`
 instead, which is useful for optional lookups.
 
-An entity holds one component per class, so adding a second `SpriteComponent`
-throws. Pick the option that fits what the second one is for:
+An entity holds one component per class, so adding a second component of a
+class it already has throws. The usual way out is a child entity: give the
+second one its own entity with `entity.spawnChild(name)`. Some components name
+a more specific option in the error:
 
-- **A second instance of a role:** declare a subclass and add that. A base
-  class and its subclass can share an entity, and `getAll(Base)` lists both.
-- **Several visual parts on one layer:** draw them in one `ContainerComponent`
-  from `@yagejs/renderer`.
-- **Visuals on different layers, or several particle emitters:** give each
-  one its own child entity with `entity.spawnChild(name)`. A torch is a stick
-  on a lit layer and a flame on a glow layer, so it is two children.
+- **Visual components:** several parts on one layer go in one
+  `ContainerComponent` from `@yagejs/renderer`; a visual on another layer gets a
+  child entity. A torch is a stick on a lit layer and a flame on a glow layer,
+  so the flame is a child.
+- **Particle emitters:** one child entity per emitter, each with its own
+  `Transform` offset.
 
-```typescript yage-context="entity"
-import { SpriteComponent, texture } from "@yagejs/renderer";
+A subclass of the component (`class ExtraHealth extends Health {}`) can sit
+beside the base, but only for a component that runs its own `update`. A system
+that looks a component up by its class, as the particle and physics systems
+do, finds the base instance and never sees the subclass.
 
-const GlowTex = texture("assets/glow.png");
+Your own component can name its way out in the same error with a
+`static duplicateHint`:
 
-class GlowSprite extends SpriteComponent {}
+```typescript
+import { Component } from "@yagejs/core";
 
-entity.add(new GlowSprite({ texture: GlowTex })); // beside a SpriteComponent
+class Thruster extends Component {
+  static duplicateHint =
+    "For several thrusters, give each its own child entity.";
+}
 ```
 
 ### Tags

@@ -126,6 +126,11 @@ export interface VisualComponentOptions {
  * constructor since `renderObject` isn't assigned yet at that point.
  */
 export abstract class VisualComponent extends Component implements SortSource {
+  /** Appended to `entity.add()`'s error for a second visual of one class. */
+  static duplicateHint =
+    "For several visual parts on one layer, draw them in one " +
+    "ContainerComponent; for a visual on another layer, use a child entity.";
+
   /**
    * The Pixi object this component draws with. Game code does not write to
    * it: `DisplaySystem` writes its position, rotation and scale from the

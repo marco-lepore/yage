@@ -476,4 +476,19 @@ export abstract class Component {
    * ```
    */
   declare static inspectExclude?: readonly string[];
+
+  /**
+   * A sentence `entity.add()` appends to its "already has component" error,
+   * saying what to do instead for this kind of component. Subclasses inherit
+   * their base class's hint. Declare it on a component whose ways out are
+   * specific to it.
+   *
+   * ```ts
+   * class Thruster extends Component {
+   *   static duplicateHint =
+   *     "For several thrusters, give each its own child entity.";
+   * }
+   * ```
+   */
+  declare static duplicateHint?: string;
 }

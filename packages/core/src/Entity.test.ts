@@ -118,21 +118,30 @@ describe("Entity", () => {
       );
     });
 
-    it("names the ways out in the duplicate-component error", () => {
+    it("points a duplicate component to a child entity, with the class's own hint", () => {
+      class Thruster extends Component {
+        static duplicateHint = "Thrusters: one child entity per nozzle.";
+      }
+      class TunedThruster extends Thruster {}
+      const e = new Entity("ship");
+      e.add(new Thruster());
+      e.add(new TunedThruster());
+
+      expect(() => e.add(new Thruster())).toThrow(
+        /entity\.spawnChild\(name\).*Thrusters: one child entity per nozzle\./,
+      );
+      // Subclasses inherit the hint.
+      expect(() => e.add(new TunedThruster())).toThrow(
+        "Thrusters: one child entity per nozzle.",
+      );
+    });
+
+    it("adds no class hint for a component without one", () => {
       const e = new Entity("test");
       e.add(new PositionComponent());
-      let message = "";
-      try {
-        e.add(new PositionComponent());
-      } catch (error) {
-        message = (error as Error).message;
-      }
-      expect(message).toContain(
-        "class ExtraPositionComponent extends PositionComponent {}",
+      expect(() => e.add(new PositionComponent())).toThrow(
+        "already has component PositionComponent. An entity holds one component per class; give the second one its own child entity (entity.spawnChild(name)). A subclass",
       );
-      expect(message).toContain("ContainerComponent");
-      expect(message).toContain("entity.spawnChild(name)");
-      expect(message).toContain("several particle emitters");
     });
 
     it("throws when re-attaching a component removed from its entity", () => {
