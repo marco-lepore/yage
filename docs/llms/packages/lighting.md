@@ -34,6 +34,9 @@ class CaveScene extends Scene {
 }
 ```
 
+Any other value (`false`, `null`, a string) throws when the scene enters:
+`Scene "<name>" lighting: expected true or an options object, got false.`
+
 A scene without `lighting` (a HUD, a pause menu, the `DebugPlugin` overlay) gets
 no lighting world and no renderer, so a `transparentBelow` scene drawn over a
 lit one never darkens it. Lights, occluders and queries are unavailable there:

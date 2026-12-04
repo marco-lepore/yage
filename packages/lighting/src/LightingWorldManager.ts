@@ -203,12 +203,22 @@ export class LightingWorldManager {
 /**
  * A scene's `lighting` declaration as options: `true` is lit with the plugin's
  * defaults, an object overrides them, and an absent field is unlit
- * (`undefined`). Every read of `Scene.lighting` goes through here.
+ * (`undefined`). Any other value throws: a scene class compiled without this
+ * package's types, or plain JavaScript, can declare `false` or `null`, and
+ * neither may light the scene. Every read of `Scene.lighting` goes through
+ * here.
  */
 function sceneLighting(scene: Scene): SceneLightingOptions | undefined {
-  const declared = scene.lighting;
+  const declared: unknown = scene.lighting;
   if (declared === undefined) return undefined;
-  return declared === true ? {} : declared;
+  if (declared === true) return {};
+  if (typeof declared !== "object" || declared === null) {
+    throw new Error(
+      `Scene "${scene.name}" lighting: expected true or an options object, ` +
+        `got ${String(declared)}.`,
+    );
+  }
+  return declared as SceneLightingOptions;
 }
 
 /** The configured renderer names, quoted, for an error message. */

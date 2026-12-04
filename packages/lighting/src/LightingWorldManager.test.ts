@@ -58,6 +58,27 @@ describe("LightingWorldManager", () => {
     expect(glow.mock.calls[0]?.[0]).toMatchObject({ scene: own, bounce: null });
   });
 
+  it.each([false, null, "yes", 1])(
+    "throws for a scene whose lighting is %s, creating nothing",
+    (declared) => {
+      const { scene } = createMockScene("odd");
+      Object.assign(scene, { lighting: declared });
+      const factory = vi.fn(
+        (): LightingRenderer => ({ render: vi.fn(), destroy: vi.fn() }),
+      );
+      const manager = new LightingWorldManager(
+        {} as RendererPlugin,
+        options(factory),
+      );
+
+      expect(() => manager.getOrCreateWorld(scene)).toThrow(
+        `Scene "odd" lighting: expected true or an options object, got ${String(declared)}.`,
+      );
+      expect(manager.getWorld(scene)).toBeUndefined();
+      expect(factory).not.toHaveBeenCalled();
+    },
+  );
+
   it("creates nothing for a scene that declares no lighting", () => {
     const { scene } = createMockScene();
     const factory = vi.fn(
