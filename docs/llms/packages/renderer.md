@@ -628,10 +628,20 @@ Drawing the shape around `(0, 0)` in the callback reaches the same result. `pivo
 The context also carries a transform stack, so a repeated part draws in its own
 coordinates without the callback computing offsets.
 `translateTransform(x, y?)`, `scaleTransform(x, y?)` and
-`rotateTransform(angle)` multiply into the current transform.
-`setTransform(matrix)` — or six numbers — replaces it, and `resetTransform()`
-returns it to identity. `save()` pushes the current transform and `restore()`
-pops it. Every one of them returns the context, so calls chain.
+`rotateTransform(angle)` compose like Pixi's `Matrix`: each call applies after
+everything before it, in the parent's space. That is the opposite of Canvas 2D,
+where each call applies first, in the shape's own space. To turn a shape about
+its own origin and then move it, call `rotateTransform` first.
+`translateTransform(x, 0)` followed by `rotateTransform(a)` turns the offset
+too, so the shape lands on an arc of radius `x` around the drawing's origin.
+A Canvas-style sequence written in reverse draws the same only from identity
+(the start of the callback, or after `resetTransform()`). Under a transform
+already set, use `transform(matrix)` (or six numbers `a, b, c, d, dx, dy`),
+which applies before the current transform like Canvas 2D's `transform`.
+`setTransform(matrix)` (or six numbers) replaces the
+transform, and `resetTransform()` returns it to identity. `save()` pushes the
+current transform and `restore()` pops it. Every one of them returns the
+context, so calls chain.
 
 ```ts yage-context="entity"
 import { GraphicsComponent } from "@yagejs/renderer";
@@ -640,8 +650,10 @@ entity.add(
   new GraphicsComponent({ layer: "world" }).draw((g) => {
     for (let i = 0; i < 6; i++) {
       g.save();
-      g.translateTransform(i * 24, 0).rotateTransform(i * 0.2);
-      g.rect(-6, -6, 12, 12).fill(0xffcc00); // drawn around its own centre
+      // Turn first, then move: six squares on a line, each turned about its
+      // own centre. The reverse order would place them on an arc.
+      g.rotateTransform(i * 0.2).translateTransform(i * 24, 0);
+      g.rect(-6, -6, 12, 12).fill(0xffcc00);
       g.restore();
     }
   }),
