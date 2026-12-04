@@ -415,7 +415,9 @@ release(); // then hold and release follow
 - Authored errors before any node: empty or duplicate rule id, unknown source
   or target, a target under its source, `amountDb` outside −60–0, negative or
   non-finite times, `window` not `"sound"` or > 0; `duck` on an unknown channel;
-  `holdDuck` for an unknown rule.
+  `holdDuck` for an unknown rule; `createChannel` of a rule's target under that
+  rule's source. A numeric `window` counts from the booked start moved by any
+  pause.
 - `getDiagnostics().channels[i].ducks`: `{ rule: string | null; gain }[]`
   (`null` for `duck()`). Only targets get duck nodes.
 
