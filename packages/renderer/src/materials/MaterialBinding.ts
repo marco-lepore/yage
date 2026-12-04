@@ -113,6 +113,12 @@ export class MaterialBinding {
       );
     }
     this.assertMaps(maps.refs);
+    if (explicit?.kind === "lit" && !environment) {
+      throw new Error(
+        `Sprite material: scene "${scene.name}" has no lighting renderer. ` +
+          "Declare `lighting` on the scene and select surfaceLighting() to use a lit material.",
+      );
+    }
     if (explicit?.kind === "lit" && !surface) {
       throw new Error(
         `Sprite material: scene "${scene.name}" must select surfaceLighting() to use a lit material.`,

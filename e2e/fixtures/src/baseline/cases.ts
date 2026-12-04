@@ -137,6 +137,8 @@ function isCaseName(value: string): value is CaseName {
 /** The fixture's one scene: it mounts the selected cases and nothing else. */
 export class BaselineScene extends Scene {
   readonly name = "baseline";
+  /** Lit with the plugin's default renderer, for the lighting case. */
+  readonly lighting = {};
   readonly preload: readonly AssetHandle<unknown>[];
   readonly cases: readonly CaseName[];
   private readonly mounted = new Map<CaseName, CaseProbe>();

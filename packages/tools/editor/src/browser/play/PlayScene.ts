@@ -22,6 +22,12 @@ export const PLAY_SCENE_NAME = "yage-editor/play";
  */
 export class PlayScene extends Scene {
   readonly name = PLAY_SCENE_NAME;
+  /**
+   * Lit with the game's default lighting renderer when `LightingPlugin` is
+   * installed, so the level's lights draw and answer queries. Ignored without
+   * the plugin.
+   */
+  readonly lighting = {};
   /** The layers the level is authored against, from the editor's config. */
   readonly layers: readonly LayerDef[];
 

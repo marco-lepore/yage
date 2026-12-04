@@ -3,9 +3,11 @@ import type { SceneLightingOptions } from "./types.js";
 declare module "@yagejs/core" {
   interface Scene {
     /**
-     * How this scene's lighting is drawn: which of the plugin's configured
-     * renderers, and how much light bounces. Read once, when the scene is
-     * entered and its lighting world is created.
+     * Whether this scene is lit, and how: which of the plugin's configured
+     * renderers, and how much light bounces. A scene without it has no
+     * lighting world, so lights, occluders and light queries are unavailable
+     * there and nothing darkens it. `{}` lights the scene with the plugin's
+     * `defaultRenderer`. Read once, when the scene is entered.
      */
     readonly lighting?: SceneLightingOptions;
   }

@@ -78,6 +78,7 @@ class Lamp extends Entity {
 }
 class MaterialScene extends Scene {
   readonly name = "materials";
+  readonly lighting = {}; // opt in; drawn by the default, "surface"
   readonly preload = [color, normal];
   onEnter(): void {
     this.spawn(Orb);
@@ -132,7 +133,10 @@ Scene preload owns images; components release only their own frame views.
 ## Shading and composition
 
 Missing material means `litMaterial()` defaults on a surface-lit world layer and
-ordinary drawing elsewhere. Missing normal means `(0,0,1)`.
+ordinary drawing elsewhere. In a scene with no lighting renderer (no `lighting`
+declared, or a `null` renderer) companion maps are ignored and sprites draw in
+their own colors; a lit material there throws, asking the scene to declare
+`lighting` and select `surfaceLighting()`. Missing normal means `(0,0,1)`.
 Normal RGB decodes XYZ from `0..1` to `-1..1`; `normalY: "up"` reverses green for
 screen coordinates. Lighting follows mirroring, rotation, and nonuniform scale
 set on the entity's `Transform`; cameras do not rotate world lighting.

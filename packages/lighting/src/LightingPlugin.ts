@@ -20,7 +20,10 @@ import { assertBounce } from "./validation.js";
 /** Name the built-in overlay is registered under when nothing replaces it. */
 const DEFAULT_RENDERER_NAME = "overlay";
 
-/** Installs per-scene lighting worlds and the render-phase lighting system. */
+/**
+ * Installs a lighting world for every scene that declares `lighting`, and the
+ * render-phase lighting system.
+ */
 export class LightingPlugin implements Plugin {
   readonly name = "lighting";
   readonly version = "1.0.0";
@@ -71,8 +74,11 @@ export class LightingPlugin implements Plugin {
     const hooks = context.resolve(SceneHookRegistryKey);
     this.unregisterHooks = hooks.register({
       beforeEnter: (scene) => {
+        // A scene that declares no `lighting`, such as a HUD, a pause overlay
+        // or the debug overlay, gets no world, so it never darkens the scenes
+        // below it.
         const world = manager.getOrCreateWorld(scene);
-        scene.registerScoped(LightingWorldKey, world);
+        if (world) scene.registerScoped(LightingWorldKey, world);
       },
       afterExit: (scene) => {
         manager.destroyWorld(scene);
@@ -111,9 +117,9 @@ export class LightingPlugin implements Plugin {
 }
 
 /**
- * Which renderer draws a scene that names none. A game that configures its own
- * `renderers` says which of them that is; leaving the whole map out takes the
- * built-in overlay.
+ * Which renderer draws a lit scene that names none. A game that configures its
+ * own `renderers` says which of them that is; leaving the whole map out takes
+ * the built-in overlay.
  */
 function resolveDefaultRenderer(
   named: string | undefined,

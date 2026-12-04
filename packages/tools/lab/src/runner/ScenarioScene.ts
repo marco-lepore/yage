@@ -8,6 +8,12 @@ import type { LayerDef } from "@yagejs/renderer";
  */
 export class ScenarioScene extends Scene {
   readonly name: string;
+  /**
+   * Lit with the game's default lighting renderer when `LightingPlugin` is
+   * installed, so lights a scenario builds draw and answer queries. Ignored
+   * without the plugin.
+   */
+  readonly lighting = {};
   readonly layers: readonly LayerDef[];
   readonly preload: readonly AssetHandle<unknown>[];
 
