@@ -88,6 +88,8 @@ export { UIElementBase } from "./UIElementBase.js";
 export { placeElement } from "./internal/element-transform.js";
 /** @internal Tells a UI tree that font faces loaded; used by `@yagejs/ui-react`'s layout system. */
 export { fontsLoaded } from "./internal/fonts.js";
+/** @internal The column container at the top of a React `UIRoot` tree, used by `@yagejs/ui-react`. */
+export { UIColumnRoot } from "./internal/column-root.js";
 
 // Plugin
 export { UIPlugin } from "./UIPlugin.js";
@@ -129,11 +131,7 @@ export {
 
 // Floating UI (tooltips/popovers/menus) — framework-agnostic overlay,
 // pure positioning engine, and the imperative tooltip helper.
-export {
-  FloatingOverlay,
-  FloatingOverlayKey,
-  layoutFloat,
-} from "./floating.js";
+export { FloatingOverlay, FloatingOverlayKey } from "./floating.js";
 export type { FloatConfig, FloatingHandle } from "./floating.js";
 export { FloatingOverlaySystem } from "./FloatingOverlaySystem.js";
 /** @internal Used by framework integrations to bind UI trees to an engine. */

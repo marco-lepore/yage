@@ -23,14 +23,11 @@ import {
   UIButton as UIButtonNode,
   UIScrollView as UIScrollViewNode,
   UIProgressBar as UIProgressBarNode,
+  UIColumnRoot,
 } from "@yagejs/ui";
+import type { UIElement } from "@yagejs/ui";
 import { createElement, createRef, Fragment } from "react";
-import {
-  createRoot,
-  getRootInstances,
-  addOnCommit,
-  removeOnCommit,
-} from "./reconciler.js";
+import { createRoot, addOnCommit, removeOnCommit } from "./reconciler.js";
 import {
   Button,
   Checkbox,
@@ -45,22 +42,47 @@ beforeAll(() => {
   setYoga(Yoga);
 });
 
+/** The column each root target renders into, by its display container. */
+const columns = new WeakMap<MockContainer, UIColumnRoot>();
+
+/**
+ * A root target: a column a React root renders into. The returned display
+ * container holds the top-level elements' display objects.
+ */
+function makeTarget(): MockContainer {
+  const column = new UIColumnRoot();
+  const display = column.displayObject as unknown as MockContainer;
+  columns.set(display, column);
+  return display;
+}
+
+function columnOf(display: MockContainer): UIColumnRoot {
+  const column = columns.get(display);
+  if (!column) throw new Error("not a root target");
+  return column;
+}
+
+/** The top-level elements a root rendered into `display`'s column. */
+function getRootInstances(display: MockContainer): UIElement[] {
+  return [...columnOf(display).children];
+}
+
 describe("reconciler", () => {
   let container: MockContainer;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    container = new MockContainer();
+    container = makeTarget();
   });
 
   it("createRoot returns render and unmount", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     expect(root.render).toBeDefined();
     expect(root.unmount).toBeDefined();
   });
 
   it("renders a panel element into the container", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(
       createElement("ui-element", { _ctor: UIPanel, direction: "column" }),
     );
@@ -70,7 +92,7 @@ describe("reconciler", () => {
   });
 
   it("renders a text element", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(
       createElement(
         "ui-element",
@@ -83,7 +105,7 @@ describe("reconciler", () => {
   });
 
   it("renders a button element", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(
       createElement(
         "ui-element",
@@ -96,7 +118,7 @@ describe("reconciler", () => {
   });
 
   it("unmount removes all children", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(createElement("ui-element", { _ctor: UIPanel }));
 
     expect(container.children.length).toBe(1);
@@ -106,7 +128,7 @@ describe("reconciler", () => {
   });
 
   it("unmount frees the yoga nodes of the whole tree, not just the root", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(
       createElement(
         "ui-element",
@@ -114,9 +136,7 @@ describe("reconciler", () => {
         createElement("ui-element", { _ctor: UIPanel, key: "child" }),
       ),
     );
-    const rootInstance = getRootInstances(
-      container as never,
-    )![0] as unknown as {
+    const rootInstance = getRootInstances(container)![0] as unknown as {
       yogaNode: { free(): void };
       children: Array<{ yogaNode: { free(): void } }>;
     };
@@ -130,7 +150,7 @@ describe("reconciler", () => {
   });
 
   it("toggling a conditional child ({open && <Panel/>}) frees its yoga node on removal", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     const tree = (open: boolean) =>
       createElement(
         "ui-element",
@@ -141,9 +161,7 @@ describe("reconciler", () => {
       );
 
     root.render(tree(true));
-    const rootInstance = getRootInstances(
-      container as never,
-    )![0] as unknown as {
+    const rootInstance = getRootInstances(container)![0] as unknown as {
       children: Array<{ yogaNode: { free(): void } }>;
     };
     const removedChild = rootInstance.children[0]!;
@@ -155,7 +173,7 @@ describe("reconciler", () => {
   });
 
   it("destroy() on a removed element is a no-op the second time", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     const tree = (open: boolean) =>
       createElement(
         "ui-element",
@@ -166,9 +184,7 @@ describe("reconciler", () => {
       );
 
     root.render(tree(true));
-    const rootInstance = getRootInstances(
-      container as never,
-    )![0] as unknown as {
+    const rootInstance = getRootInstances(container)![0] as unknown as {
       children: Array<{ yogaNode: { free(): void }; destroy(): void }>;
     };
     const removedChild = rootInstance.children[0]!;
@@ -184,12 +200,12 @@ describe("reconciler", () => {
   });
 
   it("tracks root instances for layout", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(
       createElement("ui-element", { _ctor: UIPanel, direction: "column" }),
     );
 
-    const instances = getRootInstances(container as never);
+    const instances = getRootInstances(container);
     expect(instances).toBeDefined();
     expect(instances!.length).toBe(1);
   });
@@ -198,7 +214,7 @@ describe("reconciler", () => {
     const cb = vi.fn();
     addOnCommit(cb);
 
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(createElement("ui-element", { _ctor: UIPanel }));
 
     expect(cb).toHaveBeenCalled();
@@ -206,7 +222,7 @@ describe("reconciler", () => {
   });
 
   it("nested children are tracked in panel instances", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(
       createElement(
         "ui-element",
@@ -224,7 +240,7 @@ describe("reconciler", () => {
       ),
     );
 
-    const instances = getRootInstances(container as never);
+    const instances = getRootInstances(container);
     const panel = instances![0]!;
     // Panel is a UIPanel with UIContainerElement children
     expect("children" in panel).toBe(true);
@@ -234,7 +250,7 @@ describe("reconciler", () => {
 
   it("reorders keyed children without duplicating Panel or Button entries", () => {
     for (const Parent of [Panel, Button]) {
-      const root = createRoot(container as never);
+      const root = createRoot(columnOf(container));
       const tree = (keys: string[]) =>
         createElement(
           Parent,
@@ -243,7 +259,7 @@ describe("reconciler", () => {
         );
 
       root.render(tree(["a", "b", "c"]));
-      const parent = getRootInstances(container as never)![0] as unknown as {
+      const parent = getRootInstances(container)![0] as unknown as {
         children: unknown[];
       };
       const [a, b, c] = parent.children;
@@ -257,7 +273,7 @@ describe("reconciler", () => {
   });
 
   it("reorders keyed root children without duplicating layout entries", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     const tree = (keys: string[]) =>
       createElement(
         Fragment,
@@ -266,22 +282,22 @@ describe("reconciler", () => {
       );
 
     root.render(tree(["a", "b", "c"]));
-    const [a, b, c] = getRootInstances(container as never)!;
+    const [a, b, c] = getRootInstances(container)!;
 
     root.render(tree(["c", "a", "b"]));
 
-    const instances = getRootInstances(container as never)!;
+    const instances = getRootInstances(container)!;
     expect(instances).toEqual([c, a, b]);
     expect(new Set(instances).size).toBe(3);
   });
 
   it("forwards a ScrollView ref to its UIScrollView instance", () => {
     const ref = createRef<UIScrollViewNode>();
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
 
     root.render(createElement(ScrollView, { ref }));
 
-    expect(ref.current).toBe(getRootInstances(container as never)![0]);
+    expect(ref.current).toBe(getRootInstances(container)![0]);
   });
 
   it("declares ProgressBar as a ref-forwarding component", () => {
@@ -294,16 +310,16 @@ describe("reconciler", () => {
 
   it("forwards a ProgressBar ref to its UIProgressBar instance", () => {
     const ref = createRef<UIProgressBarNode>();
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
 
     root.render(createElement(ProgressBar, { ref, value: 0.5 }));
 
-    expect(ref.current).toBe(getRootInstances(container as never)![0]);
+    expect(ref.current).toBe(getRootInstances(container)![0]);
     expect(ref.current!.value).toBe(0.5);
   });
 
   it("does not crash on missing _ctor (React catches the error)", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     // React's error recovery catches the throw from createInstance,
     // so it won't propagate — but the container should remain empty.
     root.render(createElement("ui-element" as never, null));
@@ -314,10 +330,10 @@ describe("reconciler", () => {
     // The React <Button> wraps string children in <Text> so the underlying
     // UIButton always operates in container mode. We verify it has exactly
     // one Yoga child after render.
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(createElement(Button, { onClick: () => {} }, "Click"));
 
-    const instances = getRootInstances(container as never);
+    const instances = getRootInstances(container);
     const btn = instances![0] as unknown as {
       children: readonly unknown[];
       yogaNode: { getChildCount(): number };
@@ -327,10 +343,10 @@ describe("reconciler", () => {
   });
 
   it("Button with a numeric child auto-wraps it via String() into a Text", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(createElement(Button, { onClick: () => {} }, 42));
 
-    const instances = getRootInstances(container as never);
+    const instances = getRootInstances(container);
     const btn = instances![0] as unknown as {
       children: readonly unknown[];
       yogaNode: { getChildCount(): number };
@@ -340,7 +356,7 @@ describe("reconciler", () => {
   });
 
   it("Button with multiple ReactNode children renders them as flex children", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(
       createElement(
         Button,
@@ -350,7 +366,7 @@ describe("reconciler", () => {
       ),
     );
 
-    const instances = getRootInstances(container as never);
+    const instances = getRootInstances(container);
     const btn = instances![0] as unknown as {
       children: readonly unknown[];
       yogaNode: { getChildCount(): number };
@@ -362,7 +378,7 @@ describe("reconciler", () => {
   it("Button forwards `truncate` into the auto-wrapped Text", () => {
     // Composes with @yagejs/ui's UIText truncation: a fixed-width Button
     // with a long string label can ellipsize instead of wrapping.
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(
       createElement(
         Button,
@@ -371,7 +387,7 @@ describe("reconciler", () => {
       ),
     );
 
-    const instances = getRootInstances(container as never);
+    const instances = getRootInstances(container);
     const btn = instances![0] as unknown as { children: readonly unknown[] };
     expect(btn.children.length).toBe(1);
     // Peek through the JSX wrapper into the UIText that the Button auto-
@@ -381,7 +397,7 @@ describe("reconciler", () => {
   });
 
   it("Button forwards `truncateWith` into the auto-wrapped Text", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     const render = (truncateWith: string): void =>
       root.render(
         createElement(
@@ -392,7 +408,7 @@ describe("reconciler", () => {
       );
 
     render("...");
-    const btn = getRootInstances(container as never)?.[0] as unknown as {
+    const btn = getRootInstances(container)?.[0] as unknown as {
       children: readonly unknown[];
     };
     const label = btn.children[0] as { _truncateWith: unknown };
@@ -407,10 +423,10 @@ describe("reconciler", () => {
     // PointerEvents → callback. Emitting on the node's own container
     // exercises the whole chain.
     const onHover = vi.fn();
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(createElement(Panel, { onHover }));
 
-    const panel = getRootInstances(container as never)![0] as unknown as {
+    const panel = getRootInstances(container)![0] as unknown as {
       displayObject: MockContainer;
     };
     panel.displayObject.emit("pointerover");
@@ -420,7 +436,7 @@ describe("reconciler", () => {
   });
 
   it("Tooltip renders only the trigger until opened, then adds the bubble", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     const tree = (opened: boolean): React.ReactElement =>
       createElement(
         Tooltip,
@@ -429,14 +445,14 @@ describe("reconciler", () => {
       );
 
     root.render(tree(false));
-    let wrapper = getRootInstances(container as never)![0] as unknown as {
+    let wrapper = getRootInstances(container)![0] as unknown as {
       children: readonly unknown[];
     };
     // Just the trigger button — no bubble.
     expect(wrapper.children.length).toBe(1);
 
     root.render(tree(true));
-    wrapper = getRootInstances(container as never)![0] as unknown as {
+    wrapper = getRootInstances(container)![0] as unknown as {
       children: readonly unknown[];
     };
     // Trigger + the absolutely-positioned bubble panel.
@@ -444,7 +460,7 @@ describe("reconciler", () => {
   });
 
   it("Tooltip stays collapsed when disabled even if opened", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(
       createElement(
         Tooltip,
@@ -453,14 +469,14 @@ describe("reconciler", () => {
       ),
     );
 
-    const wrapper = getRootInstances(container as never)![0] as unknown as {
+    const wrapper = getRootInstances(container)![0] as unknown as {
       children: readonly unknown[];
     };
     expect(wrapper.children.length).toBe(1);
   });
 
   it("commitUpdate calls instance.update()", () => {
-    const root = createRoot(container as never);
+    const root = createRoot(columnOf(container));
     root.render(
       createElement(
         "ui-element",
@@ -506,8 +522,8 @@ describe("reconciler dev-warnings", () => {
 
   it("warns once when JSX children are appended to a non-container leaf", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const container = new MockContainer();
-    const root = createRoot(container as never);
+    const container = makeTarget();
+    const root = createRoot(columnOf(container));
 
     root.render(
       createElement(
@@ -528,8 +544,8 @@ describe("reconciler dev-warnings", () => {
 
   it("destroys a child rendered under a non-container leaf when it is removed", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const container = new MockContainer();
-    const root = createRoot(container as never);
+    const container = makeTarget();
+    const root = createRoot(columnOf(container));
     const destroySpy = vi.spyOn(UIPanel.prototype, "destroy");
 
     // The child's append onto the leaf parent is warned-and-ignored (never
@@ -554,8 +570,8 @@ describe("reconciler dev-warnings", () => {
 
   describe("prop removal (commitUpdate diff)", () => {
     it("resets an explicit undefined Panel background without replacing the host", () => {
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
       // Same observable as the removal test below: the background renderer's
       // display object exists only while the panel paints a fill.
       const fill = (instance: unknown) =>
@@ -566,45 +582,45 @@ describe("reconciler dev-warnings", () => {
         ).bgRenderer?.displayObject;
 
       root.render(createElement(Panel, { bg: { color: 0xff0000 } }));
-      const panel = getRootInstances(container as never)![0]!;
+      const panel = getRootInstances(container)![0]!;
       expect(fill(panel)).toBeDefined();
 
       root.render(createElement(Panel, { bg: undefined }));
-      expect(getRootInstances(container as never)![0]).toBe(panel);
+      expect(getRootInstances(container)![0]).toBe(panel);
       expect(fill(panel)).toBeUndefined();
 
       root.render(createElement(Panel, {}));
-      expect(getRootInstances(container as never)![0]).toBe(panel);
+      expect(getRootInstances(container)![0]).toBe(panel);
       expect(fill(panel)).toBeUndefined();
     });
 
     it("resets an explicit undefined Button handler without replacing the host", () => {
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
       const onClick = vi.fn();
       root.render(createElement(Button, { onClick }, "Click"));
-      const button = getRootInstances(container as never)![0]!;
+      const button = getRootInstances(container)![0]!;
       expect(button).toHaveProperty("onClick", onClick);
 
       root.render(createElement(Button, { onClick: undefined }, "Click"));
-      expect(getRootInstances(container as never)![0]).toBe(button);
+      expect(getRootInstances(container)![0]).toBe(button);
       expect(button).toHaveProperty("onClick", undefined);
 
       root.render(createElement(Button, {}, "Click"));
-      expect(getRootInstances(container as never)![0]).toBe(button);
+      expect(getRootInstances(container)![0]).toBe(button);
       expect(button).toHaveProperty("onClick", undefined);
     });
 
     it("resets a removed prop to its default instead of leaving the old value", () => {
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
 
       const withBg = createElement("ui-element", {
         _ctor: UIPanel,
         background: { color: 0xff0000 },
       });
       root.render(withBg);
-      const panel = getRootInstances(container as never)![0] as unknown as {
+      const panel = getRootInstances(container)![0] as unknown as {
         yogaNode: unknown;
       };
 
@@ -614,7 +630,7 @@ describe("reconciler dev-warnings", () => {
       root.render(withoutBg);
 
       // The panel instance is stable across the update (same host instance).
-      expect(getRootInstances(container as never)![0]).toBe(panel);
+      expect(getRootInstances(container)![0]).toBe(panel);
       // No direct "has background" getter on UIPanel; assert indirectly via
       // the display object the background renderer holds, which is gone while
       // the panel paints no fill — background: undefined must have reached
@@ -628,14 +644,14 @@ describe("reconciler dev-warnings", () => {
     });
 
     it("resets a removed onClick handler instead of leaving it bound", () => {
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
       const onClick = vi.fn();
 
       root.render(createElement(Button, { onClick }, "Click"));
       root.render(createElement(Button, {}, "Click")); // onClick dropped
 
-      const btn = getRootInstances(container as never)![0] as unknown as {
+      const btn = getRootInstances(container)![0] as unknown as {
         onClick: (() => void) | undefined;
       };
       expect(btn.onClick).toBeUndefined();
@@ -645,8 +661,8 @@ describe("reconciler dev-warnings", () => {
   describe("bare text child warning", () => {
     it("warns once when a raw string/number is passed where createTextInstance is hit", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
 
       // Panel's underlying UIElement has no addElement matching a bare-text
       // fiber — createTextInstance() itself is what returns null; drive it
@@ -663,12 +679,12 @@ describe("reconciler dev-warnings", () => {
 
   describe("bg shorthand alias", () => {
     it("bg styles the panel same as background", () => {
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
 
       root.render(createElement(Panel, { bg: { color: 0x00ff00 } }));
 
-      const panel = getRootInstances(container as never)![0] as unknown as {
+      const panel = getRootInstances(container)![0] as unknown as {
         bgRenderer: unknown;
       };
       expect(panel.bgRenderer).toBeDefined();
@@ -676,8 +692,8 @@ describe("reconciler dev-warnings", () => {
 
     it("canonical background wins over bg, with a once-per-type dev warning", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
 
       // @ts-expect-error — intentionally passing both for the collision test
       root.render(
@@ -687,7 +703,7 @@ describe("reconciler dev-warnings", () => {
         }),
       );
 
-      const panel = getRootInstances(container as never)![0] as unknown as {
+      const panel = getRootInstances(container)![0] as unknown as {
         bgRenderer: { opts: unknown } | undefined;
       };
       expect(panel.bgRenderer).toBeDefined();
@@ -700,13 +716,13 @@ describe("reconciler dev-warnings", () => {
     });
 
     it("removing bg clears the background, same as removing background directly", () => {
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
 
       root.render(createElement(Panel, { bg: { color: 0x00ff00 } }));
       root.render(createElement(Panel, {})); // bg dropped between renders
 
-      const panel = getRootInstances(container as never)![0] as unknown as {
+      const panel = getRootInstances(container)![0] as unknown as {
         bgRenderer: { displayObject: unknown } | undefined;
       };
       expect(panel.bgRenderer?.displayObject).toBeUndefined();
@@ -716,8 +732,8 @@ describe("reconciler dev-warnings", () => {
       // PixiProgressBar's `bg` is a required PixiViewType, not a background
       // alias — the reconciler must never touch it. It has no `_bgAlias`
       // marker, so createInstance/commitUpdate pass `bg` straight through.
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
       const bgView = "some-texture-path";
 
       root.render(
@@ -727,7 +743,7 @@ describe("reconciler dev-warnings", () => {
         }),
       );
 
-      const instance = getRootInstances(container as never)![0] as unknown as {
+      const instance = getRootInstances(container)![0] as unknown as {
         bgRenderer: unknown;
       };
       // No `_bgAlias` marker was set, so `bg` was never expanded to
@@ -738,10 +754,10 @@ describe("reconciler dev-warnings", () => {
 
   describe("focus props", () => {
     it("forwards focusable, and restores the element's default when it is dropped", () => {
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
       const button = (): UIButtonNode =>
-        getRootInstances(container as never)![0] as UIButtonNode;
+        getRootInstances(container)![0] as UIButtonNode;
 
       root.render(createElement(Button, { focusable: false }, "Upload"));
       expect(button().focusable).toBe(false);
@@ -756,11 +772,11 @@ describe("reconciler dev-warnings", () => {
     ] as const)(
       "maps focusBg onto %s's focused background, re-derives it, and clears it",
       (_name, component) => {
-        const container = new MockContainer();
-        const root = createRoot(container as never);
+        const container = makeTarget();
+        const root = createRoot(columnOf(container));
         const focusBgOpts = (): { color: number } | undefined =>
           (
-            getRootInstances(container as never)![0] as unknown as {
+            getRootInstances(container)![0] as unknown as {
               focusBgOpts: { color: number } | undefined;
             }
           ).focusBgOpts;
@@ -784,23 +800,23 @@ describe("reconciler dev-warnings", () => {
 
   describe("derived prop types accept consumeInput (item 4 drift fix)", () => {
     it("Checkbox forwards consumeInput to the underlying container", () => {
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
 
       root.render(createElement(Checkbox, { consumeInput: false }));
 
       // Compiling this at all is the regression check (CheckboxProps used to
       // extend only LayoutProps); a mounted instance confirms it also runs.
-      expect(getRootInstances(container as never)!.length).toBe(1);
+      expect(getRootInstances(container)!.length).toBe(1);
     });
 
     it("ScrollView forwards consumeInput to the underlying viewport", () => {
-      const container = new MockContainer();
-      const root = createRoot(container as never);
+      const container = makeTarget();
+      const root = createRoot(columnOf(container));
 
       root.render(createElement(ScrollView, { consumeInput: false }));
 
-      expect(getRootInstances(container as never)!.length).toBe(1);
+      expect(getRootInstances(container)!.length).toBe(1);
     });
   });
 });

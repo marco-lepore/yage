@@ -2,13 +2,13 @@ import { Container } from "pixi.js";
 import { ServiceKey } from "@yagejs/core";
 import type { EngineEvents, ErrorBoundary, EventBus } from "@yagejs/core";
 import type { DisplayContainer, SceneRenderTree } from "@yagejs/renderer";
-import type { UIElement } from "./types.js";
+import type { UIContainerElement, UIElement } from "./types.js";
 import { fontsLoaded } from "./internal/fonts.js";
+import { UIColumnRoot } from "./internal/column-root.js";
 import { computePosition } from "./positioning.js";
 import type { Dimensions, Placement, Rect } from "./positioning.js";
 import { bindUIErrorBoundary, runUICallback } from "./error-boundary.js";
 import { readElementRect } from "./focus/element-rect.js";
-import { placeElement } from "./internal/element-transform.js";
 
 /**
  * Per-floating-element config. All optional; the floating layer fills
@@ -27,32 +27,29 @@ export interface FloatConfig {
 
 /**
  * One live floating element. The owner hands it content with
- * {@link FloatingHandle.setContent}; the overlay re-anchors it to
+ * {@link FloatingHandle.setContent}, or builds it in
+ * {@link FloatingHandle.content}; the overlay re-anchors it to
  * `getReference()` every frame and lays the content out shrink-to-content.
  */
 export interface FloatingHandle {
-  /**
-   * The float's Pixi container. For a renderer that builds content outside
-   * `@yagejs/ui` elements (the React layer portals into it); hand-built
-   * content goes through {@link setContent}.
-   */
+  /** The float's Pixi container, which the overlay positions. */
   readonly container: DisplayContainer;
   /**
-   * Show `element` as the float's content, laid out shrink-to-content. A
-   * previous content element is destroyed. `release()` destroys the current
-   * one, and so does the scene's exit if the float is still held.
+   * The UI container that holds the float's content. Its children are
+   * stacked in a column, each at its natural width. A renderer that builds
+   * the content itself adds its elements here (the React layer portals into
+   * it); the float lays out again whenever one is added, removed, reordered,
+   * hidden or changes size. {@link setContent} replaces everything in it.
+   */
+  readonly content: UIContainerElement;
+  /**
+   * Show `element` as the float's content, laid out shrink-to-content. The
+   * elements already in {@link content} are destroyed. `release()` destroys
+   * the content, and so does the scene's exit if the float is still held.
    */
   setContent(element: UIElement): void;
   setReference(get: () => UIElement | null): void;
   setConfig(cfg: FloatConfig): void;
-  /**
-   * Show the elements `get` returns as the float's content, stacked and laid
-   * out shrink-to-content. For a renderer that builds the content itself
-   * inside {@link container} (the React layer passes its portaled roots).
-   * The overlay reads `get` on each update, and lays the content out again
-   * whenever one of the elements changed size or content.
-   */
-  setElements(get: () => readonly UIElement[]): void;
   /** Show/position (`true`) or hide (`false`) without releasing. */
   setActive(active: boolean): void;
   /** Restack above all current floats (call when (re)opening). */
@@ -62,14 +59,10 @@ export interface FloatingHandle {
 
 interface Entry {
   container: DisplayContainer;
-  /** The element handed to `setContent`, destroyed with the entry. */
-  content: UIElement | undefined;
+  /** Holds the content; destroyed with the entry, its elements with it. */
+  column: UIColumnRoot;
   getReference: () => UIElement | null;
   config: FloatConfig;
-  /** The elements shown as content, stacked and laid out shrink-to-content. */
-  elements: () => readonly UIElement[];
-  /** The shown elements, in order, the last layout stacked. */
-  stacked: UIElement[];
   active: boolean;
   z: number;
   dirty: boolean;
@@ -81,8 +74,6 @@ interface Entry {
 const OVERLAY_LAYER = "ui-overlay";
 const OVERLAY_LAYER_ORDER = 1_000_000;
 const EMPTY_SIZE: Dimensions = { width: 0, height: 0 };
-const NO_CONTENT: readonly UIElement[] = [];
-const NO_ELEMENTS = (): readonly UIElement[] => NO_CONTENT;
 
 /**
  * Call a game-supplied getter under the UI error boundary above `owner`, so a
@@ -101,38 +92,9 @@ function readUICallback<T>(
   return value;
 }
 
-/**
- * Whether the float's content changed since its last layout. The shown
- * elements are stacked one under another, so the content changed when the
- * shown elements or their order differ from the last stack, or when one of
- * them has a layout change pending (Yoga marks a node and its ancestors dirty
- * when its content changes, and `layoutFloat` clears the flag). Hidden
- * elements are skipped, as `layoutFloat` skips them.
- */
-function contentChanged(entry: Entry, elements: readonly UIElement[]): boolean {
-  let i = 0;
-  for (const element of elements) {
-    if (!element.displayObject.visible) continue;
-    if (entry.stacked[i++] !== element || element.yogaNode.isDirty()) {
-      return true;
-    }
-  }
-  return i !== entry.stacked.length;
-}
-
-/** Record the shown elements, in order, that the float was just laid out with. */
-function recordStack(entry: Entry, elements: readonly UIElement[]): void {
-  entry.stacked.length = 0;
-  for (const element of elements) {
-    if (element.displayObject.visible) entry.stacked.push(element);
-  }
-}
-
-/** Destroy an entry's content element, then its container. */
+/** Destroy an entry's content, then its container. */
 function disposeEntry(entry: Entry): void {
-  const content = entry.content;
-  entry.content = undefined;
-  content?.destroy();
+  entry.column.destroy();
   entry.container.removeFromParent();
   entry.container.destroy({ children: true });
 }
@@ -154,8 +116,8 @@ function sameRect(a: Rect | null, b: Rect): boolean {
  * `toLocal`, so world-space / camera-transformed triggers anchor correctly,
  * and z-order is managed across all roots. Positioning is delegated to the
  * pure `computePosition` engine (offset → flip → shift → size); content is
- * whatever UI elements a handle names (`setContent` or `setElements`), so the
- * overlay knows nothing about React.
+ * the UI elements in each handle's `content` container, so the overlay knows
+ * nothing about React.
  */
 export class FloatingOverlay {
   private layer: DisplayContainer | null = null;
@@ -204,13 +166,13 @@ export class FloatingOverlay {
       bindUIErrorBoundary(container, this.errorBoundary);
     }
     container.visible = false;
+    const column = new UIColumnRoot();
+    container.addChild(column.displayObject);
     const entry: Entry = {
       container,
-      content: undefined,
+      column,
       getReference: () => null,
       config: {},
-      elements: NO_ELEMENTS,
-      stacked: [],
       active: false,
       z: 0,
       dirty: true,
@@ -223,12 +185,14 @@ export class FloatingOverlay {
 
     return {
       container,
+      content: column,
       setContent: (element) => {
-        if (entry.content && entry.content !== element) entry.content.destroy();
-        entry.content = element;
-        container.addChild(element.displayObject);
-        entry.elements = () => [element];
-        entry.dirty = true;
+        for (const child of [...column.children]) {
+          if (child === element) continue;
+          column.removeElement(child);
+          child.destroy();
+        }
+        column.addElement(element);
       },
       setReference: (get) => {
         entry.getReference = get;
@@ -236,10 +200,6 @@ export class FloatingOverlay {
       },
       setConfig: (cfg) => {
         entry.config = { ...cfg };
-        entry.dirty = true;
-      },
-      setElements: (get) => {
-        entry.elements = get;
         entry.dirty = true;
       },
       setActive: (active) => {
@@ -282,15 +242,12 @@ export class FloatingOverlay {
       }
 
       const triggerRect = this.currentReferenceRect;
-      const elements = readUICallback(
-        e.container,
-        "UI floating content",
-        e.elements,
-        NO_CONTENT,
-      );
+      // Adding, removing, reordering or hiding content marks the column
+      // dirty, and so does a change inside an element (new text, a font that
+      // loaded); laying it out clears the flag.
       const inputsChanged =
         e.dirty ||
-        contentChanged(e, elements) ||
+        e.column.yogaNode.isDirty() ||
         !sameRect(e.referenceRect, triggerRect) ||
         e.viewportWidth !== viewport.width ||
         e.viewportHeight !== viewport.height;
@@ -305,13 +262,13 @@ export class FloatingOverlay {
       // so a wide bubble wraps instead of running off-screen.
       let size = EMPTY_SIZE;
       runUICallback(e.container, "UI floating layout", () => {
-        size = layoutFloat(elements, cfg.maxWidth);
+        size = e.column.layout(cfg.maxWidth);
       });
       let pos = computePosition(triggerRect, size, viewport, cfg);
       const effMax = Math.min(cfg.maxWidth ?? Infinity, pos.available.width);
       if (size.width > effMax + 0.5) {
         runUICallback(e.container, "UI floating layout", () => {
-          size = layoutFloat(elements, effMax);
+          size = e.column.layout(effMax);
         });
         pos = computePosition(triggerRect, size, viewport, cfg);
       }
@@ -325,7 +282,6 @@ export class FloatingOverlay {
       e.referenceRect.height = triggerRect.height;
       e.viewportWidth = viewport.width;
       e.viewportHeight = viewport.height;
-      recordStack(e, elements);
       e.dirty = false;
     }
   }
@@ -336,15 +292,7 @@ export class FloatingOverlay {
    * @internal
    */
   _fontsLoaded(families: readonly string[]): void {
-    for (const e of this.entries) {
-      const elements = readUICallback(
-        e.container,
-        "UI floating content",
-        e.elements,
-        NO_CONTENT,
-      );
-      for (const element of elements) fontsLoaded(element, families);
-    }
+    for (const e of this.entries) fontsLoaded(e.column, families);
   }
 
   destroy(): void {
@@ -360,35 +308,6 @@ export class FloatingOverlay {
     if (!layer) return false;
     return readElementRect(layer, ref, out);
   }
-}
-
-/**
- * Lay out a stack of UI nodes shrink-to-content (optionally capped by
- * `maxWidth`, which wraps text). Returns the stacked content size. Shared by
- * `attachTooltip` (a single node) and the React side (reconciler roots).
- */
-export function layoutFloat(
-  insts: readonly UIElement[],
-  maxWidth: number | undefined,
-): Dimensions {
-  let totalH = 0;
-  let maxW = 0;
-  for (const inst of insts) {
-    if (!inst.displayObject.visible) continue;
-    inst.yogaNode.setMaxWidth(
-      maxWidth === undefined || !Number.isFinite(maxWidth)
-        ? undefined
-        : maxWidth,
-    );
-    inst.yogaNode.calculateLayout(undefined, undefined);
-    inst.applyLayout?.();
-    const w = inst.yogaNode.getComputedWidth();
-    const h = inst.yogaNode.getComputedHeight();
-    placeElement(inst, 0, totalH);
-    totalH += h;
-    maxW = Math.max(maxW, w);
-  }
-  return { width: maxW, height: totalH };
 }
 
 /** Per-scene key, registered by `UIPlugin`'s scene hooks. */

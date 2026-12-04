@@ -19,7 +19,6 @@ import { UIFocusStack, setYoga } from "@yagejs/ui";
 import type { UIPanel } from "@yagejs/ui";
 import { MockContainer } from "../../ui/src/test-pixi.js";
 import type { UIRoot } from "./UIRoot.js";
-import { getRootInstances } from "./reconciler.js";
 import { Button, Panel } from "./components.js";
 import { driveFocus, mountTestUIRoot } from "./test-focus-helpers.js";
 
@@ -48,8 +47,7 @@ function mountMenu(): {
   return {
     stack,
     render: (element) => mountedRoot.render(element),
-    panel: () =>
-      getRootInstances(layer.children[0] as never)?.[0] as unknown as UIPanel,
+    panel: () => mountedRoot._elements[0] as unknown as UIPanel,
   };
 }
 

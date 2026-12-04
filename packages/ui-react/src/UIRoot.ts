@@ -20,7 +20,7 @@ import {
   UIFocusStackKey,
   bindUIErrorBoundary,
   fontsLoaded,
-  placeElement,
+  UIColumnRoot,
 } from "@yagejs/ui";
 import type {
   UIElement,
@@ -29,12 +29,7 @@ import type {
   UIPositioning,
   UITreeContext,
 } from "@yagejs/ui";
-import {
-  createRoot,
-  addOnCommit,
-  removeOnCommit,
-  getRootInstances,
-} from "./reconciler.js";
+import { createRoot, addOnCommit, removeOnCommit } from "./reconciler.js";
 import type { ReconcilerRoot } from "./reconciler.js";
 import { EngineCtx, SceneCtx, notifyFrame } from "./hooks.js";
 import { FloatingOverlayCtx, FloatingOverlayKey } from "./floating.js";
@@ -105,6 +100,12 @@ export class UIRoot extends Component {
   private readonly positionScratch = new Vec2Buffer();
   private root: ReconcilerRoot | null = null;
   private readonly _container: Container;
+  /**
+   * Holds the React tree's top-level elements, stacked in a column. Adding,
+   * removing, reordering or hiding one marks its Yoga node dirty, like any
+   * other change in the tree.
+   */
+  private readonly _content = new UIColumnRoot();
   private _floating: FloatingOverlay | null = null;
   private readonly _anchor: Anchor | undefined;
   private readonly _offset: { x: number; y: number };
@@ -114,12 +115,12 @@ export class UIRoot extends Component {
   private _focusScope: UIFocusScope | null = null;
   private _focusStack: UIFocusStack | null = null;
   private _treeContext: UITreeContext | null = null;
-  private _stamped = new WeakSet<UIElement>();
   private _onCommit: (() => void) | null = null;
 
   constructor(opts?: UIRootOptions) {
     super();
     this._container = new Container();
+    this._container.addChild(this._content.displayObject);
     markPointerConsumeContainer(this._container, opts?.consumeInput ?? true);
     this._anchor = opts?.anchor;
     // Copied so `setOffset` writes this root's own object, never the one the
@@ -154,9 +155,7 @@ export class UIRoot extends Component {
     // A face that loads changes the size of the texts that name it, whether
     // or not the entity is active right now.
     this.listenBus("fonts:loaded", ({ families }) => {
-      for (const element of this.rootElements()) {
-        fontsLoaded(element, families);
-      }
+      fontsLoaded(this._content, families);
     });
     const tree = this.use(SceneRenderTreeKey);
     const layerName = this._layer ?? UI_DEFAULT_LAYER;
@@ -186,7 +185,7 @@ export class UIRoot extends Component {
     // mounted on a dormant entity is neither painted nor hit-tested.
     this._container.visible = false;
 
-    this.root = createRoot(this._container);
+    this.root = createRoot(this._content);
     this._buildFocusScope();
 
     // Resolve the scene-level overlay so the React context Provider can hand
@@ -203,45 +202,36 @@ export class UIRoot extends Component {
     addOnCommit(this._onCommit);
   }
 
-  /** The elements React rendered at the top of this root. */
-  private rootElements(): readonly UIElement[] {
-    return getRootInstances(this._container) ?? [];
+  /**
+   * The elements React rendered at the top of this root, in order.
+   * @internal
+   */
+  get _elements(): readonly UIElement[] {
+    return this._content.children;
   }
 
   /**
    * Hand the tree the entity name that development warnings print, and the
-   * scene's focus stack.
-   *
-   * Only an element not yet stamped is visited. Stamping recurses into a
-   * container's subtree and rebuilds the scopes it finds, so stamping every
-   * element on every commit would walk the whole tree on each state change. A
-   * container passes its context to every child added later, which covers the
-   * deeper elements of a later render.
+   * scene's focus stack. Stamped on the column that holds the tree, which
+   * passes it to every element added later, so only a change of name or
+   * stack walks the tree again.
    *
    * `tryResolveScoped`, not `use`: `UIPlugin`'s scene hook registers the
    * focus stack, and a scene whose hooks never ran must not fail on commit.
    */
   private _applyTreeContext(): void {
-    const instances = getRootInstances(this._container);
-    if (!instances) return;
     const label = this.entity.name;
     const focusStack = this.scene.tryResolveScoped(UIFocusStackKey) ?? null;
-    let context = this._treeContext;
+    const context = this._treeContext;
     if (
-      context === null ||
-      context.label !== label ||
-      context.focusStack !== focusStack
+      context !== null &&
+      context.label === label &&
+      context.focusStack === focusStack
     ) {
-      context = { label, focusStack };
-      this._treeContext = context;
-      this._stamped = new WeakSet();
+      return;
     }
-    const stamped = this._stamped;
-    for (const inst of instances) {
-      if (stamped.has(inst)) continue;
-      stamped.add(inst);
-      inst._attachToTree?.(context);
-    }
+    this._treeContext = { label, focusStack };
+    this._content._attachToTree(this._treeContext);
   }
 
   /**
@@ -256,7 +246,7 @@ export class UIRoot extends Component {
     const scope = new UIFocusScope(
       {
         displayObject: this._container,
-        roots: () => getRootInstances(this._container) ?? [],
+        roots: () => this._content.children,
       },
       option === true ? {} : option,
     );
@@ -343,30 +333,8 @@ export class UIRoot extends Component {
 
   /** @internal Run Yoga layout and anchor positioning. */
   _layoutAndAnchor(): void {
-    const instances = getRootInstances(this._container);
-    if (!instances || instances.length === 0) return;
-
-    // For each root instance that is a UIPanel, run Yoga layout
-    let totalHeight = 0;
-    let maxWidth = 0;
-
-    for (const inst of instances) {
-      if (!inst.displayObject.visible) continue;
-
-      // Run Yoga layout (undefined = shrink-to-content)
-      inst.yogaNode.calculateLayout(undefined, undefined);
-
-      // Apply layout recursively
-      inst.applyLayout?.();
-
-      const w = inst.yogaNode.getComputedWidth();
-      const h = inst.yogaNode.getComputedHeight();
-
-      // Stack root elements vertically
-      placeElement(inst, 0, totalHeight);
-      totalHeight += h;
-      maxWidth = Math.max(maxWidth, w);
-    }
+    if (this._content.children.length === 0) return;
+    const { width: maxWidth, height: totalHeight } = this._content.layout();
 
     // Position the outer container. "anchor" resolves against the
     // viewport; "transform" pins to the entity's Transform with `anchor`
@@ -423,6 +391,7 @@ export class UIRoot extends Component {
     unmarkPointerConsumeContainer(this._container);
     this.root?.unmount();
     this.root = null;
+    this._content.destroy();
     this._floating = null;
     this._container.removeFromParent();
     this._container.destroy();

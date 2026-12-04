@@ -350,15 +350,18 @@ with `scene.use(FloatingOverlayKey).acquire()` for a
 `FloatingHandle`, hand it a UI element with `handle.setContent(panel)`, and
 position with the pure `computePosition()` engine
 (`offset → flip → shift → size`). `setContent` lays the element out
-shrink-to-content. `release()` destroys the element, and so does the scene's
-exit if you still hold the handle. The React `<Tooltip>` / `useFloating`
+shrink-to-content. To show several elements, add them to `handle.content`
+with `addElement`; they stack in a column at their natural widths.
+`release()` destroys the content, and so does the scene's exit if you still
+hold the handle. The React `<Tooltip>` / `useFloating`
 build on this exact overlay — see the
 [React UI guide](/guides/ui-react/).
 
 The overlay reuses a floating element's layout while its trigger, config,
-viewport and content stay the same. A change inside the content, such as
-new text or a font that finished loading, makes the next overlay update
-measure and position it again.
+viewport and content stay the same. A change to the content, such as an
+element added, removed, reordered or hidden, new text, or a font that
+finished loading, makes the next overlay update measure and position it
+again.
 
 ## Text
 

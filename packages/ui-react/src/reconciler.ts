@@ -1,19 +1,10 @@
 import ReactReconciler from "react-reconciler";
-import type { Container } from "pixi.js";
 import type { UIElement, UIContainerElement } from "@yagejs/ui";
 import { devWarn } from "@yagejs/core";
 
-// ---------------------------------------------------------------------------
-// Root instance tracking
-// ---------------------------------------------------------------------------
-
-const rootInstanceMap = new WeakMap<Container, UIElement[]>();
-
-export function getRootInstances(
-  container: Container,
-): UIElement[] | undefined {
-  return rootInstanceMap.get(container);
-}
+// A root or a portal renders into a UI container element (a `UIRoot`'s or a
+// float's column), so its top-level elements are that container's children
+// and lay out through the same Yoga tree as every element below them.
 
 /** Callbacks invoked after each React commit so UIRoots can re-run layout. */
 const onCommitCallbacks = new Set<() => void>();
@@ -290,17 +281,9 @@ const hostConfig = {
     else warnNonContainerChild(parent);
   },
 
-  appendChildToContainer(container: Container, child: UIElement) {
+  appendChildToContainer(container: UIContainerElement, child: UIElement) {
     if (!child) return;
-    let instances = rootInstanceMap.get(container);
-    if (!instances) {
-      instances = [];
-      rootInstanceMap.set(container, instances);
-    }
-    const existingIndex = instances.indexOf(child);
-    if (existingIndex !== -1) instances.splice(existingIndex, 1);
-    instances.push(child);
-    container.addChild(child.displayObject);
+    container.addElement(child);
   },
 
   removeChild(parent: UIElement, child: UIElement) {
@@ -317,14 +300,9 @@ const hostConfig = {
     child.destroy();
   },
 
-  removeChildFromContainer(container: Container, child: UIElement) {
+  removeChildFromContainer(container: UIContainerElement, child: UIElement) {
     if (!child) return;
-    const instances = rootInstanceMap.get(container);
-    if (instances) {
-      const idx = instances.indexOf(child);
-      if (idx !== -1) instances.splice(idx, 1);
-    }
-    container.removeChild(child.displayObject);
+    container.removeElement(child);
     child.destroy();
   },
 
@@ -335,28 +313,12 @@ const hostConfig = {
   },
 
   insertInContainerBefore(
-    container: Container,
+    container: UIContainerElement,
     child: UIElement,
     beforeChild: UIElement,
   ) {
     if (!child) return;
-    const instances = rootInstanceMap.get(container);
-    if (instances) {
-      const existingIndex = instances.indexOf(child);
-      if (existingIndex !== -1) instances.splice(existingIndex, 1);
-      const beforeIdx = instances.indexOf(beforeChild);
-      if (beforeIdx !== -1) {
-        instances.splice(beforeIdx, 0, child);
-      } else {
-        instances.push(child);
-      }
-    }
-    const containerIdx = container.children.indexOf(beforeChild.displayObject);
-    if (containerIdx !== -1) {
-      container.addChildAt(child.displayObject, containerIdx);
-    } else {
-      container.addChild(child.displayObject);
-    }
+    container.insertElementBefore(child, beforeChild);
   },
 
   finalizeInitialChildren() {
@@ -414,23 +376,22 @@ const hostConfig = {
   preparePortalMount: noop,
 
   // Mutation mode methods
-  clearContainer(container: Container) {
-    while (container.children.length > 0) {
-      container.removeChildAt(0);
-    }
-    rootInstanceMap.delete(container);
+  clearContainer(container: UIContainerElement) {
+    for (const child of [...container.children]) container.removeElement(child);
   },
 
   resetTextContent: noop,
 
+  // Suspense hides a subtree while it waits. Through `visible`, so the hidden
+  // element also leaves the layout, as `display: none` does in React DOM.
   hideInstance(instance: UIElement) {
-    if (instance) instance.displayObject.visible = false;
+    if (instance) instance.visible = false;
   },
 
   hideTextInstance: noop,
 
-  unhideInstance(instance: UIElement) {
-    if (instance) instance.displayObject.visible = true;
+  unhideInstance(instance: UIElement, props: Record<string, unknown>) {
+    if (instance) instance.visible = props.visible !== false;
   },
 
   unhideTextInstance: noop,
@@ -469,14 +430,14 @@ const hostConfig = {
 const reconciler = ReactReconciler(hostConfig as any);
 
 /**
- * Portal a subtree into another PixiJS `Container` while keeping it in the
+ * Portal a subtree into another UI container element while keeping it in the
  * caller's React tree (context, props, lifecycle all flow normally). Used
  * by the floating layer to render tooltip/popover content into the
  * top-most scene overlay without leaving the trigger's component subtree.
  */
 export function createPortal(
   children: React.ReactNode,
-  container: Container,
+  container: UIContainerElement,
 ): React.ReactPortal {
   // react-reconciler bundles its own (older) React types; the returned
   // portal is structurally our React.ReactPortal.
@@ -494,8 +455,8 @@ export interface ReconcilerRoot {
   unmount(): void;
 }
 
-/** Create a React reconciler root attached to a PixiJS Container. */
-export function createRoot(container: Container): ReconcilerRoot {
+/** Create a React reconciler root that renders into a UI container element. */
+export function createRoot(container: UIContainerElement): ReconcilerRoot {
   const fiberRoot = reconciler.createContainer(
     container,
     0, // tag: LegacyRoot
@@ -527,7 +488,6 @@ export function createRoot(container: Container): ReconcilerRoot {
     unmount() {
       reconcilerInternal.updateContainerSync(null, fiberRoot, null, null);
       reconcilerInternal.flushSyncWork();
-      rootInstanceMap.delete(container);
     },
   };
 }
