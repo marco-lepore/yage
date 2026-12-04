@@ -7,10 +7,10 @@ export const SIDEBAR_WIDTH = 248;
 
 // ---------------------------------------------------------------------------
 // Layer setup. The "ui" layer is screen-space and ordered above everything
-// else, so it's not transformed by cameras and isn't part of the "world"
-// layer's effects host. World-scope effects (bloom, halftone, etc.) attach
-// to the "world" RenderLayer's container — the UI layer is a sibling, not a
-// descendant, and is unaffected.
+// else, so cameras don't move it and it sits in the scene's UI group, above
+// the world group that holds "background" and "world". Layer-scope effects
+// (bloom, halftone, etc.) attach to the "world" layer's container, and
+// `tree.world.fx` to the world group; neither reaches the UI layer.
 // ---------------------------------------------------------------------------
 export const layers: LayerDef[] = [
   { name: "background", order: -10 },

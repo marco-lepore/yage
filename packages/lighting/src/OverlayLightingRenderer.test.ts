@@ -48,6 +48,7 @@ function createHarness(ambientLevel = 0.2): Harness {
     ensureLayer: vi.fn(() => ({
       name: "lighting",
       space: "screen",
+      group: "world",
       container: layerContainer,
     })),
   } as unknown as SceneRenderTree;
@@ -242,6 +243,43 @@ function lightContainer(harness: Harness, index = 0): Container {
 }
 
 describe("OverlayLightingRenderer", () => {
+  it("throws when the scene declared its lighting layer outside the world group", () => {
+    const harness = createHarness();
+    const tree = harness.scene.tryResolveScoped(SceneRenderTreeKey)!;
+    vi.mocked(tree.ensureLayer).mockReturnValueOnce({
+      name: "lighting",
+      space: "screen",
+      group: "ui",
+      container: harness.layerContainer,
+    } as never);
+    expect(
+      () =>
+        new OverlayLightingRenderer({
+          scene: harness.scene,
+          world: harness.world,
+          renderer: harness.renderer,
+          bounce: null,
+        }),
+    ).toThrow(
+      'OverlayLightingRenderer: layer "lighting" must be in the world group, got group "ui".',
+    );
+  });
+
+  it("puts its layer in the world group, so world-scope effects cover the light", () => {
+    const harness = createHarness();
+    new OverlayLightingRenderer({
+      scene: harness.scene,
+      world: harness.world,
+      renderer: harness.renderer,
+      bounce: null,
+    });
+    const tree = harness.scene.tryResolveScoped(SceneRenderTreeKey)!;
+    expect(tree.ensureLayer).toHaveBeenCalledWith(
+      expect.objectContaining({ space: "screen", group: "world" }),
+      expect.anything(),
+    );
+  });
+
   it("projects lights through the camera and redraws only after visual changes", () => {
     const harness = createHarness();
     const light = addLight(harness.world, { x: 120, y: 80, radius: 30 });

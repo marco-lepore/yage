@@ -960,7 +960,7 @@ Two controls, answering two questions.
 editor serves at `<base>play.html`. It boots the project's harness — the same
 `Engine` and plugins the viewport uses — instantiates the draft with entities
 active, and spawns a camera so the world origin is in the middle. Its scene
-declares `lighting = {}`, so with `LightingPlugin` in the harness the level is
+declares `lighting = true`, so with `LightingPlugin` in the harness the level is
 lit with the harness's default lighting renderer. **A project writes no code
 for this.** It works before a `gamePage` is configured and on a
 project that has never heard of the editor.

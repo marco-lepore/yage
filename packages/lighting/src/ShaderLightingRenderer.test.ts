@@ -95,6 +95,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     ensureLayer: vi.fn(() => ({
       name: "lighting",
       space: "screen",
+      group: "world",
       container: layerContainer,
     })),
   } as unknown as SceneRenderTree;
@@ -273,6 +274,19 @@ function span(mesh: Mesh): number[] {
 }
 
 describe("ShaderLightingRenderer", () => {
+  it("throws when the scene declared its lighting layer outside the world group", () => {
+    const harness = createHarness();
+    vi.mocked(harness.tree.ensureLayer).mockReturnValueOnce({
+      name: "lighting",
+      space: "screen",
+      group: "ui",
+      container: new Container(),
+    } as never);
+    expect(() => createRenderer(harness)).toThrow(
+      'ShaderLightingRenderer: layer "lighting" must be in the world group, got group "ui".',
+    );
+  });
+
   it("draws one quad per light and drops it when the light leaves", () => {
     const harness = createHarness();
     const renderer = createRenderer(harness);
@@ -683,7 +697,7 @@ describe("shaderLighting chooses what can draw the scene", () => {
 
     expect(built).toBeInstanceOf(OverlayLightingRenderer);
     expect(harness.tree.ensureLayer).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "lights", order: 42 }),
+      expect.objectContaining({ name: "lights", order: 42, group: "world" }),
       expect.anything(),
     );
     expect(harness.renderer.createRenderTarget).toHaveBeenCalledWith(

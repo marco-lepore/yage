@@ -314,7 +314,7 @@ class TestLamp extends Entity {
 }
 class MaterialScene extends Scene {
   readonly name = "materials";
-  readonly lighting = {};
+  readonly lighting = true;
   readonly preload = Object.values(images);
   readonly layers = [{ name: "native", order: 1, space: "screen" as const }];
   onEnter(): void {
@@ -338,7 +338,7 @@ class MaterialScene extends Scene {
 }
 class UpperScene extends Scene {
   readonly name = "upper-materials";
-  readonly lighting = {};
+  readonly lighting = true;
   readonly transparentBelow = true;
   readonly preload = Object.values(images);
   onEnter(): void {

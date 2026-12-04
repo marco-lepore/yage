@@ -13,7 +13,7 @@ export class ScenarioScene extends Scene {
    * installed, so lights a scenario builds draw and answer queries. Ignored
    * without the plugin.
    */
-  readonly lighting = {};
+  readonly lighting = true;
   readonly layers: readonly LayerDef[];
   readonly preload: readonly AssetHandle<unknown>[];
 

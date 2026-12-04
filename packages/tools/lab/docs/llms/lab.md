@@ -143,7 +143,7 @@ export default defineScenario({
 
 The `scene` form gets layers and preloads from the `Scene` itself, which is why
 those two fields exist on the `setup` form only. The `setup` form's blank scene
-declares `lighting = {}`, so with `LightingPlugin` installed it is lit with the
+declares `lighting = true`, so with `LightingPlugin` installed it is lit with the
 harness's default lighting renderer; a `scene` form is lit only when that scene
 declares `lighting`.
 

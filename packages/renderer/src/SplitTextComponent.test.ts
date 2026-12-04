@@ -21,7 +21,12 @@ const { mocks } = vi.hoisted(() => {
     eventMode = "passive";
     parent: MockContainer | null = null;
     zIndex = 0;
+    sortableChildren = false;
     destroyed = false;
+
+    sortChildren(): void {
+      this.children.sort((a, b) => a.zIndex - b.zIndex);
+    }
 
     // Local-space geometry box; the identity local transform below maps it
     // straight through, so the world-space facet equals these.

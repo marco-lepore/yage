@@ -61,6 +61,73 @@ test.describe("baseline fixture", () => {
     expect(reading["effects"]).toEqual(["yage:outline", "baseline:tint"]);
   });
 
+  test.describe("world-scope", () => {
+    type Pixel = BaselinePixel;
+    type Pixels = Record<
+      "world" | "hud" | "seam" | "seamInside" | "seamOutside",
+      Pixel
+    >;
+
+    /** The largest channel difference between two colours. */
+    function distance(a: Pixel, b: Pixel): number {
+      return Math.max(
+        ...a.slice(0, 3).map((value, i) => Math.abs(value - b[i]!)),
+      );
+    }
+
+    async function measured(page: Page) {
+      const reading = await readCase(page, "world-scope");
+      expect(reading["measured"]).toBe(true);
+      return reading as unknown as Record<
+        "plain" | "worldGrade" | "sceneGrade" | "worldBlur" | "layerBlur",
+        Pixels
+      > & { worldPushes: number };
+    }
+
+    test("a world grade changes the world and leaves the HUD pixel alone", async ({
+      page,
+    }) => {
+      const reading = await measured(page);
+      expect(
+        distance(reading.worldGrade.hud, reading.plain.hud),
+      ).toBeLessThanOrEqual(2);
+      expect(
+        distance(reading.worldGrade.world, reading.plain.world),
+      ).toBeGreaterThan(40);
+      // A scene grade covers both.
+      expect(
+        distance(reading.sceneGrade.hud, reading.plain.hud),
+      ).toBeGreaterThan(40);
+      expect(
+        distance(reading.sceneGrade.world, reading.plain.world),
+      ).toBeGreaterThan(40);
+    });
+
+    test("a world blur shows no seam where two world layers meet", async ({
+      page,
+    }) => {
+      const reading = await measured(page);
+      // The blur applied: white spreads past the rect's edge.
+      expect(
+        distance(reading.worldBlur.seamOutside, reading.plain.seamOutside),
+      ).toBeGreaterThan(20);
+      // One push over the group: the meeting line reads like the inside.
+      expect(
+        distance(reading.worldBlur.seam, reading.worldBlur.seamInside),
+      ).toBeLessThanOrEqual(12);
+      // The same blur on each layer fades both edges at the line, so the
+      // probe sees a seam there.
+      expect(
+        distance(reading.layerBlur.seam, reading.layerBlur.seamInside),
+      ).toBeGreaterThan(30);
+    });
+
+    test("a world effect adds one filter push", async ({ page }) => {
+      const reading = await measured(page);
+      expect(reading.worldPushes).toBe(1);
+    });
+  });
+
   test("lighting: the lamp lights its own position", async ({ page }) => {
     const reading = await readCase(page, "lighting");
     expect(reading["levelAtLight"]).toBeGreaterThan(
