@@ -136,6 +136,7 @@ function assertSettings(
   values: object,
   required: readonly string[],
   sampleRate: number,
+  structural = true,
 ): void {
   for (const name of required)
     if ((values as Record<string, unknown>)[name] === undefined)
@@ -143,7 +144,8 @@ function assertSettings(
         `${context}: ${insert.type} insert "${insert.id}" needs ${name}.`,
       );
   for (const [name, value] of Object.entries(values)) {
-    if (name === "id" || name === "type" || name === "kind") continue;
+    if (structural && (name === "id" || name === "type" || name === "kind"))
+      continue;
     if (value === undefined) continue;
     const range = rangeOf(insert, name, sampleRate);
     if (!range)
@@ -170,7 +172,7 @@ export function validateInsertValues(
   values: InsertValues,
   sampleRate: number,
 ): void {
-  assertSettings(context, insert, values, [], sampleRate);
+  assertSettings(context, insert, values, [], sampleRate, false);
 }
 
 /**
