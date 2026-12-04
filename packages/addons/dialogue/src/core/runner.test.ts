@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createScope, evalCondition } from "./expr.js";
 import {
   DialogueRunner,
+  type LineBefore,
   type ResolvedChoice,
   type RunnerHandlers,
 } from "./runner.js";
@@ -83,6 +84,7 @@ interface Recorder {
   readonly choiceSets: {
     step: ChoiceStep;
     choices: readonly ResolvedChoice[];
+    lineBefore: LineBefore | undefined;
   }[];
   readonly commands: { command: Command; ctx: CommandContext }[];
   ended: number;
@@ -92,8 +94,7 @@ function makeRecorder(
   onCommand?: (command: Command, ctx: CommandContext) => void | Promise<void>,
 ): Recorder {
   const says: SayStep[] = [];
-  const choiceSets: { step: ChoiceStep; choices: readonly ResolvedChoice[] }[] =
-    [];
+  const choiceSets: Recorder["choiceSets"] = [];
   const commands: { command: Command; ctx: CommandContext }[] = [];
   const rec: Recorder = {
     says,
@@ -102,7 +103,8 @@ function makeRecorder(
     ended: 0,
     handlers: {
       onSay: (step) => void says.push(step),
-      onChoice: (step, choices) => void choiceSets.push({ step, choices }),
+      onChoice: (step, choices, _speaker, lineBefore) =>
+        void choiceSets.push({ step, choices, lineBefore }),
       onCommand: (command, ctx) => {
         commands.push({ command, ctx });
         return onCommand?.(command, ctx);
@@ -1038,6 +1040,68 @@ describe("DialogueRunner — command surfacing", () => {
     // Still on the line — advance still works.
     runner.advance();
     expect(runner.isEnded()).toBe(true);
+  });
+});
+
+describe("DialogueRunner — the line before a choice", () => {
+  const script = (passedOver: boolean): DialogueScript => ({
+    id: "before",
+    start: "a",
+    speakers: { mae: { name: "Mae" } },
+    nodes: {
+      a: {
+        id: "a",
+        steps: [
+          { kind: "say", text: "one" },
+          { kind: "say", speaker: "mae", text: "two" },
+          // Nothing selectable: the runner passes over it.
+          ...(passedOver
+            ? [
+                {
+                  kind: "choice" as const,
+                  options: [{ text: "never", condition: "false" }],
+                },
+              ]
+            : []),
+          { kind: "choice", options: [{ text: "ok" }] },
+          { kind: "choice", options: [{ text: "again" }] },
+        ],
+      },
+    },
+  });
+
+  it("onChoice gets the say reached right before it, shown or skipped", async () => {
+    for (const mode of ["play", "skip"] as const) {
+      const rec = makeRecorder();
+      const runner = makeRunner(script(false), rec.handlers);
+      runner.start(); // "one"
+      if (mode === "play") {
+        runner.advance(); // "two"
+        runner.advance();
+      } else {
+        await runner.skip(); // passes over "two"
+      }
+      await flush();
+      expect(rec.choiceSets).toHaveLength(1);
+      const before = rec.choiceSets[0]!.lineBefore;
+      expect(before?.step.text).toBe("two");
+      expect(before?.speaker?.name).toBe("Mae");
+    }
+  });
+
+  it("is undefined after another choice, shown or passed over", async () => {
+    const rec = makeRecorder();
+    const runner = makeRunner(script(true), rec.handlers);
+    runner.start();
+    runner.advance();
+    runner.advance(); // passes over "never", stops at "ok"
+    await flush();
+    expect(rec.choiceSets[0]!.step.options[0]!.text).toBe("ok");
+    expect(rec.choiceSets[0]!.lineBefore).toBeUndefined();
+    await runner.choose(0);
+    await flush();
+    expect(rec.choiceSets[1]!.step.options[0]!.text).toBe("again");
+    expect(rec.choiceSets[1]!.lineBefore).toBeUndefined();
   });
 });
 

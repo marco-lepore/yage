@@ -165,7 +165,16 @@ Step kinds: `say` | `choice` | `command` | `goto` | `select` | `detour` |
 - `SayStep`: `text` (a `DialogueText`), `expressions?`, `speaker?`, `expression?`,
   `speed?`, `autoAdvance?` (seconds), `commands?`, `view?`, `meta?`, `voice?`.
 - `ChoiceStep`: `text?` (prompt, a `DialogueText`), `expressions?`, `speaker?`,
-  `options`, `view?`, `meta?`.
+  `options`, `view?`, `meta?`. With no `text`, a choice right after a `say`
+  whose `meta.lastline` is `true` keeps that line on screen as its prompt: the
+  text and chrome stay as the line left them, and `ChoiceContext.prompt`,
+  `speaker` and `view` (unless the choice sets one) come from the line. The
+  line plays once, with its voice, markers and `onLine`; `skip()` while it is still typing finishes it first (its remaining markers fire with `viaSkip`), then opens the options. After `skip()` passed
+  over that line, the choice shows it whole as its prompt, without its pauses,
+  markers, voice or `onLine`. Only the `say` the run reached right before the
+  choice counts: one followed by a choice that was shown or had no selectable
+  option is not kept. (`RunnerHandlers.onChoice` receives that line as its
+  fourth argument, `lineBefore: LineBefore | undefined`.)
 - `ChoiceOption`: `text` (a `DialogueText`), `expressions?`, `target?`,
   `condition?`, `once?`, `presentation?` (`"hidden"` default | `"disabled"`),
   `disabledReason?` (a `DialogueText`), `commands?`, `meta?`.
@@ -1338,7 +1347,7 @@ compiles and `baseLanguage` is `"en"`.
 | `{$expr}` in a line / option                                        | `{0}`-style token + `expressions`                                                                                                                                                                                                     |
 | `#line:abc`                                                         | text `{ key: "line:abc", fallback }`; the string lands in `catalogs[baseLanguage]`                                                                                                                                                    |
 | `#view:` `#voice:` `#expression:` `#speed:` `#auto:`                | the say step's `view` / `voice` / `expression` (the line-initial face) / `speed` / `autoAdvance`                                                                                                                                      |
-| other hashtags                                                      | `meta` (`#k:v` → `meta.k`, `#flag` → `true`); the line before an option group also gets `meta.lastline`                                                                                                                               |
+| other hashtags                                                      | `meta` (`#k:v` → `meta.k`, `#flag` → `true`); the line before an option group also gets `meta.lastline`, so it stays on screen with the options                                                                                       |
 | `-> Option <<if c>>`                                                | `choice` option with `condition` (hidden when false; `#disabled` shows it greyed); no option available → continue after the group; a `Name:` prefix → `meta.character`                                                                |
 | `<<if>>` / `<<elseif>>` / `<<else>>`                                | conditional jumps                                                                                                                                                                                                                     |
 | `<<set $x to e>>`, `+= -= *= /= %=`                                 | built-in `set`                                                                                                                                                                                                                        |

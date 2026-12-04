@@ -726,7 +726,8 @@ Some hashtags on a line set how it plays: `#view:bubble`, `#voice:clip_id`,
 `#auto:2` (auto-advance after 2 seconds). Other hashtags land in
 the line's `meta` (`#portrait:mae_happy` → `meta.portrait`), where the
 [presenters read them](#per-line-position-and-in-box-avatars-meta). The line just
-before a group of options also gets `meta.lastline`.
+before a group of options also gets `meta.lastline`, and stays on screen with
+the options.
 
 Markup follows Yarn Spinner's runtime: `[pause=500/]` waits 500 milliseconds (a
 decimal such as `[pause=0.5/]` is seconds), a self-closing marker swallows one

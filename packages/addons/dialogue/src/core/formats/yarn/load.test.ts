@@ -18,6 +18,7 @@ import type {
   ParsedText,
   VariableStorage,
 } from "../../types.js";
+import type { RevealBeat } from "../../LineReveal.js";
 import { loadYarn, type YarnScript } from "./load.js";
 import { DialogueYarnError } from "./parse.js";
 
@@ -60,15 +61,22 @@ interface Harness {
   /** `Speaker: text` lines, `? a | b` menus, and `<<command args>>`. */
   readonly transcript: string[];
   readonly parsed: ParsedText[];
+  /** Names of the inline markers that reached `onRevealMarker`, in order. */
+  readonly markers: string[];
+  /** The prompt text each choice menu was presented with. */
+  readonly prompts: string[];
   rows: readonly PresentedChoice[];
 }
 
 function harness(opts: RunOptions = {}): Harness {
   let onReveal: (() => void) | undefined;
+  let onBeat: ((beat: RevealBeat) => void) | undefined;
   const h: Harness = {
     session: undefined!,
     transcript: [],
     parsed: [],
+    markers: [],
+    prompts: [],
     rows: [],
   };
   const text: TextChannel = {
@@ -76,6 +84,11 @@ function harness(opts: RunOptions = {}): Harness {
       h.parsed.push(line.text);
       const body = line.text.runs.map((r) => r.text).join("");
       h.transcript.push(line.speaker ? `${line.speaker.name}: ${body}` : body);
+      // A typewriter reveals the whole line at once: every marker fires.
+      for (const token of line.text.tokens) {
+        if (token.kind === "marker")
+          onBeat?.({ kind: "marker", marker: token, viaSkip: false });
+      }
       onReveal?.();
     },
     replaceVisible() {},
@@ -89,12 +102,15 @@ function harness(opts: RunOptions = {}): Harness {
     setRevealListener(listener) {
       onReveal = listener;
     },
-    setBeatListener() {},
+    setBeatListener(listener) {
+      onBeat = listener;
+    },
   };
   const choices: ChoiceChannel = {
     update() {},
-    present(rows) {
+    present(rows, context) {
       h.rows = rows;
+      h.prompts.push(context?.prompt?.runs.map((r) => r.text).join("") ?? "");
       h.transcript.push(
         `? ${rows.map((r) => (r.disabled ? `(${r.label})` : r.label)).join(" | ")}`,
       );
@@ -117,6 +133,7 @@ function harness(opts: RunOptions = {}): Harness {
       commands: { ...handled, ...opts.commands },
       i18n: opts.i18n,
       random: opts.random ?? fixedRandom(0),
+      onRevealMarker: (marker) => h.markers.push(marker.name),
       onCommand: (cmd) =>
         h.transcript.push(`<<${[cmd.type, ...(cmd.args ?? [])].join(" ")}>>`),
     },
@@ -669,8 +686,35 @@ describe("loadYarn — tags, markup, and metadata", () => {
   it("the line right before options gets meta.lastline", () => {
     const yarn = loadYarn(start("Well?\n-> A\n-> B"));
     expect(yarn.nodes["Start"]!.steps[0]).toMatchObject({
+      kind: "say",
+      text: "Well?",
       meta: { lastline: true },
     });
+    expect(yarn.nodes["Start"]!.steps[1]).not.toHaveProperty("text");
+  });
+
+  it("the line before options plays once and stays as the options' prompt", async () => {
+    const yarn = loadYarn(
+      start("Mae: Tea [sfx=bell/]now? #voice:vo_1\n-> Yes\n-> No\nBye."),
+    );
+    const h = await run(yarn, ["No"]);
+    expect(h.transcript).toEqual(["Mae: Tea now?", "? Yes | No", "Bye."]);
+    expect(h.markers).toEqual(["sfx"]);
+    expect(h.prompts[0]).toBe("Tea now?");
+  });
+
+  it("skip() reaches the options with their question, without its effects", async () => {
+    const h = harness();
+    h.session.play(
+      loadYarn(start("Hello.\nMae: Tea [sfx=bell/]now?\n-> Yes\n-> No")),
+    );
+    await settle();
+    h.session.skip();
+    await settle();
+    expect(h.session.isChoosing()).toBe(true);
+    expect(h.transcript).toEqual(["Hello.", "Mae: Tea now?", "? Yes | No"]);
+    expect(h.markers).toEqual([]);
+    expect(h.prompts).toEqual(["Tea now?"]);
   });
 
   it("markup follows Yarn's runtime: pauses in ms, one space trimmed after a marker", async () => {
