@@ -11,7 +11,7 @@ import type {
 
 /** A mock scene carrying a `lighting` property. */
 function sceneWith(
-  lighting: SceneLightingOptions,
+  lighting: true | SceneLightingOptions,
   name?: string,
 ): ReturnType<typeof createMockScene> {
   const mock = createMockScene(name);
@@ -34,6 +34,30 @@ function options(
 }
 
 describe("LightingWorldManager", () => {
+  it("lights a `true` scene with the defaults and an options object with its overrides", () => {
+    const bounce = { strength: 0.4, radius: 18 };
+    const backend: LightingRendererFactory = () => ({
+      render: vi.fn(),
+      destroy: vi.fn(),
+    });
+    const overlay = vi.fn(backend);
+    const glow = vi.fn(backend);
+    const manager = new LightingWorldManager(
+      {} as RendererPlugin,
+      options(overlay, { renderers: { overlay, glow }, bounce }),
+    );
+    const lit = sceneWith(true, "lit").scene;
+    const own = sceneWith({ renderer: "glow", bounce: null }, "own").scene;
+
+    expect(manager.getOrCreateWorld(lit)).toBeDefined();
+    expect(manager.getOrCreateWorld(own)).toBeDefined();
+
+    expect(overlay).toHaveBeenCalledTimes(1);
+    expect(overlay.mock.calls[0]?.[0]).toMatchObject({ scene: lit, bounce });
+    expect(glow).toHaveBeenCalledTimes(1);
+    expect(glow.mock.calls[0]?.[0]).toMatchObject({ scene: own, bounce: null });
+  });
+
   it("creates nothing for a scene that declares no lighting", () => {
     const { scene } = createMockScene();
     const factory = vi.fn(
@@ -50,7 +74,7 @@ describe("LightingWorldManager", () => {
   });
 
   it("returns the same query-only world for repeated scene lookups", () => {
-    const { scene } = sceneWith({});
+    const { scene } = sceneWith(true);
     const manager = new LightingWorldManager(
       {} as RendererPlugin,
       options(null, { ambient: { level: 0.25 } }),
@@ -64,7 +88,7 @@ describe("LightingWorldManager", () => {
   });
 
   it("creates and destroys one renderer with the scene world", () => {
-    const { scene } = sceneWith({});
+    const { scene } = sceneWith(true);
     const renderer = {} as RendererPlugin;
     const destroy = vi.fn();
     const backend: LightingRenderer = {
@@ -90,7 +114,7 @@ describe("LightingWorldManager", () => {
   });
 
   it("hands the configured bounce to a scene that sets none", () => {
-    const { scene } = sceneWith({});
+    const { scene } = sceneWith(true);
     const renderer = {} as RendererPlugin;
     const factory = vi.fn(() => ({ render: vi.fn(), destroy: vi.fn() }));
     const bounce = { strength: 0.4, radius: 24 };
@@ -216,7 +240,7 @@ describe("LightingWorldManager", () => {
   });
 
   it("rejects a renderer factory that returns no backend", () => {
-    const { scene } = sceneWith({});
+    const { scene } = sceneWith(true);
     const factory = vi.fn(() => undefined as unknown as LightingRenderer);
     const manager = new LightingWorldManager(
       {} as RendererPlugin,
@@ -230,8 +254,8 @@ describe("LightingWorldManager", () => {
   });
 
   it("destroys every world before rethrowing the first teardown error", () => {
-    const first = sceneWith({}, "first").scene;
-    const second = sceneWith({}, "second").scene;
+    const first = sceneWith(true, "first").scene;
+    const second = sceneWith(true, "second").scene;
     const firstDestroy = vi.fn(() => {
       throw new Error("first teardown failed");
     });
