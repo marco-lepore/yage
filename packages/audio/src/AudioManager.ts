@@ -10,9 +10,13 @@ import {
   type SoundMetadata,
 } from "./assets.js";
 import { AudioTimeline } from "./AudioTimeline.js";
-import { automationTiming } from "./internal/Automation.js";
+import {
+  assertExponentialRamp,
+  automationTiming,
+} from "./internal/Automation.js";
 import {
   assertFadeDuration,
+  assertGain,
   assertPan,
   assertPositive,
   assertSpeed,
@@ -47,9 +51,13 @@ interface ChannelState {
   paused: boolean;
   pauseAt: number | undefined;
   parent: string | undefined;
+  /** The volume fader; voices and child channels connect here. */
   node: GainNode;
+  /** The authored gain node, created once the channel's gain leaves 1. */
+  gainNode: GainNode | undefined;
   mute: GainNode;
   automation: AudioTimeline;
+  gain: AudioTimeline;
   handles: Set<SoundHandle>;
   shared: Map<string, SharedPlaybackState>;
   pauseListeners: Set<(paused: boolean) => void>;
@@ -67,6 +75,7 @@ export class AudioManager {
   private readonly _random: RandomService;
   private readonly master: GainNode;
   private _masterVolume: number;
+  private readonly masterGain: number;
   private _autoPause: boolean;
   private hostActive = true;
   private holding = false;
@@ -110,19 +119,23 @@ export class AudioManager {
       throw new Error(
         "AudioManager: tickInterval must be shorter than lookahead.",
       );
-    const definitions = {
+    const definitions: Record<string, ChannelConfig> = {
       sfx: { volume: 1 },
       music: { volume: 0.7 },
       ...config.channels,
     };
-    for (const [name, definition] of Object.entries(definitions))
+    for (const [name, definition] of Object.entries(definitions)) {
       assertVolume(`AudioManager channel ${name}`, definition.volume ?? 1);
+      assertGain(`AudioManager channel ${name}`, definition.gain ?? 1);
+    }
+    this.masterGain = config.master?.gain ?? 1;
+    assertGain("AudioManager.master", this.masterGain);
     this._random = random;
     this._masterVolume = config.masterVolume ?? 1;
     this._autoPause = config.autoPause ?? true;
     context.addEventListener("statechange", this.onStateChange);
     this.master = context.createGain();
-    this.master.gain.value = this._masterVolume;
+    this.master.gain.value = this._masterVolume * this.masterGain;
     this.master.connect(context.destination);
     for (const [name, definition] of Object.entries(definitions))
       this.createChannel(name, definition);
@@ -142,7 +155,22 @@ export class AudioManager {
   set masterVolume(volume: number) {
     assertVolume("AudioManager.masterVolume", volume);
     this._masterVolume = volume;
-    this.master.gain.setValueAtTime(volume, this.currentTime);
+    this.master.gain.setValueAtTime(volume * this.masterGain, this.currentTime);
+  }
+  /**
+   * Seconds between the audio clock and the speakers, as the browser reports
+   * it: `AudioContext.outputLatency`, else `baseLatency`, else 0. An offline
+   * render reports 0. Add it to `currentTime` to line a visual up with what
+   * the player hears.
+   */
+  get outputLatency(): number {
+    const context = this.context as Partial<AudioContext>;
+    const reported = context.outputLatency;
+    if (reported !== undefined && Number.isFinite(reported) && reported >= 0)
+      return reported;
+    const base = context.baseLatency;
+    if (base !== undefined && Number.isFinite(base) && base >= 0) return base;
+    return 0;
   }
   /**
    * Pause all audio while the host is inactive (`Host.active` is `false`): the
@@ -258,7 +286,8 @@ export class AudioManager {
   }
   /**
    * Add a channel, optionally mixed through an existing `parent` channel.
-   * Throws for an empty or existing name or an unknown parent.
+   * Throws for an empty or existing name, an unknown parent, or a volume or
+   * gain out of range.
    */
   createChannel(name: string, config: ChannelConfig = {}): void {
     this.assertActive();
@@ -268,6 +297,8 @@ export class AudioManager {
       );
     const volume = config.volume ?? 1;
     assertVolume("AudioManager.createChannel", volume);
+    const gain = config.gain ?? 1;
+    assertGain("AudioManager.createChannel", gain);
     const parent =
       config.parent === undefined
         ? undefined
@@ -281,18 +312,22 @@ export class AudioManager {
     node.gain.value = volume;
     node.connect(mute);
     mute.connect(parent?.node ?? this.master);
-    this._channels.set(name, {
+    const state: ChannelState = {
       parent: config.parent,
       node,
+      gainNode: undefined,
       mute,
       automation: new AudioTimeline(volume),
+      gain: new AudioTimeline(gain),
       muted: false,
       paused: false,
       pauseAt: undefined,
       handles: new Set(),
       shared: new Map(),
       pauseListeners: new Set(),
-    });
+    };
+    if (gain !== 1) this.ensureGainNode(state);
+    this._channels.set(name, state);
     this.reconcilePauses();
   }
   /** Observe effective channel pause, including parent pause. Called immediately and on changes. */
@@ -313,8 +348,7 @@ export class AudioManager {
     this.stopChannel(name);
     for (const [key, channel] of [...this._channels].reverse())
       if (this.belongsTo(key, name)) {
-        channel.node.disconnect();
-        channel.mute.disconnect();
+        disconnectChannel(channel);
         this._channels.delete(key);
       }
   }
@@ -328,25 +362,67 @@ export class AudioManager {
     options?: AudioAutomationOptions,
   ): void {
     assertVolume("AudioManager.setChannelVolume", volume);
-    const { at, duration, curve } = automationTiming(
+    const timing = automationTiming(
       "AudioManager.setChannelVolume",
       this.currentTime,
       options,
     );
+    const existing = this._channels.get(name);
+    assertExponentialRamp(
+      "AudioManager.setChannelVolume",
+      timing,
+      this.rampStart(existing, existing?.automation, timing, 1),
+      volume,
+    );
     const state = this._ensureChannel(name);
-    const effectiveAt =
-      state.pauseAt === undefined
-        ? at
-        : at - (this.currentTime - state.pauseAt);
-    state.automation.set(volume, effectiveAt, duration, curve);
-    state.automation.prune(state.pauseAt ?? this.currentTime);
-    if (state.pauseAt === undefined)
-      state.automation.apply(state.node.gain, this.currentTime);
+    this.automateChannel(
+      state,
+      state.automation,
+      state.node.gain,
+      volume,
+      timing,
+    );
   }
   /** The channel's current volume. Unknown channels report 1; reading does not create them. */
   getChannelVolume(name: string): number {
     const state = this._channels.get(name);
     return state?.automation.valueAt(state.pauseAt ?? this.currentTime) ?? 1;
+  }
+  /**
+   * Set a channel's authored gain, a linear trim from 0 to 16 (+24 dB) applied
+   * with its volume, now or ramped with automation options. Volume is the
+   * player's 0–1 setting; gain is the level the game's mix gives the channel.
+   * Creates an unknown channel. A paused channel keeps the ramp for when it
+   * resumes.
+   */
+  setChannelGain(
+    name: string,
+    gain: number,
+    options?: AudioAutomationOptions,
+  ): void {
+    assertGain("AudioManager.setChannelGain", gain);
+    const timing = automationTiming(
+      "AudioManager.setChannelGain",
+      this.currentTime,
+      options,
+    );
+    const existing = this._channels.get(name);
+    assertExponentialRamp(
+      "AudioManager.setChannelGain",
+      timing,
+      this.rampStart(existing, existing?.gain, timing, 1),
+      gain,
+    );
+    const state = this._ensureChannel(name);
+    // A channel without a gain node is at unity gain, so 1 changes nothing.
+    if (!state.gainNode && gain === 1) return;
+    const gainNode = this.ensureGainNode(state);
+    this.automateChannel(state, state.gain, gainNode.gain, gain, timing);
+  }
+  /** The channel's current authored gain. Unknown channels report 1; reading does not create them. */
+  getChannelGain(name: string): number {
+    const state = this._channels.get(name);
+    return state?.gain.valueAt(state.pauseAt ?? this.currentTime) ?? 1;
   }
   /** Silence a channel without changing its volume. */
   muteChannel(name: string): void {
@@ -433,6 +509,7 @@ export class AudioManager {
       channels: channels.map(([name, c]) => ({
         name,
         volume: this.getChannelVolume(name),
+        gain: this.getChannelGain(name),
         muted: c.muted,
         paused: c.paused,
         voices: c.handles.size,
@@ -494,10 +571,7 @@ export class AudioManager {
     this.schedulers.clear();
     this.unlockListeners.clear();
     this.context.removeEventListener("statechange", this.onStateChange);
-    for (const state of this._channels.values()) {
-      state.node.disconnect();
-      state.mute.disconnect();
-    }
+    for (const state of this._channels.values()) disconnectChannel(state);
     this._channels.clear();
     this.master.disconnect();
     this.disposed = true;
@@ -548,19 +622,82 @@ export class AudioManager {
     }
     return false;
   }
+  /**
+   * Create the channel's gain node between its fader and its mute, holding
+   * its gain automation. Returns the existing one.
+   */
+  private ensureGainNode(state: ChannelState): GainNode {
+    if (state.gainNode) return state.gainNode;
+    const gainNode = this.context.createGain();
+    state.node.disconnect(state.mute);
+    state.node.connect(gainNode);
+    gainNode.connect(state.mute);
+    state.gainNode = gainNode;
+    if (state.pauseAt === undefined)
+      state.gain.apply(gainNode.gain, this.currentTime);
+    else
+      gainNode.gain.setValueAtTime(
+        state.gain.valueAt(state.pauseAt),
+        this.currentTime,
+      );
+    return gainNode;
+  }
+  /**
+   * The value a channel control ramps from at `timing.at`: where its
+   * timeline stands at that time (relative to a pause), or `fallback` for a
+   * control that does not exist yet.
+   */
+  private rampStart(
+    state: ChannelState | undefined,
+    timeline: AudioTimeline | undefined,
+    timing: { at: number },
+    fallback: number,
+  ): number {
+    if (!state || !timeline) return fallback;
+    const at =
+      state.pauseAt === undefined
+        ? timing.at
+        : timing.at - (this.currentTime - state.pauseAt);
+    return timeline.valueAt(at);
+  }
+  /**
+   * Write `value` into one of the channel's automated controls. A paused
+   * channel books it relative to where its automation stopped.
+   */
+  private automateChannel(
+    state: ChannelState,
+    timeline: AudioTimeline,
+    param: AudioParam,
+    value: number,
+    timing: ReturnType<typeof automationTiming>,
+  ): void {
+    const { at, duration, curve } = timing;
+    const effectiveAt =
+      state.pauseAt === undefined
+        ? at
+        : at - (this.currentTime - state.pauseAt);
+    timeline.set(value, effectiveAt, duration, curve);
+    timeline.prune(state.pauseAt ?? this.currentTime);
+    if (state.pauseAt === undefined) timeline.apply(param, this.currentTime);
+  }
   private reconcilePauses(): void {
     for (const [name, state] of this._channels) {
       const paused = this.isChannelPaused(name);
       const changed = paused !== (state.pauseAt !== undefined);
       if (paused && state.pauseAt === undefined) {
         state.pauseAt = this.currentTime;
-        const value = state.automation.valueAt(this.currentTime);
-        state.node.gain.cancelScheduledValues(this.currentTime);
-        state.node.gain.setValueAtTime(value, this.currentTime);
+        for (const [timeline, param] of automatedParams(state)) {
+          const value = timeline.valueAt(this.currentTime);
+          param.cancelScheduledValues(this.currentTime);
+          param.setValueAtTime(value, this.currentTime);
+        }
       } else if (!paused && state.pauseAt !== undefined) {
-        state.automation.shift(state.pauseAt, this.currentTime - state.pauseAt);
+        const delta = this.currentTime - state.pauseAt;
+        for (const [timeline, param] of automatedParams(state)) {
+          timeline.shift(state.pauseAt, delta);
+          timeline.apply(param, this.currentTime);
+        }
         state.pauseAt = undefined;
-        state.automation.apply(state.node.gain, this.currentTime);
       }
       for (const handle of state.handles) handle._setChannelPaused(paused);
       if (changed)
@@ -734,6 +871,21 @@ export class AudioManager {
   }
 }
 
+/** Each automated control of a channel with the parameter it drives. */
+function automatedParams(
+  state: ChannelState,
+): Array<readonly [AudioTimeline, AudioParam]> {
+  const params: Array<readonly [AudioTimeline, AudioParam]> = [
+    [state.automation, state.node.gain],
+  ];
+  if (state.gainNode) params.push([state.gain, state.gainNode.gain]);
+  return params;
+}
+function disconnectChannel(state: ChannelState): void {
+  state.node.disconnect();
+  state.gainNode?.disconnect();
+  state.mute.disconnect();
+}
 function validatePlay(options: AudioPlayOptions, duration: number): void {
   assertVolume("AudioManager.play.volume", options.volume ?? 1);
   assertSpeed("AudioManager.play.speed", options.speed ?? 1);

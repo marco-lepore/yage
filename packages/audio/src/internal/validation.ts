@@ -35,3 +35,21 @@ export function assertPan(context: string, value: number): void {
       `${context}: pan must be finite and from -1 to 1, got ${value}.`,
     );
 }
+/** Throw unless `value` is finite and from `min` to `max`, naming `name`. */
+export function assertRange(
+  context: string,
+  name: string,
+  value: number,
+  min: number,
+  max: number,
+): void {
+  if (!Number.isFinite(value) || value < min || value > max)
+    throw new Error(
+      `${context}: ${name} must be a finite number from ${min} to ${max}, got ${value}.`,
+    );
+}
+/** Largest authored channel or master gain: +24 dB. */
+export const MAX_GAIN = 16;
+export function assertGain(context: string, value: number): void {
+  assertRange(context, "gain", value, 0, MAX_GAIN);
+}

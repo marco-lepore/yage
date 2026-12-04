@@ -97,7 +97,12 @@ export class FakeNode {
     this.connections.push(node);
     return node;
   }
-  disconnect(): void {
+  disconnect(node?: FakeNode): void {
+    if (node) {
+      const index = this.connections.indexOf(node);
+      if (index >= 0) this.connections.splice(index, 1);
+      return;
+    }
     this.disconnected = true;
     this.connections.length = 0;
   }
