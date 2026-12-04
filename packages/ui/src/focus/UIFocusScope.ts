@@ -1,5 +1,6 @@
-import { devWarn } from "@yagejs/core";
+import { devWarn, getPointerConsumePolicy, isDev } from "@yagejs/core";
 import type { DisplayContainer } from "@yagejs/renderer";
+import type { FederatedPointerEvent } from "pixi.js";
 import type { Node as YogaNode } from "yoga-layout";
 import { clearConsumeInput, createPointerBlocker } from "../consume-input.js";
 import { runUICallback } from "../error-boundary.js";
@@ -124,6 +125,34 @@ function emptyRect(): Rect {
 function clipsHitTest(container: DisplayContainer): boolean {
   const mask = container.mask;
   return mask !== undefined && mask !== null;
+}
+
+/** Events that only a control taking presses listens for. */
+const PRESS_EVENTS = ["pointerup", "pointertap", "click"] as const;
+
+/**
+ * The container on `hit`'s parent chain that listens for a press, or `null`.
+ * Every UI element listens for `pointerdown` to ask for focus, so on a UI
+ * element (one carrying a consume policy) only a release or a tap counts. A
+ * plain display object's own `pointerdown` listener counts too.
+ */
+function pressTarget(hit: DisplayContainer): DisplayContainer | null {
+  for (
+    let node: DisplayContainer | null = hit;
+    node !== null;
+    node = node.parent
+  ) {
+    for (const type of PRESS_EVENTS) {
+      if (node.listenerCount(type) > 0) return node;
+    }
+    if (
+      getPointerConsumePolicy(node) === undefined &&
+      node.listenerCount("pointerdown") > 0
+    ) {
+      return node;
+    }
+  }
+  return null;
 }
 
 /** Where a pointer blocker hangs: inside `parent`, directly under `below`. */
@@ -316,6 +345,7 @@ export class UIFocusScope {
   private readonly _warnedRoles = new Set<FocusRole>();
   private readonly _warnedIds = new Set<string>();
   private _refusedFocusWarned = false;
+  private _swallowedPressWarned = false;
 
   /** @internal */
   constructor(host: UIFocusScopeHost, options: UIFocusScopeOptions) {
@@ -609,7 +639,7 @@ export class UIFocusScope {
       this._blocker?.removeFromParent();
       return;
     }
-    const blocker = this._blocker ?? createPointerBlocker();
+    const blocker = this._blocker ?? this._createBlocker();
     this._blocker = blocker;
     const { parent, below } = this._blockerSeat();
     const children = parent.children;
@@ -624,6 +654,72 @@ export class UIFocusScope {
       blocker,
       below === null ? 0 : parent.children.indexOf(below),
     );
+  }
+
+  /**
+   * Build the blocker, marked as claiming the pointer for this scope's host
+   * so the Inspector's hit test can report it. In development it also warns,
+   * once, when it swallows a press that a control outside the scope would
+   * otherwise have taken.
+   */
+  private _createBlocker(): DisplayContainer {
+    const blocker = createPointerBlocker(this.host.displayObject);
+    if (isDev()) {
+      blocker.on("pointerdown", (event: FederatedPointerEvent) => {
+        this._checkSwallowedPress(blocker, event);
+      });
+    }
+    return blocker;
+  }
+
+  /**
+   * Hit-test the press again with the blocker out of the way. A control
+   * outside this scope that listens for a press is one the press would have
+   * reached. That is what modal is for when the scope is a dialog over a
+   * menu, and an accident when it is a choice row beside other controls, so
+   * the warning says both.
+   */
+  private _checkSwallowedPress(
+    blocker: DisplayContainer,
+    event: FederatedPointerEvent,
+  ): void {
+    if (this._swallowedPressWarned) return;
+    const previous = blocker.eventMode;
+    let hit: DisplayContainer | null;
+    blocker.eventMode = "none";
+    try {
+      hit = event.manager.hitTest(event.global.x, event.global.y);
+    } finally {
+      blocker.eventMode = previous ?? "static";
+    }
+    if (hit === null || this._hostContains(hit)) return;
+    const control = pressTarget(hit);
+    if (control === null) return;
+    this._swallowedPressWarned = true;
+    const name =
+      control.label !== "" && control.label !== undefined
+        ? ` "${control.label}"`
+        : "";
+    devWarn(
+      `UIFocusScope: a modal scope took a press at (${Math.round(event.global.x)}, ` +
+        `${Math.round(event.global.y)}) that would have reached the control${name} ` +
+        "outside it. If that control should stay usable while the scope reads " +
+        "input, give the scope `modal: false`. A scope meant to block it, such " +
+        "as a dialog over a menu, can ignore this.",
+    );
+  }
+
+  /** Whether `container` hangs under this scope's host. */
+  private _hostContains(container: DisplayContainer): boolean {
+    const host = this.host.displayObject;
+    for (
+      let node: DisplayContainer | null = container;
+      node !== null;
+      node = node.parent
+    ) {
+      if (node === host) return true;
+    }
+    return false;
   }
 
   /**

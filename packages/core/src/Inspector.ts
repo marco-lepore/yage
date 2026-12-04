@@ -4,6 +4,7 @@ import { Component } from "./Component.js";
 import { Scene } from "./Scene.js";
 import { Vec2 } from "./Vec2.js";
 import { StateMachine } from "./StateMachine.js";
+import { getPointerConsumeOwner } from "./ui-consume-registry.js";
 import type { SceneManager } from "./SceneManager.js";
 import type { GameLoop } from "./GameLoop.js";
 import type { EventBus, EngineEvents } from "./EventBus.js";
@@ -167,6 +168,13 @@ export interface InspectorPointerHit {
   point: { x: number; y: number };
   /** Whether the hit chain crosses a pointer-consume surface. */
   consumed: boolean;
+  /**
+   * `null` unless the point landed on a surface that blocks the pointer on
+   * behalf of another element (marked with an `owner` through
+   * `markPointerConsumeContainer`). Then `owner` is that element's
+   * user-interface node, or `null` when it is not a node.
+   */
+  blocker: { owner: { id: string; type: string } | null } | null;
 }
 
 /** One user-interface element, paired with the snapshot identity it carries. */
@@ -2300,7 +2308,15 @@ export class Inspector {
       )
       .filter((entry) => entry !== undefined)
       .map((entry) => ({ id: entry.id, type: entry.type }));
-    return { path, point, consumed: found?.consumed ?? false };
+    const first = found?.path[0];
+    const owner =
+      first === undefined ? undefined : getPointerConsumeOwner(first);
+    let blocker: InspectorPointerHit["blocker"] = null;
+    if (owner !== undefined) {
+      const host = index.find((entry) => entry.displayObject === owner);
+      blocker = { owner: host ? { id: host.id, type: host.type } : null };
+    }
+    return { path, point, consumed: found?.consumed ?? false, blocker };
   }
 
   private dispatchPointer(

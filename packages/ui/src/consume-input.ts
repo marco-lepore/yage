@@ -40,11 +40,16 @@ const EVERYWHERE = { contains: (): boolean => true };
  *
  * The consume mark is the blocker's own, so a press on the swallowed area is
  * claimed for the UI even inside a container that opted out of consuming
- * input.
+ * input. It names `owner`, the container the blocker claims the pointer for,
+ * which the Inspector's pointer hit reports. {@link clearConsumeInput}
+ * removes the mark, owner included.
  */
-export function createPointerBlocker(): DisplayContainer {
+export function createPointerBlocker(
+  owner: DisplayContainer,
+): DisplayContainer {
   const blocker = new Container();
   blocker.hitArea = EVERYWHERE;
-  applyConsumeInput(blocker, true);
+  blocker.eventMode = "static";
+  markPointerConsumeContainer(blocker, true, { owner });
   return blocker;
 }

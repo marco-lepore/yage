@@ -1,4 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  Container,
+  EventBoundary,
+  extensions,
+  FederatedContainer,
+} from "pixi.js";
+import Yoga from "yoga-layout";
+import { setYoga } from "../yoga-helpers.js";
+import { UIPanel } from "../UIPanel.js";
+import { UIButton } from "../UIButton.js";
 import { isPointerConsumeContainer } from "@yagejs/core";
 import { MockContainer } from "../test-helpers.js";
 import type { FocusDirection, UIFocusScopeOptions } from "../types.js";
@@ -16,6 +26,8 @@ import {
   column,
   scopeOver,
 } from "./test-nodes.js";
+
+const noop = (): void => {};
 
 /** A scope over `count` rows that already reads `input`. */
 function drivenColumn(
@@ -542,6 +554,98 @@ describe("UIFocusScope pointer ownership", () => {
     scope._destroy();
     expect(blockersUnder(seat)).toEqual([]);
     expect(blocker.destroyed).toBe(true);
+  });
+
+  describe("a press the blocker swallows", () => {
+    beforeAll(() => {
+      setYoga(Yoga);
+    });
+
+    /**
+     * A bar holding a button, and a small dialog with a modal scope reading
+     * input, drawn after the bar. Real panels, a real blocker and Pixi's own
+     * hit test. No frame is drawn, so Pixi composes no transforms: every box
+     * sits at the origin, and the dialog is kept small so a press on the bar
+     * reaches the blocker rather than the dialog's own box.
+     */
+    function screen(): {
+      boundary: EventBoundary;
+      blocker: Container;
+    } {
+      const stage = new Container();
+      const bar = new UIPanel({ width: 400, height: 40, direction: "row" });
+      bar.addElement(new UIButton({ width: 100, height: 40, onClick: noop }));
+      const dialog = new UIPanel({ width: 10, height: 10 });
+      for (const panel of [bar, dialog]) {
+        panel.yogaNode.calculateLayout(undefined, undefined);
+        panel.applyLayout();
+        stage.addChild(panel.displayObject as Container);
+      }
+      const scope = new UIFocusScope(
+        { displayObject: dialog.displayObject, roots: () => [dialog] },
+        { modal: true },
+      );
+      scope._takeInput(null);
+      const blocker = dialog.displayObject.children.find((child) =>
+        isPointerConsumeContainer(child),
+      ) as Container;
+      return { boundary: new EventBoundary(stage), blocker };
+    }
+
+    beforeAll(() => {
+      // Pixi adds its pointer members to `Container` when a renderer is
+      // built; with none here, install them for the hit test.
+      extensions.mixin(Container, FederatedContainer);
+    });
+
+    /** Press at `(x, y)`: Pixi's hit test picks the target, which hears it. */
+    function press(boundary: EventBoundary, x: number, y: number): void {
+      const target = boundary.hitTest(x, y);
+      target?.emit("pointerdown", {
+        global: { x, y },
+        manager: boundary,
+      } as never);
+    }
+
+    it("warns once in development when the press would have reached a control outside", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { boundary, blocker } = screen();
+      expect(boundary.hitTest(50, 20)).toBe(blocker);
+
+      press(boundary, 50, 20);
+      press(boundary, 60, 20);
+
+      expect(blocker.eventMode).toBe("static");
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = String(warn.mock.calls[0]?.[0]);
+      expect(message).toContain("(50, 20)");
+      expect(message).toContain("`modal: false`");
+      expect(message).toContain("can ignore this");
+      warn.mockRestore();
+    });
+
+    it("stays quiet over empty space of a panel outside the scope", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { boundary, blocker } = screen();
+      expect(boundary.hitTest(300, 20)).toBe(blocker);
+
+      press(boundary, 300, 20);
+      press(boundary, 700, 700);
+
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("adds no listener in a production build", () => {
+      const previous = process.env.NODE_ENV;
+      process.env.NODE_ENV = "production";
+      try {
+        const { blocker } = screen();
+        expect(blocker.listenerCount("pointerdown")).toBe(0);
+      } finally {
+        process.env.NODE_ENV = previous;
+      }
+    });
   });
 
   it("takes modal from a setOptions that names it and keeps it otherwise", () => {

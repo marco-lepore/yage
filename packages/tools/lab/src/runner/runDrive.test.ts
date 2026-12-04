@@ -224,6 +224,7 @@ const POINTER_HIT = {
   path: [{ id: "entity-1:UISurface:0/0", type: "UIButton" }],
   point: { x: 120, y: 60 },
   consumed: true,
+  blocker: null,
 };
 
 function stubAnimationFrames() {

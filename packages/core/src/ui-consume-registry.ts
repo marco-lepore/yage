@@ -5,7 +5,22 @@
  */
 export type PointerConsumePolicy = boolean | "inherit";
 
-const registry = new WeakMap<object, PointerConsumePolicy>();
+/** Options for {@link markPointerConsumeContainer}. */
+export interface PointerConsumeOptions {
+  /**
+   * The display object this surface claims the pointer for, when it blocks
+   * the pointer on another element's behalf. The Inspector's pointer hit
+   * reports it as `blocker`.
+   */
+  owner?: object;
+}
+
+interface Entry {
+  readonly policy: PointerConsumePolicy;
+  readonly owner: object | undefined;
+}
+
+const registry = new WeakMap<object, Entry>();
 
 /**
  * Set a display object's pointer-consumption policy. The renderer resolves
@@ -15,8 +30,9 @@ const registry = new WeakMap<object, PointerConsumePolicy>();
 export function markPointerConsumeContainer(
   container: object,
   policy: PointerConsumePolicy = true,
+  options?: PointerConsumeOptions,
 ): void {
-  registry.set(container, policy);
+  registry.set(container, { policy, owner: options?.owner });
 }
 
 /** Remove this display object's policy, including its UI default. */
@@ -28,10 +44,19 @@ export function unmarkPointerConsumeContainer(container: object): void {
 export function getPointerConsumePolicy(
   container: object,
 ): PointerConsumePolicy | undefined {
-  return registry.get(container);
+  return registry.get(container)?.policy;
 }
 
 /** Whether this display object explicitly consumes input. */
 export function isPointerConsumeContainer(container: object): boolean {
-  return registry.get(container) === true;
+  return registry.get(container)?.policy === true;
+}
+
+/**
+ * The display object a surface claims the pointer for, as passed to
+ * {@link markPointerConsumeContainer}, or `undefined`.
+ * @internal Read by the Inspector's pointer hit.
+ */
+export function getPointerConsumeOwner(container: object): object | undefined {
+  return registry.get(container)?.owner;
 }
