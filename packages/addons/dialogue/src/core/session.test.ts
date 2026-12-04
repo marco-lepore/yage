@@ -684,6 +684,43 @@ describe("DialogueSession — the line before a choice (meta.lastline)", () => {
     });
   }
 
+  for (const owns of [false, true]) {
+    it(`a marker handler that plays another conversation during that finish wins${owns ? " (presenter owns the prompt)" : ""}`, async () => {
+      const other: DialogueScript = {
+        id: "other",
+        start: "x",
+        nodes: { x: { id: "x", steps: [{ kind: "say", text: "Elsewhere." }] } },
+      };
+      let clearedAtPlay = -1;
+      const shown = vi.fn();
+      const h = makeHarness({
+        onRevealMarker: () => {
+          h.session.play(other);
+          clearedAtPlay = h.text.cleared;
+        },
+        onChoiceShown: shown,
+      });
+      h.choices.setOwnsPrompt(owns);
+      const complete = h.text.completeReveal.bind(h.text);
+      h.text.completeReveal = () => {
+        const marker = h.text.presented.at(-1)!.text.tokens[0] as MarkerToken;
+        h.text.fireBeat({ kind: "marker", marker, viaSkip: true });
+        complete();
+      };
+      h.session.play(script());
+      h.session.skip();
+      await flush();
+      await flush();
+      expect(shown).not.toHaveBeenCalled();
+      expect(h.choices.presented).toHaveLength(0);
+      expect(h.session.isChoosing()).toBe(false);
+      expect(h.text.lastText).toBe("Elsewhere.");
+      // Nothing cleared the new run's line after it was presented.
+      expect(h.text.cleared).toBe(clearedAtPlay);
+      expect(h.chrome.presented.at(-1)?.text.runs[0]?.text).toBe("Elsewhere.");
+    });
+  }
+
   it("a presenter that owns the prompt gets the line; its markers fired once, while it played", async () => {
     const onRevealMarker = vi.fn();
     const h = makeHarness({ onRevealMarker });

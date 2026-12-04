@@ -1421,8 +1421,12 @@ export class DialogueSession {
     // finishes a line (remaining markers fire with `viaSkip`), so its options
     // never open under a half-shown question. Mode is already "choosing", so
     // the reveal-complete handler doesn't run the line's hooks again.
+    // A marker handler can stop() or play() another conversation; then this
+    // choice is stale and must not touch the channels.
     if (keptLine && this.channels.text.isRevealing()) {
+      const gen = this.generation;
       this.channels.text.completeReveal();
+      if (gen !== this.generation) return;
     }
     const skippedLine =
       kept && !played
