@@ -207,6 +207,7 @@ describe("duck rule validation", () => {
     [{ source: "nope" }, 'duck "voice-over": unknown source channel "nope"'],
     [{ target: ["music", "nope"] }, 'unknown target channel "nope"'],
     [{ target: [] }, "needs a target channel"],
+    [{ target: "toString" }, 'unknown target channel "toString"'],
     [{ target: "voice/npc" }, "would duck its own trigger"],
     [
       { amountDb: -61 },

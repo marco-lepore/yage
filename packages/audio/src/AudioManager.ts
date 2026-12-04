@@ -211,8 +211,11 @@ export class AudioManager {
     validateDucks(
       "AudioManager.ducks",
       config.ducks ?? [],
-      (name) => name in definitions,
-      (name) => definitions[name]?.parent,
+      (name) => Object.hasOwn(definitions, name),
+      (name) =>
+        Object.hasOwn(definitions, name)
+          ? definitions[name]!.parent
+          : undefined,
     );
     for (const rule of config.ducks ?? [])
       this.duckRules.set(rule.id, createDuckState(rule));
