@@ -122,6 +122,7 @@ vi.mock("@dimforge/rapier2d", () => ({
 }));
 
 import {
+  Engine,
   EngineContext,
   SystemScheduler,
   ErrorBoundary,
@@ -202,6 +203,17 @@ describe("PhysicsPlugin", () => {
         expect(error.message).toContain("@yagejs/physics/testing");
         expect(error.cause).toBe(glueError);
         expect(context.has(PhysicsWorldManagerKey)).toBe(false);
+      });
+
+      it("leaves engine.destroy() working after the check fails", async () => {
+        mocks.MockWorld.snapshot = undefined;
+        const engine = new Engine();
+        engine.use(new PhysicsPlugin());
+
+        await expect(engine.start()).rejects.toThrow(
+          "PhysicsPlugin: the Rapier WebAssembly module did not load correctly",
+        );
+        expect(() => engine.destroy()).not.toThrow();
       });
 
       it("throws when the probe reads no data back", () => {

@@ -25,7 +25,8 @@ const DebugRegistryKey = new ServiceKey<DebugRegistry>("debugRegistry");
  *
  * Per-scene worlds are created in a `beforeEnter` scene hook and destroyed
  * in `afterExit`. Components access the active scene's world via
- * `this.use(PhysicsWorldKey)`. *
+ * `this.use(PhysicsWorldKey)`.
+ *
  * Install throws an authored error when Rapier's WebAssembly module did not
  * load correctly (no `vite-plugin-wasm` in a Vite app, or a Vitest run
  * without `physicsTestConfig()` from `@yagejs/physics/testing`).
@@ -35,7 +36,8 @@ export class PhysicsPlugin implements Plugin {
   readonly version = "3.0.0";
 
   private readonly config: PhysicsConfig | undefined;
-  private manager!: PhysicsWorldManager;
+  // Unset when install threw (the Rapier check failed): onDestroy still runs.
+  private manager: PhysicsWorldManager | undefined;
   private context!: EngineContext;
   private unregisterFacet: (() => void) | undefined;
   private unregisterHooks: (() => void) | null = null;
@@ -48,19 +50,20 @@ export class PhysicsPlugin implements Plugin {
   }
 
   install(context: EngineContext): void {
-    assertRapierReady("PhysicsPlugin");
+    assertRapierReady();
     this.context = context;
-    this.manager = new PhysicsWorldManager(this.config);
-    context.register(PhysicsWorldManagerKey, this.manager);
+    const manager = new PhysicsWorldManager(this.config);
+    this.manager = manager;
+    context.register(PhysicsWorldManagerKey, manager);
 
     const hookRegistry = context.resolve(SceneHookRegistryKey);
     this.unregisterHooks = hookRegistry.register({
       beforeEnter: (scene) => {
-        const world = this.manager.getOrCreateWorld(scene);
+        const world = manager.getOrCreateWorld(scene);
         scene._registerScoped(PhysicsWorldKey, world);
       },
       afterExit: (scene) => {
-        this.manager.destroyWorld(scene);
+        manager.destroyWorld(scene);
       },
     });
   }
@@ -77,8 +80,10 @@ export class PhysicsPlugin implements Plugin {
     this.unregisterFacet = this.context
       .tryResolve(InspectorKey)
       ?.registerFacetContributor(new ColliderFacetContributor());
+    // onStart runs only after install succeeded, so the manager is set.
+    const manager = this.manager!;
     const registry = this.context.tryResolve(DebugRegistryKey);
-    registry?.register(new PhysicsDebugContributor(this.manager));
+    registry?.register(new PhysicsDebugContributor(manager));
   }
 
   onDestroy(): void {
@@ -86,6 +91,6 @@ export class PhysicsPlugin implements Plugin {
     this.unregisterFacet = undefined;
     this.unregisterHooks?.();
     this.unregisterHooks = null;
-    this.manager.destroy();
+    this.manager?.destroy();
   }
 }

@@ -9,9 +9,9 @@ import RAPIER from "@dimforge/rapier2d";
  * runner breaks when it loads the `.wasm` file without the glue it was built
  * against. Without this check the first physics step that touches that path
  * fails inside the glue, with an error such as
- * `getObject(...).now is not a function`.
+ * `getObject(...).now is not a function`. Called by `PhysicsPlugin.install`.
  */
-export function assertRapierReady(context: string): void {
+export function assertRapierReady(): void {
   let reason: string;
   let cause: unknown;
   try {
@@ -25,7 +25,7 @@ export function assertRapierReady(context: string): void {
     reason = error instanceof Error ? error.message : String(error);
   }
   throw new Error(
-    `${context}: the Rapier WebAssembly module did not load correctly (${reason}). ` +
+    `PhysicsPlugin: the Rapier WebAssembly module did not load correctly (${reason}). ` +
       `In a Vite app, add vite-plugin-wasm to vite.config.ts: ` +
       `import wasm from "vite-plugin-wasm" and plugins: [wasm()]. ` +
       `In Vitest, merge physicsTestConfig() from "@yagejs/physics/testing" into vitest.config.ts.`,

@@ -1,11 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@dimforge/rapier2d", async () => {
-  const mod = await import("@dimforge/rapier2d-compat");
-  await mod.default.init();
-  return { default: mod.default };
-});
-
 import { Transform, Vec2, createMockScene } from "@yagejs/core";
 import {
   ColliderComponent,

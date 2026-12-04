@@ -6,6 +6,6 @@ import { assertRapierReady } from "./rapierReady.js";
 // `physicsTestConfig()` does for games.
 describe("assertRapierReady", () => {
   it("passes when the module is loaded", () => {
-    expect(() => assertRapierReady("PhysicsPlugin")).not.toThrow();
+    expect(() => assertRapierReady()).not.toThrow();
   });
 });

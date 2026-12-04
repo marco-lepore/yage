@@ -257,15 +257,20 @@ Tests can run real Rapier physics, so a test can check that a crate lands on
 the floor or that a sensor reports an overlap. Node cannot load the `.wasm`
 file that `@yagejs/physics` imports, so Vitest needs two additions.
 
-Install `@dimforge/rapier2d-compat` as a dev dependency. It is the same Rapier,
-at the same version, with the WebAssembly built into the JavaScript:
+Install `@dimforge/rapier2d-compat` as a dev dependency. It is the same Rapier
+with the WebAssembly built into the JavaScript. Install the version that
+matches the `@dimforge/rapier2d` your `@yagejs/physics` depends on, which
+`npm ls` shows:
 
 ```bash
-npm install -D @dimforge/rapier2d-compat@^0.20.0
+npm ls @dimforge/rapier2d
+npm install -D @dimforge/rapier2d-compat@<that version>
 ```
 
 Then merge `physicsTestConfig()` from `@yagejs/physics/testing` into your
-Vitest config:
+Vitest config. The entry is an ES module, so the config must load as one: give
+the project `"type": "module"` in `package.json`, or name the file
+`vitest.config.mts`.
 
 ```typescript
 // vitest.config.ts

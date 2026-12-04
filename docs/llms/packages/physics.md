@@ -31,14 +31,15 @@ export default defineConfig({
 
 That's all that's required for `@yagejs/physics`. See `examples/vite.config.ts` for the canonical reference config.
 
-`PhysicsPlugin` checks at install, inside `engine.start()`, that Rapier's WebAssembly module loaded correctly. If it did not, install throws `PhysicsPlugin: the Rapier WebAssembly module did not load correctly (<cause>)`, naming `vite-plugin-wasm` for a Vite app and `physicsTestConfig()` for Vitest; the original error is the `cause`. Without the check, the module loads and the first physics step with contacts fails inside Rapier's glue code (`getObject(...).now is not a function`). This happens when the `.wasm` file runs without the JavaScript it was built against, as in a Vitest run that loads `@dimforge/rapier2d` directly.
+`PhysicsPlugin` checks at install, inside `engine.start()`, that Rapier's WebAssembly module loaded correctly. If it did not, install throws `PhysicsPlugin: the Rapier WebAssembly module did not load correctly (<cause>)`, naming `vite-plugin-wasm` for a Vite app and `physicsTestConfig()` for Vitest; the original error is the `cause`. The check fails when the `.wasm` file runs without the JavaScript it was built against, as in a Vitest run that loads `@dimforge/rapier2d` directly.
 
 ## Testing with Vitest
 
-Node cannot load `@dimforge/rapier2d`'s `.wasm` import. `@yagejs/physics/testing` runs real Rapier physics in Vitest: install `@dimforge/rapier2d-compat` (the same Rapier with the WebAssembly inlined, at the version `@yagejs/physics` uses) as a dev dependency, and merge `physicsTestConfig()` into `vitest.config.ts`:
+Node cannot load `@dimforge/rapier2d`'s `.wasm` import. `@yagejs/physics/testing` runs real Rapier physics in Vitest: install `@dimforge/rapier2d-compat` (the same Rapier with the WebAssembly inlined) as a dev dependency, at the version matching the `@dimforge/rapier2d` that `@yagejs/physics` depends on (its optional peer range names it), and merge `physicsTestConfig()` into `vitest.config.ts`. The entry is ESM-only, so the Vitest config must load as an ES module: a project with `"type": "module"`, or a config file named `vitest.config.mts`.
 
 ```bash
-npm install -D @dimforge/rapier2d-compat@^0.20.0
+npm ls @dimforge/rapier2d   # the version to match
+npm install -D @dimforge/rapier2d-compat@<that version>
 ```
 
 ```ts
