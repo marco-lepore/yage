@@ -248,10 +248,12 @@ export class BoxLayout {
     const measured = measureWrappedText(
       text.runs.map((run) => run.text).join(""),
       {
-        fontSize: this.cfg.textSize,
-        lineHeight: this.cfg.lineHeight,
+        style: {
+          fontSize: this.cfg.textSize,
+          lineHeight: this.cfg.lineHeight,
+          ...(font !== undefined ? { fontFamily: font } : {}),
+        },
         wordWrapWidth: this.contentWidth(),
-        ...(font !== undefined ? { fontFamily: font } : {}),
         ...(this.cfg.bitmapFont !== undefined ? { bitmap: true } : {}),
       },
     );

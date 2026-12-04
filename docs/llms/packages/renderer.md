@@ -31,7 +31,7 @@ Every exported field, parameter, and return type across `@yagejs/renderer` (and 
 | `TextStyle`                                    | `TextStyleOptions`                                       | every `style` option                                                               |
 | `TextureRef`                                   | none — `string \| TextureHandle`, a key/handle reference | `SpriteComponent.texture`, `setTexture()`                                          |
 
-The aliases are transparent (`type DisplayContainer = Container`) and provide no encapsulation: `RendererPlugin.application` and every `renderObject` getter return the real Pixi object. Game code never writes to it. `DisplaySystem` writes position, rotation and scale from the entity's `Transform` every frame, and the component re-applies its own `visible` and `alpha` on every change, on activation and on every modifier change, so a write on the Pixi object is lost. Change a visual through its component; a task that needs the Pixi object is a missing component API.
+The aliases are transparent (`type DisplayContainer = Container`) and provide no encapsulation: `RendererPlugin.application` and every `renderObject` getter return the real Pixi object. Game code never writes to it. `DisplaySystem` writes position, rotation and scale from the entity's `Transform` every frame, and the component re-applies its own `visible` and `alpha` on every change, on activation and on every modifier change, so a write on the Pixi object is lost (a `width` / `height` write is a scale write). A development build warns once per visual when its position, rotation or scale changed outside the `Transform`; a render-only offset goes through `visual.modifiers.addTransform()`. Change a visual through its component; a task that needs the Pixi object is a missing component API.
 
 A drawing callback (`GraphicsComponent.draw`, `createTexture`, `graphicsMask`) receives a `DrawContext`, not the Pixi object: Pixi's drawing vocabulary only (shapes, paths, `fill` / `stroke` with colours, gradients and textures, `texture`, `cut`, `clear`, the transform stack `translateTransform` / `scaleTransform` / `rotateTransform` / `setTransform` / `transform` / `resetTransform` / `getTransform`, and `save` / `restore`). Every call returns the context. It has no `addChild`, `position`, `alpha`, `visible` or `destroy`: those belong to the component and its `Transform`. The Pixi `Graphics` itself is passed, so nothing is wrapped. See `GraphicsComponent` below.
 
@@ -260,7 +260,7 @@ new RendererPlugin({
 | `cover`     | uniform `max(cw/vw, ch/vh)` | centers; overflow clipped by canvas edge | fills the host element; accept CSS-cover-style clipping on one axis. Rare for gameplay — aspect affects what the player sees.                                                                            |
 | `stretch`   | non-uniform per axis        | none                                     | fills the host element; virtual rect squashed. Use for menus or editor panels, not gameplay.                                                                                                             |
 
-`letterbox` and `expand` produce the same stage transform. They differ in convention: letterbox expects bars to be the flat `backgroundColor`; expand expects the game to fill them via `extendedVirtualRects`.
+`letterbox` and `expand` produce the same stage transform. They differ in clipping: `letterbox` clips every world and screen layer to the virtual rect, so nothing on them reaches the bars; `expand` does not clip, so the game fills the bars by drawing into `extendedVirtualRects` (below). To paint the bars (backdrop, frame, texture), switch to `fit: { mode: "expand" }`. A canvas layer (`space: "canvas"`) also reaches the bars under `letterbox`, in canvas pixels.
 
 ### The page in the bars: `backgroundColor: "transparent"`
 
@@ -692,10 +692,20 @@ Drawing the shape around `(0, 0)` in the callback reaches the same result. `pivo
 The context also carries a transform stack, so a repeated part draws in its own
 coordinates without the callback computing offsets.
 `translateTransform(x, y?)`, `scaleTransform(x, y?)` and
-`rotateTransform(angle)` multiply into the current transform.
-`setTransform(matrix)` — or six numbers — replaces it, and `resetTransform()`
-returns it to identity. `save()` pushes the current transform and `restore()`
-pops it. Every one of them returns the context, so calls chain.
+`rotateTransform(angle)` compose like Pixi's `Matrix`: each call applies after
+everything before it, in the parent's space. That is the opposite of Canvas 2D,
+where each call applies first, in the shape's own space. To turn a shape about
+its own origin and then move it, call `rotateTransform` first.
+`translateTransform(x, 0)` followed by `rotateTransform(a)` turns the offset
+too, so the shape lands on an arc of radius `x` around the drawing's origin.
+A Canvas-style sequence written in reverse draws the same only from identity
+(the start of the callback, or after `resetTransform()`). Under a transform
+already set, use `transform(matrix)` (or six numbers `a, b, c, d, dx, dy`),
+which applies before the current transform like Canvas 2D's `transform`.
+`setTransform(matrix)` (or six numbers) replaces the
+transform, and `resetTransform()` returns it to identity. `save()` pushes the
+current transform and `restore()` pops it. Every one of them returns the
+context, so calls chain.
 
 ```ts yage-context="entity"
 import { GraphicsComponent } from "@yagejs/renderer";
@@ -704,8 +714,10 @@ entity.add(
   new GraphicsComponent({ layer: "world" }).draw((g) => {
     for (let i = 0; i < 6; i++) {
       g.save();
-      g.translateTransform(i * 24, 0).rotateTransform(i * 0.2);
-      g.rect(-6, -6, 12, 12).fill(0xffcc00); // drawn around its own centre
+      // Turn first, then move: six squares on a line, each turned about its
+      // own centre. The reverse order would place them on an arc.
+      g.rotateTransform(i * 0.2).translateTransform(i * 24, 0);
+      g.rect(-6, -6, 12, 12).fill(0xffcc00);
       g.restore();
     }
   }),
@@ -900,6 +912,35 @@ new TextComponent({ text: "HUD", resolution: window.devicePixelRatio });
 **Engine default text style.** `new RendererPlugin({ defaultTextStyle: { fontFamily, fill } })` sets an app-wide base under every `TextComponent` / `UIText` `style` (per-text values win) — no need to import pixi to touch `TextStyle.defaultTextStyle`. `@yagejs/ui`'s `UIPlugin({ defaultTextStyle })` layers a UI-only override on top (precedence: per-text style > UIPlugin default > RendererPlugin default > pixi default). The default also re-applies on `setStyle`, so a recolour keeps it.
 
 **`bitmap` is a sibling of `style`, not a style key.** Merging it into `style` (`style: { …, bitmap: true }`) is ignored and emits a dev warning — keep it top-level: `{ style: { … }, bitmap: true }`.
+
+### Measuring text — `measureWrappedText`
+
+`measureWrappedText(text, options): MeasuredText` returns `{ width, height, lineCount }` in px for a string laid out as a canvas `Text` (or a `BitmapText` with `bitmap: true`) would draw it, without creating a text node. Use it to size a panel to its text or to check that a label fits.
+
+```ts yage-context="entity"
+import { TextComponent, measureWrappedText } from "@yagejs/renderer";
+import type { TextStyle } from "@yagejs/renderer";
+
+const style: TextStyle = {
+  fontFamily: "Inter",
+  fontSize: 24,
+  fontWeight: "900",
+  letterSpacing: 2,
+  wordWrap: true,
+  wordWrapWidth: 280,
+};
+const size = measureWrappedText("GAME OVER", { style });
+entity.add(new TextComponent({ text: "GAME OVER", style }));
+// size.width / size.height: the drawn block; size.lineCount: wrapped lines
+```
+
+`MeasureTextOptions`:
+
+- `style?: TextStyle` — the same object the `TextComponent` / `UIText` `style` takes. Pass it whole: `fontFamily`, `fontSize`, `lineHeight`, `fontWeight`, `fontStyle`, `letterSpacing`, `stroke`, `breakWords` and `whiteSpace` all change the measured size.
+- `wordWrapWidth?: number` — wrap width in px; overrides the style's. Omitted, the text wraps as it draws: when `wordWrap` is on in `style` or the `defaultTextStyle`, at the `wordWrapWidth` either one sets. `<= 0` measures one unwrapped line.
+- `bitmap?: boolean` — measure through the baked bitmap atlas named by `style.fontFamily` (emphasis variants included).
+
+The `RendererPlugin` `defaultTextStyle` applies under `style`, as it does when drawing. The `UIPlugin` `defaultTextStyle` does not: to measure a `UIText` that relies on it, include those fields in `style`. Canvas measuring needs a DOM canvas (the browser).
 
 ### SplitTextComponent
 
@@ -2175,7 +2216,7 @@ Semantics of a handle from `createRenderTarget`:
 - **A hidden source draws nothing.** Pixi skips a container with `visible === false`; the pending flag is kept — and set, if the draw was forced — so the buffer catches up when it is shown again.
 - **A destroyed source throws.** Once the source container is destroyed the buffer can never draw again, so `render()` and `renderIfNeeded()` throw a named error rather than leaving a permanently stale texture. Destroy the target alongside its source.
 - **`resolutionScale` costs sharpness, not layout.** Only the texel count drops. The one exception is rounding: Pixi stores whole texels, so a `width × resolution` that lands between them is rounded up and the measured size grows to match — at `resolutionScale: 0.25` on a resolution-2 renderer, `resize(1279, 719)` measures `1280 × 720`. Use sizes that divide evenly by the effective resolution if the exact measurement matters. Worth it for gradients and glows, not for text or pixel art.
-- **One owner frees three things.** A render target is the texture (`handle.destroy()`), the source container (`source.destroy({ children: true })` — `handle.destroy()` never touches it) and any key it was registered under (`unregisterTexture(key)`, or that key keeps resolving a destroyed texture). Put all three in one component's `onDestroy`, which runs when its entity is destroyed or when the scene tears down. A scene's `onEnter` / `onExit` pair is the alternative for a buffer whose lifetime is the whole scene.
+- **One owner frees three things.** A render target is the texture (`handle.destroy()`), the source container (`source.destroy({ children: true })` — `handle.destroy()` never touches it) and any key it was registered under (unregistered by `handle.destroy()`, since destroying a registered texture unregisters its keys). Put all three in one component's `onDestroy`, which runs when its entity is destroyed or when the scene tears down. A scene's `onEnter` / `onExit` pair is the alternative for a buffer whose lifetime is the whole scene.
 - **Cost.** Every `render()` is a full draw of the source plus a render-target switch. A buffer that only changes when the game state does should be invalidated on that change, not every frame. A buffer that tracks moving content pays that cost per frame — `resolutionScale` is the lever there.
 - **A restored graphics context redraws every buffer.** After the browser gives the page a context back, each live target draws from its source again at the next frame, inputs before the targets that sample them. A target whose source was destroyed throws then, as it would on any other draw.
 - **The texture outlives the engine.** `engine.destroy()` stops every buffer following the renderer and leaves its texture to the game, so `handle.destroy()` still frees it afterwards, from a hot-reload or test teardown that runs after the engine is gone.
@@ -2234,7 +2275,7 @@ class MyScene extends Scene {
 
 ### Runtime textures
 
-**`registerTexture(key, texture)` / `unregisterTexture(key)`** — register a runtime-created texture under an asset key so every key-based surface resolves it exactly like a preloaded asset: `texture: key` on `SpriteComponent` and on a particle emitter, `{ sheet: key, frameWidth }` on any `FrameSource`.
+**`registerTexture(key, texture)` / `unregisterTexture(key, texture?): boolean`** — register a runtime-created texture under an asset key so every key-based surface resolves it exactly like a preloaded asset: `texture: key` on `SpriteComponent` and on a particle emitter, `{ sheet: key, frameWidth }` on any `FrameSource`.
 
 ```ts yage-context="entity,scene-enter"
 import { Transform } from "@yagejs/core";
@@ -2277,11 +2318,37 @@ Semantics:
 
 - Register runtime textures before constructing components that reference their keys. Every key-based lookup — sprite, animation, particle emitter — throws and names the missing key.
 - Registered keys are engine-global, outside the asset manager's ref counts, and live until `unregisterTexture(key)`.
-- `unregisterTexture` never destroys the texture — the creator owns the GPU resource; call `texture.destroy()` once nothing draws it. No-op for keys it never registered.
-- Re-registering a key replaces the entry; components constructed before the replacement keep the old texture instance (resolution happens at construction).
+- `unregisterTexture` never destroys the texture — the creator owns the GPU resource; call `texture.destroy()` once nothing draws it. No-op for keys it never registered. Returns whether it removed the key.
+- **Release a shared key with its texture: `unregisterTexture(key, texture)`.** With a texture, the key is removed only while it still holds that texture. A scene replaced by a fresh instance of itself with a transition (`replace(next, { transition })`) enters before the old instance exits, so both register the same key; the old instance's `unregisterTexture(key)` without a texture would remove the new instance's texture, and the next lookup throws `Texture "<key>" is not loaded`.
+- Re-registering a key replaces the entry; components constructed before the replacement keep the old texture instance (resolution happens at construction). In development, `unregisterTexture(key)` without a texture logs a warning when it removes a key that was registered again with a different texture since it was last unregistered: two owners share the key, and this call removes the newer one's texture. Pass the texture, or give each owner its own key.
 - Registering a key already used by a loaded asset (or any cache entry the API didn't create) throws — shadowing a loaded asset would let that asset's unload destroy the registered texture.
 - A runtime texture also works as a graphics fill — `g.rect(...).fill({ texture, textureSpace: "global" })` tiles it across the shape. See "Texture fills". Do not call `update()` on the `source` of a `createTexture` result: that re-uploads the texture empty and it stays blank.
-- A `createTexture` result keeps the drawing it was baked from and draws it again after a lost graphics context is restored. `texture.destroy()` frees the drawing with it, also after `engine.destroy()`, which leaves the texture to the game.
+- A `createTexture` result keeps the drawing it was baked from and draws it again after a lost graphics context is restored. `texture.destroy()` frees the drawing and the GPU texture with it, also after `engine.destroy()`, which leaves the texture to the game.
+- **Destroying a registered texture unregisters every key still holding it**, so a key never resolves a destroyed texture. A key registered again with another texture since stays with that texture.
+- **`tree.createTexture(draw, options?)`** on `SceneRenderTreeKey` — the same bake as `RendererPlugin.createTexture`, owned by that scene: the scene destroys it when it exits, after its render tree is torn down. A scene paused under another keeps its textures. Only that scene's content may draw it. Resolve the tree with `this.use(SceneRenderTreeKey)` in the scene or in one of its components.
+
+```ts
+import { Scene } from "@yagejs/core";
+import {
+  registerTexture,
+  SceneRenderTreeKey,
+  SpriteComponent,
+} from "@yagejs/renderer";
+
+class StageScene extends Scene {
+  readonly name = "stage";
+
+  onEnter() {
+    // Destroyed when this scene exits; "stage.lamp" is unregistered with it.
+    const lamp = this.use(SceneRenderTreeKey).createTexture((g) =>
+      g.circle(8, 8, 8).fill(0xffe9a8),
+    );
+    registerTexture("stage.lamp", lamp);
+    this.spawn("lamp").add(new SpriteComponent({ texture: "stage.lamp" }));
+  }
+}
+```
+
 - A frame grid needs the size option on `createTexture`. Without it the texture measures the drawn bounds and its origin is the top-left of the drawing, so `frameWidth` slices land between the shapes rather than on them: four circles of radius 6 to 12 drawn at `x = i * 32 + 16` bake into a 114 x 24 texture whose cells start 10 pixels off. `{ width: 128, height: 32 }` makes the grid line up. A non-finite or zero dimension throws naming the dimension.
 
 **`installBitmapFont(source, opts)`** — bake a bitmap glyph atlas from a `.ttf`/`.woff` at runtime via Pixi v8's `BitmapFont.install`. Returns the registered font name, ready to pass as `style.fontFamily` (with `bitmap: true`):

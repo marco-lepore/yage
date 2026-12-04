@@ -164,9 +164,9 @@ export interface RenderTargetHandle {
 
   /**
    * Destroy the texture and its GPU memory. Safe to call repeatedly. Frees
-   * the texture only: destroy the source container yourself, and call
-   * `unregisterTexture(key)` for any key the texture was registered under, or
-   * that key keeps resolving a destroyed texture. `engine.destroy()` leaves
+   * the texture only: destroy the source container yourself. A key the
+   * texture is still registered under is unregistered with it.
+   * `engine.destroy()` leaves
    * the texture to the game, so this call frees it after the engine is gone
    * too.
    */

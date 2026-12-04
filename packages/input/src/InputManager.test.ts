@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Vec2, ErrorBoundary, Logger, LogLevel } from "@yagejs/core";
 import { InputManager } from "./InputManager.js";
-import type { PointerInfo } from "./types.js";
+import type { PointerInfo, WheelInfo } from "./types.js";
 import { setTestActionHeld } from "./test-action-source.js";
 
 describe("InputManager", () => {
@@ -585,6 +585,134 @@ describe("InputManager", () => {
     const pos = input.getPointerPosition();
     expect(pos.x).toBe(100);
     expect(pos.y).toBe(50);
+  });
+
+  describe("tryGetPointerPosition / tryGetPointerScreenPosition", () => {
+    it("return undefined when no pointer is tracked", () => {
+      expect(input.tryGetPointerPosition()).toBeUndefined();
+      expect(input.tryGetPointerScreenPosition()).toBeUndefined();
+      expect(input.getPointerScreenPosition()).toBe(Vec2.ZERO);
+    });
+
+    it("return the primary pointer's position, world through the camera", () => {
+      input.setCamera({
+        screenToWorld: (sx: number, sy: number) => new Vec2(sx * 2, sy * 2),
+      });
+      input.firePointerMove(100, 50);
+      expect(input.tryGetPointerScreenPosition()).toEqual(new Vec2(100, 50));
+      expect(input.tryGetPointerPosition()).toEqual(new Vec2(200, 100));
+    });
+
+    it("return undefined again once a touch lifts", () => {
+      input.firePointerMove(30, 40, { id: 9, type: "touch" });
+      input.firePointerDown(0, { id: 9, type: "touch" });
+      expect(input.tryGetPointerScreenPosition()).toEqual(new Vec2(30, 40));
+      input.firePointerUp(0, { id: 9 });
+      expect(input.tryGetPointerScreenPosition()).toBeUndefined();
+    });
+
+    it("read a claimed primary pointer by default", () => {
+      input.firePointerMove(10, 10, { id: 9, type: "touch" });
+      input.firePointerDown(0, { id: 9, type: "touch" });
+      input.consumePointer(9);
+      expect(input.tryGetPointerScreenPosition()).toEqual(new Vec2(10, 10));
+    });
+
+    it("leave claimed pointers out with consumed: exclude", () => {
+      input.firePointerMove(10, 10, { id: 9, type: "touch" });
+      input.firePointerDown(0, { id: 9, type: "touch" });
+      input.consumePointer(9);
+      const exclude = { consumed: "exclude" } as const;
+      expect(input.tryGetPointerScreenPosition(exclude)).toBeUndefined();
+      expect(input.tryGetPointerPosition(exclude)).toBeUndefined();
+
+      input.firePointerMove(300, 200, {
+        id: 10,
+        type: "touch",
+        isPrimary: false,
+      });
+      input.firePointerDown(0, { id: 10, type: "touch", isPrimary: false });
+      expect(input.tryGetPointerScreenPosition(exclude)).toEqual(
+        new Vec2(300, 200),
+      );
+      expect(input.getPointerScreenPosition()).toEqual(new Vec2(10, 10));
+
+      input.firePointerUp(0, { id: 9 });
+      input.firePointerDown(0, { id: 11, type: "touch", isPrimary: false });
+      expect(input.tryGetPointerScreenPosition(exclude)).toEqual(
+        new Vec2(300, 200),
+      );
+    });
+
+    it("prefer an unclaimed pointer the browser flagged primary", () => {
+      input.firePointerMove(5, 5, { id: 1, type: "mouse" });
+      input.firePointerMove(50, 50, {
+        id: 20,
+        type: "touch",
+        isPrimary: false,
+      });
+      input.firePointerMove(70, 70, { id: 9, type: "touch", isPrimary: true });
+      input.firePointerDown(0, { id: 9, type: "touch", isPrimary: true });
+      input.consumePointer(9);
+      expect(input.getPointerScreenPosition()).toEqual(new Vec2(70, 70));
+      input.firePointerMove(90, 90, {
+        id: 21,
+        type: "touch",
+        isPrimary: false,
+      });
+
+      expect(
+        input.tryGetPointerScreenPosition({ consumed: "exclude" }),
+      ).toEqual(new Vec2(5, 5));
+    });
+
+    it("fall back to the first unclaimed pointer when none is flagged primary", () => {
+      input.firePointerMove(70, 70, { id: 9, type: "touch" });
+      input.firePointerDown(0, { id: 9, type: "touch" });
+      input.consumePointer(9);
+      input.firePointerMove(50, 50, {
+        id: 20,
+        type: "touch",
+        isPrimary: false,
+      });
+      input.firePointerMove(90, 90, {
+        id: 21,
+        type: "touch",
+        isPrimary: false,
+      });
+
+      expect(
+        input.tryGetPointerScreenPosition({ consumed: "exclude" }),
+      ).toEqual(new Vec2(50, 50));
+    });
+
+    it("throw on an unknown consumed option", () => {
+      expect(() =>
+        input.tryGetPointerScreenPosition({
+          consumed: "only" as unknown as "include",
+        }),
+      ).toThrow(
+        'InputManager.tryGetPointerScreenPosition: consumed must be one of "include", "exclude", got only',
+      );
+    });
+
+    it("read a claimed mouse as absent with consumed: exclude", () => {
+      input.firePointerMove(40, 50);
+      input.firePointerDown(0);
+      input.consumePointer(1);
+      expect(
+        input.tryGetPointerScreenPosition({ consumed: "exclude" }),
+      ).toBeUndefined();
+      expect(input.getPointerScreenPosition()).toEqual(new Vec2(40, 50));
+    });
+  });
+
+  it("getPointerPresses throws on an unknown consumed option", () => {
+    expect(() =>
+      input.getPointerPresses({ consumed: "all" as unknown as "include" }),
+    ).toThrow(
+      'InputManager.getPointerPresses: consumed must be one of "exclude", "include", "only", got all',
+    );
   });
 
   it("isPointerDown tracks pointer state", () => {
@@ -1251,12 +1379,42 @@ describe("InputManager", () => {
     it("lets a wheel listener claim only its current event", () => {
       const stop = input.onWheel(() => input.consumeWheel());
 
-      input.fireWheel(0, 10);
+      input.fireWheel(0, 10, { timeStamp: 0 });
       expect(input.isJustPressed("scroll")).toBe(false);
 
       stop();
-      input.fireWheel(0, 10);
+      input.fireWheel(0, 10, { timeStamp: 0 });
       expect(input.isJustPressed("scroll")).toBe(true);
+    });
+
+    it("passes fireWheel's info to listeners, defaulting to pixels", () => {
+      const seen: WheelInfo[] = [];
+      input.onWheel((_dx, _dy, info) => seen.push(info));
+
+      input.fireWheel(0, 10, { timeStamp: 1234 });
+      input.fireWheel(0, 3, { deltaMode: 1, timeStamp: 50 });
+
+      expect(seen).toEqual([
+        { deltaMode: 0, timeStamp: 1234 },
+        { deltaMode: 1, timeStamp: 50 },
+      ]);
+    });
+
+    it("requires a timeStamp in fireWheel's info", () => {
+      // @ts-expect-error a synthetic wheel event names its browser event time
+      expect(() => input.fireWheel(0, 10, {})).toThrow(
+        "InputManager.fireWheel: timeStamp must be a finite number of milliseconds, got undefined",
+      );
+    });
+
+    it("throws for a bad fireWheel deltaMode or timeStamp", () => {
+      expect(() =>
+        input.fireWheel(0, 1, { deltaMode: 3 as unknown as 0, timeStamp: 0 }),
+      ).toThrow("InputManager.fireWheel: deltaMode must be 0, 1 or 2, got 3");
+      expect(() => input.fireWheel(0, 1, { timeStamp: NaN })).toThrow(
+        "InputManager.fireWheel: timeStamp must be a finite number of milliseconds, got NaN",
+      );
+      expect(input.isJustPressed("scroll")).toBe(false);
     });
 
     it("throws when consumeWheel is called outside a wheel listener", () => {
@@ -1266,7 +1424,7 @@ describe("InputManager", () => {
     });
 
     it("records wheel action edges for buffered-press queries", () => {
-      input.fireWheel(0, 10);
+      input.fireWheel(0, 10, { timeStamp: 0 });
 
       expect(input.consumeBufferedPress("scroll", 0.1)).toBe(true);
     });
@@ -1281,11 +1439,11 @@ describe("InputManager", () => {
         if (nested) return;
         input.consumeWheel();
         nested = true;
-        input.fireWheel(10, 0);
+        input.fireWheel(10, 0, { timeStamp: 0 });
         nested = false;
       });
 
-      input.fireWheel(0, 10);
+      input.fireWheel(0, 10, { timeStamp: 0 });
 
       expect(input.isJustPressed("outer")).toBe(false);
       expect(input.isJustPressed("nested")).toBe(true);
@@ -1300,12 +1458,12 @@ describe("InputManager", () => {
       input.onWheel(() => {
         if (nested) return;
         nested = true;
-        input.fireWheel(10, 0);
+        input.fireWheel(10, 0, { timeStamp: 0 });
         nested = false;
         input.consumeWheel();
       });
 
-      expect(() => input.fireWheel(0, 10)).not.toThrow();
+      expect(() => input.fireWheel(0, 10, { timeStamp: 0 })).not.toThrow();
       expect(input.isJustPressed("outer")).toBe(false);
       expect(input.isJustPressed("nested")).toBe(true);
     });
@@ -1329,6 +1487,19 @@ describe("InputManager", () => {
       expect(input.getGroupActions("movement")).toEqual(
         expect.arrayContaining(["moveLeft", "moveRight", "jump"]),
       );
+    });
+
+    it("accepts readonly group tables and group lists", () => {
+      const groups = {
+        menu: ["fire"],
+        gameplay: ["jump", "moveLeft"],
+      } as const;
+      const active = ["menu"] as const;
+      input.setGroups(groups);
+      input.setActiveGroups(active);
+      expect(input.getGroupActions("gameplay")).toEqual(["jump", "moveLeft"]);
+      expect(input.isGroupEnabled("menu")).toBe(true);
+      expect(input.isGroupEnabled("gameplay")).toBe(false);
     });
 
     it("getGroupActions returns empty for unknown group", () => {
@@ -2672,7 +2843,7 @@ describe("InputManager", () => {
       });
       input.onWheel(() => calls.push("after"));
 
-      expect(() => input.fireWheel(0, 1)).toThrow("boom");
+      expect(() => input.fireWheel(0, 1, { timeStamp: 0 })).toThrow("boom");
       expect(calls).toEqual(["before"]);
       expect(boundary.getCallbackErrors()).toHaveLength(1);
       expect(boundary.getCallbackErrors()[0]).toMatchObject({

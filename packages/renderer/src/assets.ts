@@ -1,5 +1,5 @@
 import { dataTextureKey } from "./dataTexture.js";
-import { AssetHandle } from "@yagejs/core";
+import { AssetHandle, devWarn, isDev } from "@yagejs/core";
 import {
   Assets,
   BitmapFont,
@@ -506,7 +506,13 @@ export function uninstallBitmapFont(name: string): void {
  *
  * @internal
  */
-const registeredTextures = new Map<string, TextureResource>();
+const registeredTextures = new Map<string, Registration>();
+
+/** A key's texture, and the listener that unregisters the key on destroy. */
+interface Registration {
+  readonly texture: TextureResource;
+  readonly onDestroy: () => void;
+}
 
 /**
  * Register a runtime-created texture under an asset key, so every key-based
@@ -520,6 +526,9 @@ const registeredTextures = new Map<string, TextureResource>();
  * re-register runtime textures under the same keys during boot before it
  * reconstructs scenes and components. Resolving a missing key throws and
  * names the key.
+ *
+ * Destroying a registered texture unregisters every key that still holds
+ * it, so a key never resolves a destroyed texture.
  *
  * Re-registering a key this API still owns replaces the cache entry;
  * components constructed before the replacement keep the old texture instance
@@ -542,16 +551,36 @@ const registeredTextures = new Map<string, TextureResource>();
  */
 export function registerTexture(key: string, texture: TextureResource): void {
   assertTextureKeyFree(`registerTexture("${key}")`, key);
+  const previous = registeredTextures.get(key);
+  if (previous?.texture === texture && holdsRegistration(key)) return;
+  if (previous !== undefined) {
+    // Development builds remember a key one owner took from another, so a
+    // cleanup that would remove the newer owner's texture can say so.
+    if (isDev() && holdsRegistration(key)) replacedKeys.add(key);
+    previous.texture.off("destroy", previous.onDestroy);
+  }
   // Replacing our own prior registration.
   if (holdsRegistration(key)) Assets.cache.remove(key);
+  const onDestroy = (): void => {
+    unregisterTexture(key, texture);
+  };
+  texture.once("destroy", onDestroy);
   Assets.cache.set(key, texture);
-  registeredTextures.set(key, texture);
+  registeredTextures.set(key, { texture, onDestroy });
 }
+
+/**
+ * Keys {@link registerTexture} moved from one texture to another, until the
+ * key is unregistered. Filled in development builds only.
+ */
+const replacedKeys = new Set<string>();
 
 /** Whether the asset cache entry for `key` is a texture this API registered. */
 function holdsRegistration(key: string): boolean {
   const registered = registeredTextures.get(key);
-  return registered !== undefined && Assets.cache.get(key) === registered;
+  return (
+    registered !== undefined && Assets.cache.get(key) === registered.texture
+  );
 }
 
 /**
@@ -570,7 +599,7 @@ export function assertTextureKeyFree(context: string, key: string): void {
 
 /** The texture registered under `key`, if any. @internal */
 export function registeredTexture(key: string): TextureResource | undefined {
-  return registeredTextures.get(key);
+  return registeredTextures.get(key)?.texture;
 }
 
 /**
@@ -578,34 +607,58 @@ export function registeredTexture(key: string): TextureResource | undefined {
  * this API never registered. Never destroys the texture — the creator owns
  * the GPU resource; call `texture.destroy()` once nothing draws it anymore.
  *
+ * With `texture`, the key is removed only while it still holds that texture,
+ * so an owner that releases its key leaves a later owner's registration in
+ * place: a scene that replaces itself registers the same key before the old
+ * scene's cleanup runs. Returns whether it removed the key. In
+ * development, a call without `texture` warns when the key was registered
+ * again with a different texture since it was last unregistered, because it
+ * then removes the newer owner's texture.
+ *
  * Only evicts the cache entry while it still holds the registered texture: if
  * an asset preloaded under the same key overwrote it after registration, that
  * entry belongs to the asset pipeline and is left in place.
+ *
+ * ```ts
+ * const texture = renderer.createTexture((g) => g.circle(8, 8, 8).fill(0xffffff));
+ * registerTexture("spark", texture);
+ * // …when this owner is done with it:
+ * unregisterTexture("spark", texture);
+ * texture.destroy();
+ * ```
  */
-export function unregisterTexture(key: string): void {
-  const registered = registeredTextures.get(key);
-  if (registered === undefined) return;
+export function unregisterTexture(
+  key: string,
+  texture?: TextureResource,
+): boolean {
+  const registration = registeredTextures.get(key);
+  if (registration === undefined) return false;
+  const registered = registration.texture;
+  if (texture !== undefined && registered !== texture) return false;
+  registered.off("destroy", registration.onDestroy);
+  if (texture === undefined && replacedKeys.has(key)) {
+    devWarn(
+      `unregisterTexture("${key}"): the key was registered again with a ` +
+        `different texture, and this call removes that newer texture. If ` +
+        `two owners share the key, pass the texture, ` +
+        `unregisterTexture("${key}", texture), so an owner only removes its ` +
+        `own, or give each owner its own key.`,
+    );
+  }
+  replacedKeys.delete(key);
   if (Assets.cache.get(key) === registered) Assets.cache.remove(key);
   registeredTextures.delete(key);
-}
-
-/**
- * Unregister `key` only while it still holds `texture`, so an owner that
- * releases its key leaves a later owner's registration in place. Returns
- * whether it unregistered the key. @internal
- */
-export function releaseTexture(key: string, texture: TextureResource): boolean {
-  if (registeredTextures.get(key) !== texture) return false;
-  unregisterTexture(key);
   return true;
 }
 
 /** Drop every registered texture entry — test isolation only. @internal */
 export function clearRegisteredTextures(): void {
-  for (const [key, texture] of registeredTextures) {
+  for (const [key, { texture, onDestroy }] of registeredTextures) {
+    texture.off("destroy", onDestroy);
     if (Assets.cache.get(key) === texture) Assets.cache.remove(key);
   }
   registeredTextures.clear();
+  replacedKeys.clear();
 }
 
 /**
@@ -839,18 +892,24 @@ export function createNineSlice(options: NineSliceOptions): NineSliceSprite {
 
 /** Inputs for {@link measureWrappedText}. */
 export interface MeasureTextOptions {
-  /** Canvas font family (or a baked bitmap-font name when `bitmap`). */
-  readonly fontFamily?: string;
-  /** Font size in px. */
-  readonly fontSize: number;
-  /** Vertical advance per line in px (defaults to the font's natural height). */
-  readonly lineHeight?: number;
-  /** Wrap width in px. Omit or `<= 0` to measure a single unwrapped line. */
+  /**
+   * The style the text is drawn with: the same object a `TextComponent` or
+   * `UIText` takes as `style`. Every field that changes the drawn size counts
+   * (`fontFamily`, `fontSize`, `lineHeight`, `fontWeight`, `fontStyle`,
+   * `letterSpacing`, `stroke`, `breakWords`, `whiteSpace`, ...).
+   */
+  readonly style?: TextStyle;
+  /**
+   * Wrap width in px, overriding the style's; `<= 0` measures a single
+   * unwrapped line. When omitted, the text wraps as the drawn text does: when
+   * the resolved style (engine default, then `style`) has `wordWrap` on, at
+   * its `wordWrapWidth`.
+   */
   readonly wordWrapWidth?: number;
   /**
-   * Measure via the bitmap-font path (`BitmapFontManager`): `fontFamily` names
-   * a baked atlas. Wrap-aware like the canvas path, and returns px (the atlas's
-   * base-unit metrics are scaled to `fontSize`).
+   * Measure via the bitmap-font path (`BitmapFontManager`): `style.fontFamily`
+   * names a baked atlas. Wrap-aware like the canvas path, and returns px (the
+   * atlas's base-unit metrics are scaled to `fontSize`).
    */
   readonly bitmap?: boolean;
 }
@@ -865,27 +924,79 @@ export interface MeasuredText {
 
 /**
  * One reused mutable style for all measurement. Pixi keys its metrics caches on
- * `style.styleKey` = `${uid}-${tick}` (identity-based), so a fresh `TextStyle`
- * per call could never hit and would push a dead entry into the 1000-slot LRU
- * each time. Reusing one instance keeps the key stable across identical
- * consecutive measures (pixi setters no-op on same-value writes). Lazy so
- * importing this module never constructs pixi state.
+ * `style.styleKey` = `${uid}-${tick}`, so a fresh `TextStyle` per call could
+ * never hit and would push a dead entry into the 1000-slot LRU each time.
+ * Reusing one instance keeps the key stable across identical consecutive
+ * measures, as long as an unchanged field is not written again: Pixi's
+ * `stroke`, `fill` and `dropShadow` setters replace the value and bump the key
+ * even for the same input. Lazy so importing this module never constructs
+ * pixi state.
  */
 let measureStyle: PixiTextStyle | undefined;
-/** Style keys applied by the previous measure (to reset what this one omits). */
-let measureStyleKeys: readonly string[] = [];
+/**
+ * The input value last written to each field of `measureStyle` (a field the
+ * current measure omits is written back to Pixi's default). Arrays and plain
+ * objects are kept as shallow copies, since Pixi may rewrite the value it was
+ * given (it quotes `fontFamily` entries in place).
+ */
+const measureStyleApplied: Record<string, unknown> = {};
 
-/** Apply `resolved` onto the shared measurement style, clearing leftovers. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+/** Shallow equality for the style inputs `applyMeasureStyle` records. */
+function sameStyleInput(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keys = Object.keys(a);
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every((k) => k in b && a[k] === b[k])
+    );
+  }
+  return false;
+}
+
+function snapshotStyleInput(value: unknown): unknown {
+  if (Array.isArray(value)) return [...(value as unknown[])];
+  if (isPlainObject(value)) return { ...value };
+  return value;
+}
+
+/**
+ * Apply `resolved` onto the shared measurement style. Fields the previous
+ * measure set and this one omits go back to Pixi's default; fields whose
+ * input is unchanged are not written, so the style key and the metrics cache
+ * survive.
+ */
 function applyMeasureStyle(resolved: TextStyle): PixiTextStyle {
   const style = (measureStyle ??= new PixiTextStyle());
   const target = style as unknown as Record<string, unknown>;
   const next = resolved as Record<string, unknown>;
   const defaults = PixiTextStyle.defaultTextStyle as Record<string, unknown>;
-  for (const key of measureStyleKeys) {
-    if (!(key in next)) target[key] = defaults[key];
+  const keys = new Set([
+    ...Object.keys(measureStyleApplied),
+    ...Object.keys(next),
+  ]);
+  for (const key of keys) {
+    const value = key in next ? next[key] : defaults[key];
+    if (
+      key in measureStyleApplied &&
+      sameStyleInput(measureStyleApplied[key], value)
+    ) {
+      continue;
+    }
+    target[key] = value;
+    measureStyleApplied[key] = snapshotStyleInput(value);
   }
-  for (const key in next) target[key] = next[key];
-  measureStyleKeys = Object.keys(next);
   return style;
 }
 
@@ -899,29 +1010,25 @@ function applyMeasureStyle(resolved: TextStyle): PixiTextStyle {
  * count: canvas via Pixi's `CanvasTextMetrics`, bitmap via `BitmapFontManager`
  * (whose base-unit metrics are scaled to `fontSize`, matching what a
  * `BitmapText` renders at). Measurement resolves the engine-level
- * `defaultTextStyle` under the given options — the same merge the render path
- * applies — so the measured box matches the drawn text.
+ * `defaultTextStyle` under `style` — the same merge the render path applies —
+ * so, given the drawn text's `style`, the measured box matches the drawn text.
  *
- * Requires a DOM/canvas at runtime (the browser) for the canvas path; unit tests
- * mock `CanvasTextMetrics` (there is no canvas under the node test env).
+ * Requires a DOM/canvas at runtime (the browser) for the canvas path.
  */
 export function measureWrappedText(
   text: string,
   options: MeasureTextOptions,
 ): MeasuredText {
-  const wrap = options.wordWrapWidth !== undefined && options.wordWrapWidth > 0;
-  const resolved =
-    resolveTextStyle({
-      fontSize: options.fontSize,
-      ...(options.fontFamily !== undefined
-        ? { fontFamily: options.fontFamily }
-        : {}),
-      ...(options.lineHeight !== undefined
-        ? { lineHeight: options.lineHeight }
-        : {}),
-      wordWrap: wrap,
-      ...(wrap ? { wordWrapWidth: options.wordWrapWidth } : {}),
-    }) ?? {};
+  // Resolve the style exactly as the drawn text does (engine default, then
+  // `style`). Wrapping is decided on the result, so a wrap width inherited
+  // from the default counts too.
+  const resolved: TextStyle = { ...resolveTextStyle(options.style) };
+  if (options.wordWrapWidth !== undefined) {
+    const wrap = options.wordWrapWidth > 0;
+    resolved.wordWrap = wrap;
+    if (wrap) resolved.wordWrapWidth = options.wordWrapWidth;
+    else delete resolved.wordWrapWidth;
+  }
   // Bitmap text redirects `fontFamily` to a registered emphasis-variant atlas
   // (e.g. a defaultTextStyle `fontWeight` selecting the bold bake) — measure
   // through the same atlas the render path draws from.

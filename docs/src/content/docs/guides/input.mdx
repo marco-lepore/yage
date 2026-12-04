@@ -40,7 +40,9 @@ gamepad codes (see [Gamepad](#gamepad) below).
 
 The map is read, never kept: `actions`, `setActionMap` and `loadBindings` copy
 every key list. They accept a readonly map (`ActionMapInput`), so a catalog
-declared once and shared across scenes can be `as const`:
+declared once and shared across scenes can be `as const`. The `groups` table,
+`setGroups`, `setActiveGroups` and `preventDefaultKeys` take readonly arrays
+too:
 
 ```typescript yage-context="engine"
 import { InputPlugin } from "@yagejs/input";
@@ -50,7 +52,12 @@ export const ACTIONS = {
   attack: ["KeyJ", "MouseLeft"],
 } as const;
 
-engine.use(new InputPlugin({ actions: ACTIONS }));
+export const GROUPS = {
+  movement: ["jump"],
+  combat: ["attack"],
+} as const;
+
+engine.use(new InputPlugin({ actions: ACTIONS, groups: GROUPS }));
 ```
 
 ::::note[Typing into a text field raises no action]
@@ -148,6 +155,36 @@ pause menu repeating while the scene under it is paused. Pass a scene's
 [Counting on Scene Time](#counting-on-scene-time). The clock applies to the
 repeats only — the initial press edge always falls in the caller's frame or
 fixed step.
+
+Repeats count from the moment the key went down. A key held into a new
+context therefore repeats at once: the key that opened a menu, still down when
+the menu starts reading it, moves the cursor straight away. Call
+`input.rearm(action)` when the new context starts. The next repeat then comes
+after `repeatDelay`, as if the key had just been pressed. Here an inventory
+scene rearms its navigation actions when it is pushed:
+
+```typescript
+import { Scene } from "@yagejs/core";
+import { InputManagerKey } from "@yagejs/input";
+
+class InventoryMenu extends Scene {
+  readonly name = "inventory";
+
+  onEnter() {
+    // The key that opened the inventory may still be held.
+    const input = this.use(InputManagerKey);
+    input.rearm("move-down");
+    input.rearm("move-up");
+  }
+}
+```
+
+`rearm` restarts the schedule for every reader of that action, on every
+clock, not only for the code that called it. A scene still running under the
+menu that repeats the same action also waits `repeatDelay` again. `rearm`
+changes the repeat schedule only. It adds or removes no press edge, and
+`getHoldDuration` still counts from the start of the hold. An action that is
+not in the action map throws.
 
 An action bound to a gamepad stick direction repeats the same way, with no
 stick-specific code: a stick push past the threshold arrives as a
@@ -415,6 +452,37 @@ class PlayerWeapon extends Component {
 `input.setCamera(camera)`. If no camera is set, screen coordinates are
 returned.
 
+`getPointerPosition()` and `getPointerScreenPosition()` return `Vec2.ZERO`
+when no pointer is tracked. That happens for a keyboard or gamepad player who
+never moved the mouse, and on a touch screen whenever no finger is down. It
+reads like a cursor in the top-left corner. `tryGetPointerPosition()` and
+`tryGetPointerScreenPosition()` return `undefined` instead.
+
+Pass `{ consumed: "exclude" }` to leave out a pointer that UI or a virtual
+control claimed (see [UI vs gameplay clicks](#ui-vs-gameplay-clicks)). A
+finger holding an on-screen button then does not move the aim, and a second
+finger aiming is read instead. A mouse whose press a UI control claimed also
+reads as absent until the button is released.
+
+Add `AimAtPointer` to an entity with a `Transform`. It turns the entity toward
+the pointer and keeps its last heading while there is none:
+
+```typescript
+import { Component, Transform } from "@yagejs/core";
+import { InputManagerKey } from "@yagejs/input";
+
+class AimAtPointer extends Component {
+  update() {
+    const input = this.use(InputManagerKey);
+    const target = input.tryGetPointerPosition({ consumed: "exclude" });
+    if (!target) return;
+    const transform = this.entity.get(Transform);
+    const from = transform.worldPosition;
+    transform.worldRotation = Math.atan2(target.y - from.y, target.x - from.x);
+  }
+}
+```
+
 The singular getters above always report the **primary** pointer — whichever
 contact the browser flagged `isPrimary` (the mouse cursor or the first finger
 to touch). For multi-touch UIs, iterate every active pointer:
@@ -430,7 +498,8 @@ for (const p of input.getPointers()) {
 ```
 
 For tap-driven components, read down edges retained for the current rendered
-frame. A quick down/up pair remains visible even when both browser events arrive
+frame. Don't read taps from the primary pointer: a touch is tracked only while
+the finger is down, so a quick tap is often gone before the frame reads it. A quick down/up pair remains visible even when both browser events arrive
 before the frame runs:
 
 Add `TapToMove` to an entity with a `Transform` to move it to each tap.
@@ -452,7 +521,8 @@ class TapToMove extends Component {
 ```
 
 Claimed presses are excluded by default. Pass `consumed: "include"` to inspect
-all presses or `consumed: "only"` to inspect only claimed presses. Each result
+all presses or `consumed: "only"` to inspect only claimed presses. Any other
+value throws. Each result
 also includes `screenPos`, `worldPos`, `generation`, and `consumed`. The
 positions and held-button state describe the applied down edge. A pointer or
 camera move later in the frame does not alter the press record.
@@ -884,6 +954,43 @@ new InputPlugin({
 `preventDefaultWheel: true` attaches the listener with `{ passive: false }`,
 so calling `preventDefault()` actually takes effect. Use it when your game
 canvas should not scroll the page.
+
+An `onWheel` listener also receives the event's `WheelInfo`. `deltaMode`
+says what unit `dx` and `dy` are in: `0` pixels, `1` lines, `2` pages. Some
+browsers report a mouse wheel in lines and a touchpad in pixels, so scale line
+deltas before using them as pixels. `timeStamp` is when the browser created
+the event, in milliseconds. A touchpad sends a dense stream of small deltas a
+few milliseconds apart, while a wheel sends separate notches.
+
+Add `ZoomOnWheel` to a scene entity. It keeps a zoom level that a game's
+camera code can read. It treats one line as 16 pixels and one page as 800:
+
+```typescript
+import { Component } from "@yagejs/core";
+import { InputManagerKey } from "@yagejs/input";
+
+const PIXELS_PER_LINE = 16;
+const PIXELS_PER_PAGE = 800;
+
+class ZoomOnWheel extends Component {
+  zoom = 1;
+
+  onAdd() {
+    const input = this.use(InputManagerKey);
+    this.addCleanup(
+      input.onWheel((_dx, dy, info) => {
+        const pixels =
+          info.deltaMode === 0
+            ? dy
+            : info.deltaMode === 1
+              ? dy * PIXELS_PER_LINE
+              : dy * PIXELS_PER_PAGE;
+        this.zoom = Math.min(4, Math.max(0.25, this.zoom * 0.999 ** pixels));
+      }),
+    );
+  }
+}
+```
 
 Wheel-bound actions participate in `consumeBufferedPress()`. Marked UI
 surfaces are checked before wheel action edges, so scrolling a `UIScrollView`

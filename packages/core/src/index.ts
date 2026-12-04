@@ -133,6 +133,7 @@ export { Inspector } from "./Inspector.js";
 export { InspectorPlugin, installInspector } from "./InspectorPlugin.js";
 export type {
   EntitySnapshot,
+  InspectorEntitiesOptions,
   SceneSnapshot,
   SystemSnapshot,
   ErrorSnapshot,
