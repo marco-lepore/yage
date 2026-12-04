@@ -75,14 +75,26 @@ export interface ResolvedChoice {
   readonly disabled?: boolean;
 }
 
+/** The `say` a run reached right before a choice, with its speaker. */
+export interface LineBefore {
+  readonly step: SayStep;
+  readonly speaker: LoadedSpeaker | undefined;
+}
+
 export interface RunnerHandlers {
   /** A line is ready to display. Runner waits for `advance()`. */
   onSay(step: SayStep, speaker: LoadedSpeaker | undefined): void;
-  /** Choices are ready. Runner waits for `choose(index)`. `prompt` pre-resolved by host. */
+  /**
+   * Choices are ready. Runner waits for `choose(index)`. `prompt` pre-resolved
+   * by host. `lineBefore` is the `say` the run reached right before this
+   * choice (shown, or passed over by `skip()`), or `undefined` when another
+   * choice came in between.
+   */
   onChoice(
     step: ChoiceStep,
     choices: readonly ResolvedChoice[],
     speaker: LoadedSpeaker | undefined,
+    lineBefore: LineBefore | undefined,
   ): void;
   /**
    * A non-built-in command fired (give-item, play-sfx, …), its `args`
@@ -127,6 +139,8 @@ export class DialogueRunner {
   private state: RunnerState = "idle";
   /** "play" normally; `skip()` flips it to "skip" to fast-forward the section. */
   private runMode: RunMode = "play";
+  /** The last `say` reached since the last choice (shown or skipped). */
+  private lineBefore: LineBefore | undefined;
 
   /** Storage (write through this so a read-only `cells` accessor throws) +
    *  functions, wrapped once as the condition/`set`-value eval scope. */
@@ -192,6 +206,7 @@ export class DialogueRunner {
       throw new Error(`dialogue: start node "${nodeId}" does not exist`);
     }
     this.nodeId = nodeId;
+    this.lineBefore = undefined;
     void this.run();
   }
 
@@ -282,6 +297,8 @@ export class DialogueRunner {
   private async handleStep(step: Step): Promise<boolean> {
     switch (step.kind) {
       case "say": {
+        const speaker = this.speaker(step.speaker);
+        this.lineBefore = { step, speaker };
         if (this.runMode === "skip") {
           // Fast-forward: run the line's commands (world reconstruction) but
           // present nothing, then move on. In `play` the Session fires these.
@@ -291,7 +308,7 @@ export class DialogueRunner {
           return false;
         }
         this.state = "saying";
-        this.handlers.onSay(step, this.speaker(step.speaker));
+        this.handlers.onSay(step, speaker);
         return true;
       }
       case "choice": {
@@ -300,6 +317,8 @@ export class DialogueRunner {
         // rows (or no rows at all) would soft-lock, so it falls through like the
         // all-hidden / all-condition-fail path. Visible-but-disabled requires at
         // least one enabled option.
+        const lineBefore = this.lineBefore;
+        this.lineBefore = undefined;
         if (!choices.some((c) => !c.disabled)) {
           this.stepIndex++;
           return false;
@@ -307,7 +326,12 @@ export class DialogueRunner {
         // A choice needs the player, so any in-progress skip ends here.
         this.runMode = "play";
         this.state = "choosing";
-        this.handlers.onChoice(step, choices, this.speaker(step.speaker));
+        this.handlers.onChoice(
+          step,
+          choices,
+          this.speaker(step.speaker),
+          lineBefore,
+        );
         return true;
       }
       case "command": {

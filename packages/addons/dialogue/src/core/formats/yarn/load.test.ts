@@ -703,6 +703,20 @@ describe("loadYarn — tags, markup, and metadata", () => {
     expect(h.prompts[0]).toBe("Tea now?");
   });
 
+  it("skip() reaches the options with their question, without its effects", async () => {
+    const h = harness();
+    h.session.play(
+      loadYarn(start("Hello.\nMae: Tea [sfx=bell/]now?\n-> Yes\n-> No")),
+    );
+    await settle();
+    h.session.skip();
+    await settle();
+    expect(h.session.isChoosing()).toBe(true);
+    expect(h.transcript).toEqual(["Hello.", "Mae: Tea now?", "? Yes | No"]);
+    expect(h.markers).toEqual([]);
+    expect(h.prompts).toEqual(["Tea now?"]);
+  });
+
   it("markup follows Yarn's runtime: pauses in ms, one space trimmed after a marker", async () => {
     const h = await run(
       loadYarn(start("Wait [pause=500/] for [sfx=bell/] it.")),

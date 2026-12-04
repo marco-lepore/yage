@@ -43,6 +43,7 @@ export { parseExpr, DialogueExprError } from "./expr-parse.js";
 export { DialogueRunner } from "./runner.js";
 export type {
   RunnerHandlers,
+  LineBefore,
   ResolvedChoice,
   RunnerEnv,
   ReturnPoint,

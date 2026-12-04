@@ -739,6 +739,162 @@ describe("DialogueSession — the line before a choice (meta.lastline)", () => {
   });
 });
 
+describe("DialogueSession — the line before a choice, skipped or gated", () => {
+  const speakers: Record<string, SpeakerDef> = { mae: { name: "Mae" } };
+  const skipScript = (
+    qText: string | { key: string; fallback: string } = "Tea [sfx=bell/]now?",
+  ): DialogueScript => ({
+    id: "skipq",
+    start: "a",
+    speakers,
+    nodes: {
+      a: {
+        id: "a",
+        steps: [
+          { kind: "say", text: "Hello." },
+          {
+            kind: "say",
+            speaker: "mae",
+            text: qText,
+            view: "bubble",
+            expression: "happy",
+            voice: "vo_q",
+            meta: { lastline: true },
+          },
+          { kind: "choice", options: [{ text: "Yes" }, { text: "No" }] },
+        ],
+      },
+    },
+  });
+
+  const skipToChoice = async (h: Harness): Promise<void> => {
+    h.session.skip();
+    await flush();
+    await flush();
+    expect(h.session.isChoosing()).toBe(true);
+  };
+
+  for (const owns of [false, true]) {
+    it(`skip() shows the question whole, without its effects${owns ? " (presenter owns the prompt)" : ""}`, async () => {
+      const onLine = vi.fn();
+      const onRevealMarker = vi.fn();
+      const h = makeHarness({ onLine, onRevealMarker });
+      const extraPresents: PresentedLine[] = [];
+      h.session.addChannel({
+        present: (line) => void extraPresents.push(line),
+      });
+      h.choices.setOwnsPrompt(owns);
+      h.session.play(skipScript());
+      await skipToChoice(h);
+      const ctx = h.choices.presented.at(-1)!.context!;
+      expect(ctx.prompt?.runs.map((r) => r.text).join("")).toBe("Tea now?");
+      expect(ctx.prompt?.tokens).toEqual([]);
+      expect(ctx.speaker?.name).toBe("Mae");
+      expect(ctx.view).toBe("bubble");
+      if (!owns) {
+        expect(h.text.lastText).toBe("Tea now?");
+        expect(h.text.isRevealComplete()).toBe(true);
+        expect(h.text.presented.at(-1)!.voice).toBeUndefined();
+        expect(h.chrome.nameplates.at(-1)?.name).toBe("Mae");
+        expect(h.text.visible).toBe(true);
+      }
+      expect(h.avatar.expressions.at(-1)).toBe("happy");
+      // Only "Hello." played as a line.
+      expect(onLine).toHaveBeenCalledTimes(1);
+      expect(onLine).toHaveBeenCalledWith({
+        speaker: undefined,
+        text: "Hello.",
+      });
+      expect(onRevealMarker).not.toHaveBeenCalled();
+      expect(extraPresents.map((l) => l.text.runs[0]?.text)).toEqual([
+        "Hello.",
+      ]);
+    });
+  }
+
+  it("retranslate after a skip re-resolves the question", async () => {
+    let lang = "en";
+    const i18n: I18nAdapter = {
+      get locale() {
+        return lang;
+      },
+      resolve: (text, values) =>
+        interpolateDialogueText(
+          typeof text === "string"
+            ? text
+            : lang === "it"
+              ? "Tè [sfx=bell/]ora?"
+              : text.fallback,
+          values ?? {},
+        ),
+    };
+    const h = makeHarness({ i18n });
+    h.session.play(skipScript({ key: "tea", fallback: "Tea now?" }));
+    await skipToChoice(h);
+    lang = "it";
+    h.session.retranslate();
+    const replaced = h.text.replaced.at(-1)!;
+    expect(replaced.text.runs.map((r) => r.text).join("")).toBe("Tè ora?");
+    expect(replaced.text.tokens).toEqual([]);
+    expect(
+      h.choices.presented
+        .at(-1)!
+        .context!.prompt?.runs.map((r) => r.text)
+        .join(""),
+    ).toBe("Tè ora?");
+  });
+
+  const gated = {
+    kind: "choice" as const,
+    options: [{ text: "never", condition: "false" }],
+  };
+  const promptless = {
+    kind: "choice" as const,
+    options: [{ text: "Go" }],
+  };
+  const lastA = {
+    kind: "say" as const,
+    text: "A?",
+    meta: { lastline: true },
+  };
+
+  it("a line whose option group was passed over is not the next choice's prompt", async () => {
+    const h = makeHarness();
+    h.session.play({
+      id: "gated",
+      start: "a",
+      nodes: { a: { id: "a", steps: [lastA, gated, promptless] } },
+    });
+    const cleared = h.text.cleared;
+    h.text.finishReveal();
+    await flush();
+    h.session.advance();
+    await flush();
+    expect(h.session.isChoosing()).toBe(true);
+    expect(h.text.cleared).toBe(cleared + 1);
+    expect(h.choices.presented.at(-1)!.context!.prompt?.length).toBe(0);
+  });
+
+  it("skip() from such a line keeps the line it reached, not the one it left", async () => {
+    const h = makeHarness();
+    h.session.play({
+      id: "gated-skip",
+      start: "a",
+      nodes: {
+        a: {
+          id: "a",
+          steps: [lastA, gated, { kind: "say", text: "B." }, promptless],
+        },
+      },
+    });
+    const cleared = h.text.cleared;
+    await skipToChoice(h);
+    expect(h.text.cleared).toBeGreaterThan(cleared);
+    expect(h.text.presented).toHaveLength(1);
+    expect(h.choices.presented.at(-1)!.context!.prompt?.length).toBe(0);
+  });
+});
+
 describe("DialogueSession — disabled choices", () => {
   // "Force the door" is gated on `hasKey` (false) but shown disabled with a
   // reason; "Walk away" is always enabled. The runner keeps ≥1 enabled, so the

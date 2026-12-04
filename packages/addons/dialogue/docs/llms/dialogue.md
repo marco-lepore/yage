@@ -169,7 +169,12 @@ Step kinds: `say` | `choice` | `command` | `goto` | `select` | `detour` |
   whose `meta.lastline` is `true` keeps that line on screen as its prompt: the
   text and chrome stay as the line left them, and `ChoiceContext.prompt`,
   `speaker` and `view` (unless the choice sets one) come from the line. The
-  line plays once, with its voice, markers and `onLine`.
+  line plays once, with its voice, markers and `onLine`. After `skip()` passed
+  over that line, the choice shows it whole as its prompt, without its pauses,
+  markers, voice or `onLine`. Only the `say` the run reached right before the
+  choice counts: one followed by a choice that was shown or had no selectable
+  option is not kept. (`RunnerHandlers.onChoice` receives that line as its
+  fourth argument, `lineBefore: LineBefore | undefined`.)
 - `ChoiceOption`: `text` (a `DialogueText`), `expressions?`, `target?`,
   `condition?`, `once?`, `presentation?` (`"hidden"` default | `"disabled"`),
   `disabledReason?` (a `DialogueText`), `commands?`, `meta?`.
