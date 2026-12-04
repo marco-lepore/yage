@@ -1,5 +1,5 @@
 import { Color, Filter, GlProgram, GpuProgram } from "pixi.js";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import type { ColorizeHandle } from "./handles.js";
 

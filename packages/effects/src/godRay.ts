@@ -1,5 +1,5 @@
 import { Process } from "@yagejs/core";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { GodrayFilter } from "pixi-filters";
 import type { GodRayHandle } from "./handles.js";

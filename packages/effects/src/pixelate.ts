@@ -1,4 +1,4 @@
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { PixelateFilter } from "pixi-filters";
 import type { PixelateHandle } from "./handles.js";

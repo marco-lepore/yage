@@ -5,7 +5,7 @@ import {
   validateMinimum,
   validatePoint,
 } from "./validate.js";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { DropShadowFilter } from "pixi-filters";
 import type { DropShadowHandle } from "./handles.js";

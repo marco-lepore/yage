@@ -1,5 +1,5 @@
 import { targetScale } from "./filterTarget.js";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { ColorValue, Effect } from "@yagejs/renderer";
 import { Color, Filter, GlProgram, GpuProgram } from "pixi.js";
 import type { Container, FilterSystem, RenderSurface, Texture } from "pixi.js";

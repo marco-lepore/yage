@@ -1,6 +1,6 @@
 import { localFilter, scaled } from "./localFilter.js";
 import { validateFinite } from "./validate.js";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { RGBSplitFilter } from "pixi-filters";
 import type { ChromaticAberrationHandle } from "./handles.js";

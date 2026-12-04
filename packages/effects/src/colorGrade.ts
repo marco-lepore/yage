@@ -1,4 +1,4 @@
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { ColorMatrixFilter } from "pixi.js";
 import type { ColorGradeHandle, ColorGradePreset } from "./handles.js";

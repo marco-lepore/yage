@@ -4,7 +4,7 @@ import {
   validateInteger,
   validateMinimum,
 } from "./validate.js";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { AdvancedBloomFilter } from "pixi-filters";
 import type { BloomHandle } from "./handles.js";

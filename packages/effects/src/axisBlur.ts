@@ -1,5 +1,5 @@
 import { gaussianPadding, localFilter, scaled } from "./localFilter.js";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { BlurFilter } from "pixi.js";
 import type { AxisBlurHandle } from "./handles.js";

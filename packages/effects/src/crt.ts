@@ -1,5 +1,5 @@
 import { Process, globalRandom } from "@yagejs/core";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { CRTFilter } from "pixi-filters";
 import type { CRTHandle } from "./handles.js";

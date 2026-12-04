@@ -1,6 +1,6 @@
 import { localFilter, scaled } from "./localFilter.js";
 import { validateFinite, validatePoint } from "./validate.js";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { MotionBlurFilter } from "pixi-filters";
 import type { MotionBlurHandle } from "./handles.js";

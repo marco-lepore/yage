@@ -1,6 +1,6 @@
 import { targetScale, toFilterRegion } from "./filterTarget.js";
 import { Process } from "@yagejs/core";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { ShockwaveFilter } from "pixi-filters";
 import type { Container, FilterSystem, RenderSurface, Texture } from "pixi.js";

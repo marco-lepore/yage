@@ -1,7 +1,7 @@
 import { glowPrograms } from "./glowPrograms.js";
 import { localFilter, scaled } from "./localFilter.js";
 import { validateFinite, validateMinimum, validateRange } from "./validate.js";
-import { defineEffect } from "@yagejs/renderer";
+import { defineEffect } from "./defineEffect.js";
 import type { Effect } from "@yagejs/renderer";
 import { GlowFilter } from "pixi-filters";
 import type { GlowHandle } from "./handles.js";
