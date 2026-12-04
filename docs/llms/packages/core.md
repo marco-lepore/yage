@@ -1382,6 +1382,12 @@ different ids; do not use them as cross-run golden keys. Compare elapsed timesta
 only with readings from the same clock. Inspector snapshots are diagnostics,
 not save data. See `debug.md` for event and drive examples.
 
+`getEntities(options?: InspectorEntitiesOptions)` lists the active (top) scene
+by default; `{ allScenes: true }` lists every scene on the stack, bottom to
+top. Every `EntitySnapshot` (from `getEntities` and `getEntity`) carries
+`sceneId`, the Inspector scene id that `getSceneStack()[].id` and
+`snapshot().scenes[].id` use.
+
 ### Logging & Diagnostics
 
 Category-tagged logger with a ring buffer. Installed on `Engine` and available via `LoggerKey`. The game loop auto-updates the logger's frame counter, so every `LogEntry` carries the frame number it was emitted on.
