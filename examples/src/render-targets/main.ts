@@ -353,7 +353,7 @@ class RenderTargetScene extends Scene {
     { name: "world", order: 0 },
     { name: "screens", order: 10 },
     { name: "blend-demo", order: 20 },
-    { name: "hud", order: 30 },
+    { name: "hud", order: 30, space: "screen" },
   ];
 
   onEnter(): void {

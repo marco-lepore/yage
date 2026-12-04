@@ -37,6 +37,8 @@ const POINTS = {
   hud: [600, 330],
   seam: [160, 326],
   seamInside: [130, 326],
+  /** Just left of the left seam rect, where a blur spreads its white. */
+  seamOutside: [96, 326],
 } as const satisfies Record<string, readonly [number, number]>;
 
 type PointName = keyof typeof POINTS;
@@ -54,8 +56,12 @@ interface WorldScopeMeasurements {
   worldBlur: Pixels;
   /** With the same blur on each of the two world layers. */
   layerBlur: Pixels;
-  /** Filter passes a world-scope effect adds to one frame. */
-  worldPasses: number;
+  /**
+   * Filter pushes a world-scope effect adds to one frame: the filtered
+   * containers Pixi draws through filters. A blur runs several GPU passes
+   * inside its one push.
+   */
+  worldPushes: number;
 }
 
 /** What the world-scope case reports: its measurements, `null` until taken. */
@@ -67,7 +73,7 @@ export interface WorldScopeReading extends CaseReading {
   sceneGrade: Pixels | null;
   worldBlur: Pixels | null;
   layerBlur: Pixels | null;
-  worldPasses: number | null;
+  worldPushes: number | null;
 }
 
 /** A blur strong enough to reach across the seam. */
@@ -105,16 +111,16 @@ export class WorldScopeProbe extends CaseProbe {
       sceneGrade: this.result?.sceneGrade ?? null,
       worldBlur: this.result?.worldBlur ?? null,
       layerBlur: this.result?.layerBlur ?? null,
-      worldPasses: this.result?.worldPasses ?? null,
+      worldPushes: this.result?.worldPushes ?? null,
     };
   }
 
   private measure(): WorldScopeMeasurements {
     const negative = (): EffectFactory => colorGrade({ preset: "negative" });
     const layers = [this.tree.get(LAYER_A).fx, this.tree.get(LAYER_B).fx];
-    const passesWithout = this.countPasses();
+    const pushesWithout = this.countPushes();
     const world = this.tree.world.fx.addEffect(negative());
-    const passesWith = this.countPasses();
+    const pushesWith = this.countPushes();
     world.remove();
     return {
       plain: this.read(),
@@ -122,7 +128,7 @@ export class WorldScopeProbe extends CaseProbe {
       sceneGrade: this.readWith([this.tree.fx], negative),
       worldBlur: this.readWith([this.tree.world.fx], blur),
       layerBlur: this.readWith(layers, blur),
-      worldPasses: passesWith - passesWithout,
+      worldPushes: pushesWith - pushesWithout,
     };
   }
 
@@ -139,8 +145,8 @@ export class WorldScopeProbe extends CaseProbe {
     }
   }
 
-  /** Filter passes one frame pushes. */
-  private countPasses(): number {
+  /** Filter pushes one frame makes. */
+  private countPushes(): number {
     const filters = this.renderer.application.renderer.filter;
     const push = filters.push;
     let count = 0;

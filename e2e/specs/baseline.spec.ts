@@ -62,7 +62,10 @@ test.describe("baseline fixture", () => {
 
   test.describe("world-scope", () => {
     type Pixel = BaselinePixel;
-    type Pixels = Record<"world" | "hud" | "seam" | "seamInside", Pixel>;
+    type Pixels = Record<
+      "world" | "hud" | "seam" | "seamInside" | "seamOutside",
+      Pixel
+    >;
 
     /** The largest channel difference between two colours. */
     function distance(a: Pixel, b: Pixel): number {
@@ -77,7 +80,7 @@ test.describe("baseline fixture", () => {
       return reading as unknown as Record<
         "plain" | "worldGrade" | "sceneGrade" | "worldBlur" | "layerBlur",
         Pixels
-      > & { worldPasses: number };
+      > & { worldPushes: number };
     }
 
     test("a world grade changes the world and leaves the HUD pixel alone", async ({
@@ -103,7 +106,11 @@ test.describe("baseline fixture", () => {
       page,
     }) => {
       const reading = await measured(page);
-      // One pass over the group: the meeting line reads like the inside.
+      // The blur applied: white spreads past the rect's edge.
+      expect(
+        distance(reading.worldBlur.seamOutside, reading.plain.seamOutside),
+      ).toBeGreaterThan(20);
+      // One push over the group: the meeting line reads like the inside.
       expect(
         distance(reading.worldBlur.seam, reading.worldBlur.seamInside),
       ).toBeLessThanOrEqual(12);
@@ -114,9 +121,9 @@ test.describe("baseline fixture", () => {
       ).toBeGreaterThan(30);
     });
 
-    test("a world effect adds one filter pass", async ({ page }) => {
+    test("a world effect adds one filter push", async ({ page }) => {
       const reading = await measured(page);
-      expect(reading.worldPasses).toBe(1);
+      expect(reading.worldPushes).toBe(1);
     });
   });
 
