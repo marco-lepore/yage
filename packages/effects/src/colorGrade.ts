@@ -1,4 +1,4 @@
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { ColorMatrixFilter } from "pixi.js";
 import type { ColorGradeHandle, ColorGradePreset } from "./handles.js";
@@ -55,7 +55,7 @@ const applyPreset = (
  * filter's `alpha` uniform — at 0 the filter passes the original through,
  * at 1 the preset is fully applied.
  */
-export const colorGrade = defineEffect<ColorGradeHandle, ColorGradeOptions>({
+export const colorGrade = definePreset<ColorGradeHandle, ColorGradeOptions>({
   name: "yage:colorGrade",
   factory: (options) => {
     const filter = new ColorMatrixFilter();

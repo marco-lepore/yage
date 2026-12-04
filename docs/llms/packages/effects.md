@@ -187,6 +187,30 @@ keeps edge pixels and does not expand its input. With `rawFilter`, set the
 underlying filter's `padding` to cover its shader's sampling reach; parent
 effects preserve that declared margin.
 
+## Resolution
+
+Every preset's filters use `resolution: "inherit"`: they render at the
+renderer's resolution, so on a 2x screen an effect stays as sharp as the
+content it covers. Pixi's own default for a filter is resolution 1, and that
+default is unchanged: a `Filter` the game builds itself (for `rawFilter` or its
+own `defineEffect`) renders at resolution 1 unless it opts in. When a target has
+several filters, Pixi draws it at the lowest resolution among them, so one
+game filter left at 1 makes the presets on the same target soft as well.
+
+The sharper picture costs fill: each pass of a preset now draws
+`devicePixelRatio²` as many pixels as before, four times as many on a 2x
+screen. It shows most on scene-scope presets that cover the whole screen, such
+as `bloom`, `godRay` and `crt`, and most of all on `bloom`, which runs several
+passes.
+
+```ts
+import { BlurFilter } from "pixi.js";
+
+const blur = new BlurFilter({ strength: 8, resolution: "inherit" });
+// or, on a filter whose options don't take it:
+blur.resolution = "inherit";
+```
+
 ## Per-preset handle extras
 
 ```ts yage-context="entity,scene-enter"

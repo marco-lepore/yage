@@ -1,5 +1,5 @@
 import { targetScale } from "./filterTarget.js";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { GlitchFilter } from "pixi-filters";
 import type {
@@ -175,7 +175,7 @@ class YageGlitchFilter extends GlitchFilter {
  * is called. Use Feel's `feelGlitch` when the pattern should change during a
  * short cue.
  */
-export const glitch = defineEffect<GlitchHandle, GlitchOptions>({
+export const glitch = definePreset<GlitchHandle, GlitchOptions>({
   name: "yage:glitch",
   factory: (options) => {
     const filter = new YageGlitchFilter(options);

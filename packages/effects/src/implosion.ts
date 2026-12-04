@@ -1,5 +1,5 @@
 import { targetScale, toFilterRegion } from "./filterTarget.js";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { Filter, GlProgram, GpuProgram } from "pixi.js";
 import type { Container, FilterSystem, RenderSurface, Texture } from "pixi.js";
@@ -291,7 +291,7 @@ class ImplosionFilter extends Filter {
  * is one visual operation; particles, camera response, sound, and a following
  * burst remain explicit Feel composition.
  */
-export const implosion = defineEffect<ImplosionHandle, ImplosionOptions>({
+export const implosion = definePreset<ImplosionHandle, ImplosionOptions>({
   name: "yage:implosion",
   factory: (options) => {
     const filter = new ImplosionFilter(options);

@@ -4,7 +4,7 @@ import {
   validateInteger,
   validateMinimum,
 } from "./validate.js";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { AdvancedBloomFilter } from "pixi-filters";
 import type { BloomHandle } from "./handles.js";
@@ -31,7 +31,7 @@ export interface BloomOptions {
  * intensity ratio so an in-flight fade or rhythmic pulse keeps animating
  * against the new ceiling instead of snapping back to 1.
  */
-export const bloom = defineEffect<BloomHandle, BloomOptions>({
+export const bloom = definePreset<BloomHandle, BloomOptions>({
   name: "yage:bloom",
   factory: (options) => {
     let baseBloomScale = validateFinite(

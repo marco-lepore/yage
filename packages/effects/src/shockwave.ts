@@ -1,6 +1,6 @@
 import { targetScale, toFilterRegion } from "./filterTarget.js";
 import { Process } from "@yagejs/core";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { ShockwaveFilter } from "pixi-filters";
 import type { Container, FilterSystem, RenderSurface, Texture } from "pixi.js";
@@ -156,7 +156,7 @@ const PARKED_TIME = 1e6;
  * `setIntensity` cross-fades amplitude × brightness from 0 to the configured
  * values so `fadeIn`/`fadeOut` work the same as on every other preset.
  */
-export const shockwave = defineEffect<ShockwaveHandle, ShockwaveOptions>({
+export const shockwave = definePreset<ShockwaveHandle, ShockwaveOptions>({
   name: "yage:shockwave",
   factory: (options) => {
     const duration = options.duration ?? 1;

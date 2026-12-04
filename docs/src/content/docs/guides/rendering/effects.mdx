@@ -447,6 +447,26 @@ keeps edge pixels and does not expand its input. With `rawFilter`, set the
 underlying filter's `padding` to cover its shader's sampling reach; parent
 effects preserve that declared margin.
 
+### Sharpness on high-density screens
+
+The presets render at the renderer's resolution, so on a phone or a 2x laptop
+screen an effect is as sharp as the sprite or scene it covers.
+
+The sharper picture costs fill: each pass of a preset now draws
+`devicePixelRatio²` as many pixels as before, four times as many on a 2x
+screen. It shows most on scene-scope presets that cover the whole screen, such
+as `bloom`, `godRay` and `crt`, and most of all on `bloom`, which runs several
+passes.
+
+A filter you build yourself, for `rawFilter` or your own `defineEffect`, renders
+at resolution 1 unless you ask for more, because that is Pixi's default for a
+filter. On a 2x screen it draws at half density and looks soft. When a sprite,
+layer or scene has several filters, all of them render at the lowest
+resolution among them, so one filter left at 1 also softens the presets beside
+it. Pass `resolution: "inherit"` when you create the filter, or set
+`filter.resolution = "inherit"` afterwards, as the examples below do. Leave it
+at 1 for a shader that assumes one texel per screen pixel.
+
 ## Custom filters via `rawFilter`
 
 For one-off shaders or `pixi-filters` imports the engine doesn't wrap, use
@@ -457,7 +477,7 @@ import { BlurFilter } from "pixi.js";
 import { rawFilter, SpriteComponent } from "@yagejs/renderer";
 
 const sprite = entity.get(SpriteComponent);
-const blur = new BlurFilter({ strength: 8 });
+const blur = new BlurFilter({ strength: 8, resolution: "inherit" });
 const handle = sprite.fx.addEffect(
   rawFilter(blur, {
     intensity: {
@@ -486,6 +506,7 @@ export const shock = defineEffect<EffectHandle, ShockOptions>({
   name: "myGame:shockwave",
   factory: (opts) => {
     const filter = new ShockwaveFilter({ amplitude: opts.strength });
+    filter.resolution = "inherit"; // render at the renderer's resolution
     return {
       filter,
       getIntensity: () => filter.amplitude / opts.strength,

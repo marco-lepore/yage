@@ -1,5 +1,5 @@
 import { Process, globalRandom } from "@yagejs/core";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { OldFilmFilter } from "pixi-filters";
 import type { OldFilmHandle } from "./handles.js";
@@ -38,7 +38,7 @@ export interface OldFilmOptions {
  * `fadeIn`/`fadeOut` cross-fade the whole vintage look in lockstep instead
  * of touching only one knob.
  */
-export const oldFilm = defineEffect<OldFilmHandle, OldFilmOptions>({
+export const oldFilm = definePreset<OldFilmHandle, OldFilmOptions>({
   name: "yage:oldFilm",
   factory: (options) => {
     const filter = new OldFilmFilter({

@@ -1,4 +1,4 @@
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { BulgePinchFilter } from "pixi-filters";
 import type { Container, FilterSystem, RenderSurface, Texture } from "pixi.js";
@@ -91,7 +91,7 @@ class YageBulgePinchFilter extends BulgePinchFilter {
  * intensity ratio so a fade in flight keeps animating against the new
  * ceiling instead of snapping back to 1.
  */
-export const bulgePinch = defineEffect<BulgePinchHandle, BulgePinchOptions>({
+export const bulgePinch = definePreset<BulgePinchHandle, BulgePinchOptions>({
   name: "yage:bulgePinch",
   factory: (options) => {
     const filter = new YageBulgePinchFilter(options);

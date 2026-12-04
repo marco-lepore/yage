@@ -1,6 +1,6 @@
 import { Process } from "@yagejs/core";
 import { Filter, GlProgram, GpuProgram } from "pixi.js";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import type { WaveHandle } from "./handles.js";
 
@@ -191,7 +191,7 @@ class WaveFilter extends Filter {
  * `fadeIn` ramps the shimmer in cleanly. Reach for `setAmplitude` /
  * `setWavelength` / `setSpeed` to tune the look at runtime.
  */
-export const wave = defineEffect<WaveHandle, WaveOptions>({
+export const wave = definePreset<WaveHandle, WaveOptions>({
   name: "yage:wave",
   factory: (options) => {
     let baseAmplitude = options.amplitude ?? 6;

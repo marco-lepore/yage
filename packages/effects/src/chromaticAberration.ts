@@ -1,6 +1,6 @@
 import { localFilter, scaled } from "./localFilter.js";
 import { validateFinite } from "./validate.js";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { RGBSplitFilter } from "pixi-filters";
 import type { ChromaticAberrationHandle } from "./handles.js";
@@ -20,7 +20,7 @@ export interface ChromaticAberrationOptions {
  * fades work cleanly. For asymmetric offsets, fall back to constructing
  * `RGBSplitFilter` directly via `rawFilter`.
  */
-export const chromaticAberration = defineEffect<
+export const chromaticAberration = definePreset<
   ChromaticAberrationHandle,
   ChromaticAberrationOptions
 >({

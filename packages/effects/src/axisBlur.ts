@@ -1,5 +1,5 @@
 import { gaussianPadding, localFilter, scaled } from "./localFilter.js";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { BlurFilter } from "pixi.js";
 import type { AxisBlurHandle } from "./handles.js";
@@ -35,7 +35,7 @@ function strengths(
 }
 
 /** Symmetric Gaussian blur constrained to one axis. */
-export const axisBlur = defineEffect<AxisBlurHandle, AxisBlurOptions>({
+export const axisBlur = definePreset<AxisBlurHandle, AxisBlurOptions>({
   name: "yage:axisBlur",
   factory: (options) => {
     let intensity = 1;

@@ -5,7 +5,7 @@ import {
   validateMinimum,
   validatePoint,
 } from "./validate.js";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { DropShadowFilter } from "pixi-filters";
 import type { DropShadowHandle } from "./handles.js";
@@ -30,7 +30,7 @@ export interface DropShadowOptions {
  * Drop shadow via pixi-filters. `setIntensity` tracks alpha so fades work
  * naturally — at intensity 0 the shadow is invisible.
  */
-export const dropShadow = defineEffect<DropShadowHandle, DropShadowOptions>({
+export const dropShadow = definePreset<DropShadowHandle, DropShadowOptions>({
   name: "yage:dropShadow",
   factory: (options) => {
     let baseAlpha = validateFinite("dropShadow", "alpha", options.alpha ?? 0.5);

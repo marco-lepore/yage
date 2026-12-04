@@ -1,5 +1,5 @@
 import { targetScale } from "./filterTarget.js";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { ColorValue, Effect } from "@yagejs/renderer";
 import { Color, Filter, GlProgram, GpuProgram } from "pixi.js";
 import type { Container, FilterSystem, RenderSurface, Texture } from "pixi.js";
@@ -351,7 +351,7 @@ class DissolveFilter extends Filter {
  * Primary intensity is dissolve progress: 0 leaves the source intact and 1
  * makes it transparent.
  */
-export const dissolve = defineEffect<DissolveHandle, DissolveOptions>({
+export const dissolve = definePreset<DissolveHandle, DissolveOptions>({
   name: "yage:dissolve",
   factory: (options) => {
     const filter = new DissolveFilter(options);

@@ -1,5 +1,5 @@
 import { Process, globalRandom } from "@yagejs/core";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { CRTFilter } from "pixi-filters";
 import type { CRTHandle } from "./handles.js";
@@ -34,7 +34,7 @@ export interface CRTOptions {
  * uniform. `setIntensity(0)` makes the filter invisible (the underlying
  * pass still runs; remove the effect to drop the cost).
  */
-export const crt = defineEffect<CRTHandle, CRTOptions>({
+export const crt = definePreset<CRTHandle, CRTOptions>({
   name: "yage:crt",
   factory: (options) => {
     const filter = new CRTFilter({

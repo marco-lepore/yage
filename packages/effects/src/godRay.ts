@@ -1,5 +1,5 @@
 import { Process } from "@yagejs/core";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { GodrayFilter } from "pixi-filters";
 import type { GodRayHandle } from "./handles.js";
@@ -26,7 +26,7 @@ export interface GodRayOptions {
  * `fadeIn` ramps the rays in cleanly. `setGain` rebases the full value while
  * preserving the current intensity ratio (mirrors bloom/outline/glow).
  */
-export const godRay = defineEffect<GodRayHandle, GodRayOptions>({
+export const godRay = definePreset<GodRayHandle, GodRayOptions>({
   name: "yage:godRay",
   factory: (options) => {
     let baseGain = options.gain ?? 0.5;

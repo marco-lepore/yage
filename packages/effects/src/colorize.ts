@@ -1,5 +1,5 @@
 import { Color, Filter, GlProgram, GpuProgram } from "pixi.js";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import type { ColorizeHandle } from "./handles.js";
 
@@ -187,7 +187,7 @@ class ColorizeFilter extends Filter {
  * the recolour in cleanly. `setColor` / `setStrength` tune the look at
  * runtime.
  */
-export const colorize = defineEffect<ColorizeHandle, ColorizeOptions>({
+export const colorize = definePreset<ColorizeHandle, ColorizeOptions>({
   name: "yage:colorize",
   factory: (options) => {
     let baseStrength = options.strength ?? 1;

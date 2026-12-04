@@ -1,7 +1,7 @@
 import { glowPrograms } from "./glowPrograms.js";
 import { localFilter, scaled } from "./localFilter.js";
 import { validateFinite, validateMinimum, validateRange } from "./validate.js";
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { GlowFilter } from "pixi-filters";
 import type { GlowHandle } from "./handles.js";
@@ -35,7 +35,7 @@ export interface GlowOptions {
  * strength mid-fade or mid-pulse raises the ceiling without snapping the
  * visible halo back to 1.
  */
-export const glow = defineEffect<GlowHandle, GlowOptions>({
+export const glow = definePreset<GlowHandle, GlowOptions>({
   name: "yage:glow",
   factory: (options) => {
     let baseOuter = validateFinite(

@@ -1,4 +1,4 @@
-import { defineEffect } from "@yagejs/renderer";
+import { definePreset } from "./definePreset.js";
 import type { Effect } from "@yagejs/renderer";
 import { PixelateFilter } from "pixi-filters";
 import type { PixelateHandle } from "./handles.js";
@@ -16,7 +16,7 @@ export interface PixelateOptions {
  * fade-out doesn't quite reach a visually unfiltered state; remove the
  * effect rather than fading to 0 if you want the filter cost gone.
  */
-export const pixelate = defineEffect<PixelateHandle, PixelateOptions>({
+export const pixelate = definePreset<PixelateHandle, PixelateOptions>({
   name: "yage:pixelate",
   factory: (options) => {
     let baseSize = options.size ?? 8;
