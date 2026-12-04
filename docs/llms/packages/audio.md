@@ -211,8 +211,8 @@ audio.outputLatency; // seconds from audio clock to speakers; 0 offline
   `createChannel(name, { gain })`, configured channels
   and `master.gain` validate the same range.
 - `getDiagnostics().channels[i].gain`: current gain.
-- `dbToGain(db)`: `10 ** (db / 20)`; `-Infinity` → 0; throws for `NaN` and
-  `Infinity`. `gainToDb(gain)`: `20 * log10(gain)`; 0 → `-Infinity`; throws for
+- `dbToGain(db)`: `10 ** (db / 20)`; `-Infinity` → 0; throws for `NaN`,
+  `Infinity` and values whose gain is not finite (above about 6000 dB). `gainToDb(gain)`: `20 * log10(gain)`; 0 → `-Infinity`; throws for
   a negative or non-finite gain.
 - `outputLatency`: `AudioContext.outputLatency`, else `baseLatency`, else 0
   (offline renders report 0). Add it to `currentTime` to time a visual to what
