@@ -37,7 +37,14 @@ export interface EmitterOptions {
   speed?: NumberRange;
   /** Emission direction in radians. Default: 0. */
   angle?: NumberRange;
-  /** Uniform scale (or lerped). Default: 1. */
+  /**
+   * Uniform scale (or lerped), a multiplier on the texture's size. The
+   * on-screen size is the texture size times `scale`: a built-in shape is
+   * 64×64 px by default (64×8 for `"line"`, and 1×1 for `"pixel"`, the shape
+   * used when neither `texture` nor `shape` is set), or the shape's `size`
+   * when given; a `texture` keeps its own pixel size. So `scale: 0.25` on a
+   * default `"softCircle"` covers 16×16 px. Default: 1.
+   */
   scale?: NumberRange | Lerped;
   /** Alpha/opacity (or lerped). Default: 1. */
   alpha?: NumberRange | Lerped;

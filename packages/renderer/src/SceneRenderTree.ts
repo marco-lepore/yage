@@ -7,7 +7,9 @@ import type { EffectHandle } from "./effects/EffectHandle.js";
 import type { EffectsHost } from "./effects/EffectsHost.js";
 import type { MaskFactory } from "./masks/MaskFactory.js";
 import type { MaskHandle } from "./masks/MaskHandle.js";
-import type { DisplayContainer } from "./public-types.js";
+import type { DisplayContainer, TextureResource } from "./public-types.js";
+import type { DrawContext } from "./DrawContext.js";
+import type { CreateTextureOptions } from "./RendererPlugin.js";
 
 /**
  * Options for `ensureLayer` beyond the declarative `LayerDef`. Used by
@@ -132,6 +134,17 @@ export interface SceneRenderTree {
   renderAboveEffects(node: DisplayContainer): void;
   /** Undo `renderAboveEffects`. No-op when `node` is not attached. */
   renderWithEffects(node: DisplayContainer): void;
+  /**
+   * Bake a texture this scene owns, as `RendererPlugin.createTexture` does
+   * (same drawing callback and options). The scene destroys it when it
+   * exits, after its render tree is torn down, so nothing the scene drew can
+   * still draw it. Destroying it earlier by hand works as for any
+   * `createTexture` result. Only this scene's content may show it.
+   */
+  createTexture(
+    draw: (g: DrawContext) => void,
+    options?: CreateTextureOptions,
+  ): TextureResource;
 }
 
 /**

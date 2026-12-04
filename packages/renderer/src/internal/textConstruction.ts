@@ -38,7 +38,8 @@ function mergeStyles(
  * Resolve the final style assigned to a Pixi text node: engine default (+ an
  * optional caller default, e.g. the UIPlugin override) as the base, then the
  * per-text `style` on top. Used by both construction and the `setStyle`
- * update paths so a re-render keeps the resolved default.
+ * update paths so a re-render keeps the resolved default. A `fontFamily`
+ * array is copied, since Pixi rewrites the array it is given.
  *
  * @internal
  */
@@ -54,7 +55,14 @@ export function resolveTextStyle(
     );
   }
   const base = mergeStyles(_defaultTextStyle, extraDefault);
-  return mergeStyles(base, style);
+  const merged = mergeStyles(base, style);
+  // Pixi quotes the entries of a `fontFamily` array in place when it builds
+  // the canvas font string, so hand it a copy: the game's array (and the
+  // default style's) must stay as the game wrote it.
+  if (merged && Array.isArray(merged.fontFamily)) {
+    return { ...merged, fontFamily: [...merged.fontFamily] };
+  }
+  return merged;
 }
 
 /**

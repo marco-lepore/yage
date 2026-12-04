@@ -28,7 +28,7 @@ Registers `InputManagerKey` in `EngineContext`.
 
 `actions`, `setActionMap(map)` and `loadBindings(map)` take `ActionMapInput`, a
 readonly map of action name to key codes, so a shared catalog declared `as
-const` or frozen passes straight in:
+const` or frozen is accepted without a copy:
 
 ```ts yage-context="engine"
 import { InputPlugin } from "@yagejs/input";
@@ -163,6 +163,13 @@ state, so two callers can repeat one action at different rates.
 - **Gamepad sticks repeat with no extra code.** A stick push past the
   threshold arrives as a `GamepadLeftStick*` key edge, so it carries an
   ordinary hold.
+- **Repeats count from the start of the hold.** A key held into a new context
+  (the key that opened a menu, still down when the menu reads it) repeats at
+  once. `input.rearm(action)` (e.g. in the menu scene's `onEnter`) restarts
+  the schedule from now: the next repeat comes after `repeatDelay`. It
+  affects every reader of that action on every clock, not only the caller. It produces or removes no press
+  edge and leaves `getHoldDuration` / `isJustHeldFor` alone. An action not in
+  the action map throws `InputManager.rearm(): unknown action "x".`
 - **Validation.** A `repeatDelay` or `repeatInterval` you pass is checked
   whether or not `repeat` is set, so a timing written without the flag still
   reports the bad number. A delay that is not finite or is negative, and an
@@ -286,7 +293,15 @@ class PauseMenu extends Scene {
 input.getPointerPosition(); // Vec2 in world coords (if camera set)
 input.getPointerScreenPosition(); // Vec2 in virtual-space coords
 input.isPointerDown(); // primary pointer has any of buttons 0/1/2 held
+
+// Vec2 | undefined: undefined when no pointer is tracked
+input.tryGetPointerPosition();
+input.tryGetPointerScreenPosition({ consumed: "exclude" }); // skip claimed pointers
 ```
+
+`getPointerPosition()` / `getPointerScreenPosition()` return `Vec2.ZERO` when no pointer is tracked (keyboard or gamepad play, touch with no finger down), which reads as a cursor at the top-left corner. Use the `tryGet*` pair when there may be no pointer. `PointerPositionOptions.consumed` defaults to `"include"`; `"exclude"` reads the pointer that would be primary if claimed pointers (`consumePointer`, UI, virtual controls) were not tracked, so a finger on an on-screen button does not move the aim. A mouse whose press is claimed reads as absent too, until its button is released. Any other value throws.
+
+A touch is tracked only while the finger is down, so read taps from `getPointerPresses()`, not the primary pointer.
 
 Mouse buttons map to actions: `MouseLeft`, `MouseMiddle`, `MouseRight`. Touch / pen primary contacts fire `MouseLeft` (matches `PointerEvent.button === 0`), so existing click-handler bindings work for taps unchanged.
 
@@ -321,7 +336,7 @@ off();
 
 `PointerInfo` carries `{ id, generation, screenPos: Vec2, type: "mouse" | "pen" | "touch", isPrimary: boolean, buttons: ReadonlySet<number>, isDown: boolean, button: number }`. `generation` changes when the browser reuses an id for a new press cycle. Treat the object as an immutable snapshot.
 
-`PointerPressInfo` adds `worldPos` and `consumed`. `getPointerPresses()` is the polling API for tap-driven gameplay and addons. It preserves a down edge even when its up or cancel arrives before the frame runs. `screenPos`, `worldPos`, `buttons`, and `isDown` describe the applied down edge; a later pointer move or camera move does not alter the record. The default query excludes consumed presses.
+`PointerPressInfo` adds `worldPos` and `consumed`. `getPointerPresses()` is the polling API for tap-driven gameplay and addons. It preserves a down edge even when its up or cancel arrives before the frame runs. `screenPos`, `worldPos`, `buttons`, and `isDown` describe the applied down edge; a later pointer move or camera move does not alter the record. The default query excludes consumed presses; a `consumed` value other than `"exclude"`, `"include"` or `"only"` throws.
 
 `button` is the edge that triggered the event: `0`/`1`/`2` for the pressed/released button in an `onPointerDown`/`onPointerUp` listener, `-1` for `onPointerMove`, `pointercancel`-driven up notifications, and `getPointers()`/`getPointer()` snapshots. **In a down/up listener, filter by `p.button`, not `p.buttons`** — down and up listeners run during input drain, before that edge changes `buttons`.
 
@@ -457,6 +472,16 @@ class ScrollOffset extends Component {
   }
 }
 ```
+
+`onWheel` listeners get a third argument, `info: WheelInfo` =
+`{ deltaMode: 0 | 1 | 2; timeStamp: number }`: the unit of `dx`/`dy` from
+`WheelEvent.deltaMode` (pixels, lines, pages; some browsers report a mouse
+wheel in lines and a touchpad in pixels) and `WheelEvent.timeStamp` in ms (a
+touchpad sends dense small deltas, a wheel separate notches).
+`fireWheel(dx, dy, info: { deltaMode?: WheelDeltaMode; timeStamp: number })`
+requires `timeStamp` (ms on the page's `performance.now()` clock, as a browser
+event's) and defaults `deltaMode` to `0`; a `deltaMode` other than 0/1/2 or a
+non-finite `timeStamp` throws.
 
 `consumeWheel()` is valid only while an `onWheel` callback is running. It
 throws outside that callback. Each wheel event has its own claim, including
@@ -683,6 +708,8 @@ input.isGroupEnabled("gameplay");
 ```
 
 Ungrouped actions are always active. An action active in any enabled group remains active.
+
+The `groups` config, `setGroups(groups)`, `setActiveGroups(names)` and the `preventDefaultKeys` config take readonly arrays, so a table declared `as const` is accepted without a copy.
 
 A disabled group still holds its keys: `getActionsForKey(code)` lists them, and a key a host delivers for a disabled action is taken and does nothing.
 

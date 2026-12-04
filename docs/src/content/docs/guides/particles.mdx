@@ -98,7 +98,7 @@ built, call `configure` (see [Changing an Emitter](#changing-an-emitter)).
 | `lifetime` | `NumberRange` | — | Particle lifetime in seconds (required) |
 | `speed` | `NumberRange` | `0` | Initial speed (px/s) |
 | `angle` | `NumberRange` | `0` | Emission angle (radians) |
-| `scale` | `NumberRange \| Lerped` | `1` | Size, or start→end interpolation |
+| `scale` | `NumberRange \| Lerped` | `1` | Multiplier on the texture's size, or start→end interpolation. A built-in shape is 64×64 px unless you set its `size` (`"line"` 64×8, `"pixel"` 1×1); a `texture` keeps its own size. `0.25` on a default `"softCircle"` is 16 px |
 | `alpha` | `NumberRange \| Lerped` | `1` | Opacity, or start→end interpolation |
 | `alphaFadeIn` | `number` | `0` | Fraction of each particle's lifetime spent fading in (0–1) |
 | `alphaFadeOut` | `number` | `0` | Fraction of each particle's lifetime spent fading out (0–1) |

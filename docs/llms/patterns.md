@@ -1140,7 +1140,7 @@ class PlayerController extends Component {
 
 **Deferred destruction**: `entity.destroy()` deactivates immediately — `isActive` reads `false`, the entity leaves every query, `onDisable` fires right away. `onDestroy` and detaching from the scene wait for the EndOfFrame flush, so don't assume the entity or its components are gone until then.
 
-A destroyed child keeps its slot in its parent's child map until that same flush, so its name is still taken for the rest of the tick. `addChild` and `spawnChild` both throw on a name the parent already holds, so a replacement under the same name in the same tick fails. `parent.removeChild(name)` detaches the child and frees the name in the same tick, so call it before the replacement spawns. A pooled child is the exception: `destroy()` hands it back to its pool, which detaches it there and then, so its name is free straight away.
+A destroyed child stays in its parent's `children` map until that same flush. `addChild` and `spawnChild` under the name of a destroyed child replace it in the same tick: the replaced child is detached (its world transform reads as local for the rest of the tick) and is still torn down at the flush. A name held by a live child still throws; destroy or `removeChild` the old child first.
 
 ```ts yage-context="component"
 import { Entity } from "@yagejs/core";
@@ -1148,9 +1148,8 @@ import { Entity } from "@yagejs/core";
 class NextView extends Entity {}
 const parent = this.entity;
 
-const old = parent.removeChild("view"); // name free from here on
-old.destroy();
-parent.spawnChild("view", NextView);
+parent.getChild("view").destroy();
+parent.spawnChild("view", NextView); // replaces the destroyed child
 ```
 
 **Fixed vs variable dt**: `update(dt)` receives variable frame delta. `fixedUpdate(dt)` receives the fixed timestep. Use `fixedUpdate` for physics-sensitive logic.
