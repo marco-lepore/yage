@@ -3,9 +3,12 @@ import { dbToGain, gainToDb } from "../levels.js";
 import type {
   ChannelInsert,
   CompressorInsert,
+  CompressorInsertValues,
   FilterInsert,
+  FilterInsertValues,
   InsertValues,
 } from "../types.js";
+import { assertExponentialRamp } from "./Automation.js";
 import { assertRange } from "./validation.js";
 
 const FILTER_KINDS: ReadonlySet<string> = new Set([
@@ -43,26 +46,194 @@ const COMPRESSOR_DEFAULTS = {
 type FilterSetting = keyof typeof FILTER_RANGES;
 type CompressorSetting = keyof typeof COMPRESSOR_RANGES;
 
-/**
- * One automated setting of an insert and the parameter it drives. A
- * compressor's `makeupDb` drives no parameter of its own: its `trim` control
- * holds the computed trim.
- */
+/** One automated setting of an insert and the parameter it drives. */
 export interface InsertControl {
   readonly timeline: AudioTimeline;
-  readonly param: AudioParam | undefined;
+  readonly param: AudioParam;
 }
 
-/** The nodes and automation of one insert in a channel's chain. */
-export interface InsertState {
+interface InsertBase {
   readonly id: string;
-  readonly type: ChannelInsert["type"];
   readonly input: AudioNode;
   readonly output: AudioNode;
-  readonly nodes: readonly AudioNode[];
-  /** Settings by name, plus a compressor's computed `trim`. */
-  readonly controls: ReadonlyMap<string, InsertControl>;
-  readonly compressor: DynamicsCompressorNode | undefined;
+  /** Every node the insert owns. */
+  readonly nodes: AudioNode[];
+}
+/** A filter insert's node and the settings it ramps. */
+export interface FilterState extends InsertBase {
+  readonly type: "filter";
+  readonly node: BiquadFilterNode;
+  readonly frequency: InsertControl;
+  readonly q: InsertControl;
+  readonly gainDb: InsertControl;
+}
+/**
+ * A compressor insert's nodes and the settings it steps. `makeupDb` drives
+ * no parameter of its own; `trim` holds the gain computed from it and from
+ * the threshold, knee and ratio.
+ */
+export interface CompressorState extends InsertBase {
+  readonly type: "compressor";
+  readonly node: DynamicsCompressorNode;
+  readonly threshold: InsertControl;
+  readonly ratio: InsertControl;
+  readonly knee: InsertControl;
+  readonly attack: InsertControl;
+  readonly release: InsertControl;
+  readonly makeupDb: AudioTimeline;
+  readonly trim: InsertControl;
+}
+/** The nodes and automation of one insert in a channel's chain. */
+export type InsertState = FilterState | CompressorState;
+
+/** Each timeline of an insert with the parameter it drives, if any. */
+export function insertControls(
+  insert: InsertState,
+): Array<readonly [AudioTimeline, AudioParam | undefined]> {
+  const pairs = (
+    controls: readonly InsertControl[],
+  ): Array<readonly [AudioTimeline, AudioParam | undefined]> =>
+    controls.map(({ timeline, param }) => [timeline, param] as const);
+  switch (insert.type) {
+    case "filter":
+      return pairs([insert.frequency, insert.q, insert.gainDb]);
+    case "compressor":
+      return [
+        ...pairs([
+          insert.threshold,
+          insert.ratio,
+          insert.knee,
+          insert.attack,
+          insert.release,
+          insert.trim,
+        ]),
+        [insert.makeupDb, undefined],
+      ];
+  }
+}
+
+/**
+ * How `applyInsertValues` writes into an insert's timelines on its owner's
+ * clock: `at` is `timing.at` on that clock (moved back by a pause),
+ * `write` books a value like a channel control, and `commit` prunes and
+ * reapplies a timeline it rebuilt itself.
+ */
+export interface InsertWriter {
+  readonly at: number;
+  write(
+    timeline: AudioTimeline,
+    param: AudioParam | undefined,
+    value: number,
+    timing: Timing,
+  ): void;
+  commit(timeline: AudioTimeline, param: AudioParam): void;
+}
+type Timing = { at: number; duration: number; curve: "linear" | "exponential" };
+
+/**
+ * Apply validated `values` to `insert`. A filter ramps; a compressor steps
+ * and rebuilds its trim. Every knowable error throws before the first write.
+ */
+export function applyInsertValues(
+  method: string,
+  insert: InsertState,
+  values: InsertValues,
+  timing: Timing,
+  writer: InsertWriter,
+): void {
+  switch (insert.type) {
+    case "filter":
+      applyFilter(method, insert, values as FilterInsertValues, timing, writer);
+      return;
+    case "compressor":
+      applyCompressor(
+        method,
+        insert,
+        values as CompressorInsertValues,
+        timing,
+        writer,
+      );
+      return;
+  }
+}
+
+function applyFilter(
+  method: string,
+  insert: FilterState,
+  values: FilterInsertValues,
+  timing: Timing,
+  writer: InsertWriter,
+): void {
+  const writes: Array<readonly [InsertControl, number]> = [];
+  if (values.frequency !== undefined)
+    writes.push([insert.frequency, values.frequency]);
+  if (values.q !== undefined) writes.push([insert.q, values.q]);
+  if (values.gainDb !== undefined) writes.push([insert.gainDb, values.gainDb]);
+  for (const [control, value] of writes)
+    assertExponentialRamp(
+      method,
+      timing,
+      control.timeline.valueAt(writer.at),
+      value,
+    );
+  for (const [control, value] of writes)
+    writer.write(control.timeline, control.param, value, timing);
+}
+
+function applyCompressor(
+  method: string,
+  insert: CompressorState,
+  values: CompressorInsertValues,
+  timing: Timing,
+  writer: InsertWriter,
+): void {
+  if (timing.duration !== 0)
+    throw new Error(
+      `${method}: compressor settings step, so duration must be 0, got ${timing.duration}.`,
+    );
+  const step = { ...timing, curve: "linear" as const };
+  const controls = [
+    [insert.threshold, values.threshold],
+    [insert.ratio, values.ratio],
+    [insert.knee, values.knee],
+    [insert.attack, values.attack],
+    [insert.release, values.release],
+  ] as const;
+  for (const [control, value] of controls)
+    if (value !== undefined)
+      writer.write(control.timeline, control.param, value, step);
+  if (values.makeupDb !== undefined)
+    writer.write(insert.makeupDb, undefined, values.makeupDb, step);
+  // The trim follows every remaining change of the settings it depends on.
+  const from = writer.at;
+  const inputs = [
+    insert.threshold.timeline,
+    insert.knee.timeline,
+    insert.ratio.timeline,
+    insert.makeupDb,
+  ];
+  const times = [
+    ...new Set([
+      from,
+      ...inputs.flatMap((timeline) =>
+        timeline
+          .events(from)
+          .map((point) => point.at)
+          .filter((time) => time > from),
+      ),
+    ]),
+  ].sort((a, b) => a - b);
+  for (const time of times)
+    insert.trim.timeline.set(
+      compressorTrim(
+        insert.threshold.timeline.valueAt(time),
+        insert.knee.timeline.valueAt(time),
+        insert.ratio.timeline.valueAt(time),
+        insert.makeupDb.valueAt(time),
+      ),
+      time,
+    );
+  writer.commit(insert.trim.timeline, insert.trim.param);
 }
 
 function nyquist(sampleRate: number): number {
@@ -75,16 +246,12 @@ function rangeOf(
   sampleRate: number,
 ): readonly [number, number] | undefined {
   if (insert.type === "filter") {
-    const range = FILTER_RANGES[setting as FilterSetting] as
-      | readonly [number, number]
-      | undefined;
+    if (!Object.hasOwn(FILTER_RANGES, setting)) return undefined;
     if (setting === "frequency") return [0, nyquist(sampleRate)];
-    return range;
+    return FILTER_RANGES[setting as FilterSetting];
   }
-  if (insert.type === "compressor")
-    return COMPRESSOR_RANGES[setting as CompressorSetting] as
-      | readonly [number, number]
-      | undefined;
+  if (insert.type === "compressor" && Object.hasOwn(COMPRESSOR_RANGES, setting))
+    return COMPRESSOR_RANGES[setting as CompressorSetting];
   return undefined;
 }
 
@@ -228,8 +395,8 @@ export function compressorTrim(
   return dbToGain(makeupDb) / compressorMakeupGain(threshold, knee, ratio);
 }
 
-function control(param: AudioParam | undefined, value: number): InsertControl {
-  if (param) param.value = value;
+function control(param: AudioParam, value: number): InsertControl {
+  param.value = value;
   return { timeline: new AudioTimeline(value), param };
 }
 
@@ -239,59 +406,44 @@ export function buildInsert(
   insert: ChannelInsert,
 ): InsertState {
   if (insert.type === "filter") {
-    const filter = context.createBiquadFilter();
-    filter.type = insert.kind;
-    const controls = new Map<string, InsertControl>([
-      ["frequency", control(filter.frequency, insert.frequency)],
-      ["q", control(filter.Q, insert.q ?? 1)],
-      ["gainDb", control(filter.gain, insert.gainDb ?? 0)],
-    ]);
+    const node = context.createBiquadFilter();
+    node.type = insert.kind;
     return {
       id: insert.id,
       type: "filter",
-      input: filter,
-      output: filter,
-      nodes: [filter],
-      controls,
-      compressor: undefined,
+      input: node,
+      output: node,
+      nodes: [node],
+      node,
+      frequency: control(node.frequency, insert.frequency),
+      q: control(node.Q, insert.q ?? 1),
+      gainDb: control(node.gain, insert.gainDb ?? 0),
     };
   }
-  const compressor = context.createDynamicsCompressor();
+  const node = context.createDynamicsCompressor();
   const trim = context.createGain();
-  compressor.connect(trim);
+  node.connect(trim);
   const knee = insert.knee ?? COMPRESSOR_DEFAULTS.knee;
   const makeupDb = insert.makeupDb ?? COMPRESSOR_DEFAULTS.makeupDb;
-  const controls = new Map<string, InsertControl>([
-    ["threshold", control(compressor.threshold, insert.threshold)],
-    ["ratio", control(compressor.ratio, insert.ratio)],
-    ["knee", control(compressor.knee, knee)],
-    [
-      "attack",
-      control(compressor.attack, insert.attack ?? COMPRESSOR_DEFAULTS.attack),
-    ],
-    [
-      "release",
-      control(
-        compressor.release,
-        insert.release ?? COMPRESSOR_DEFAULTS.release,
-      ),
-    ],
-    ["makeupDb", control(undefined, makeupDb)],
-    [
-      "trim",
-      control(
-        trim.gain,
-        compressorTrim(insert.threshold, knee, insert.ratio, makeupDb),
-      ),
-    ],
-  ]);
   return {
     id: insert.id,
     type: "compressor",
-    input: compressor,
+    input: node,
     output: trim,
-    nodes: [compressor, trim],
-    controls,
-    compressor,
+    nodes: [node, trim],
+    node,
+    threshold: control(node.threshold, insert.threshold),
+    ratio: control(node.ratio, insert.ratio),
+    knee: control(node.knee, knee),
+    attack: control(node.attack, insert.attack ?? COMPRESSOR_DEFAULTS.attack),
+    release: control(
+      node.release,
+      insert.release ?? COMPRESSOR_DEFAULTS.release,
+    ),
+    makeupDb: new AudioTimeline(makeupDb),
+    trim: control(
+      trim.gain,
+      compressorTrim(insert.threshold, knee, insert.ratio, makeupDb),
+    ),
   };
 }

@@ -387,6 +387,11 @@ A limiter is a compressor with a high ratio, no knee and a fast attack. It
 keeps the output close to its threshold, but it is not a true-peak limiter:
 a very fast transient can still pass slightly over it.
 
+Master inserts come before the master volume and `master.gain`. A
+`master.gain` above 1 raises the level after the limiter, so the output can go
+past the limiter's threshold and clip. Keep it at 1 or below when the master
+has a limiter.
+
 A channel paused with `pauseChannel` holds its insert ramps until it resumes,
 like its volume. A setting the insert does not have, a value out of range, an
 unknown channel or an unknown insert id throws before anything changes.

@@ -15,8 +15,9 @@ import {
   automationTiming,
 } from "./internal/Automation.js";
 import {
+  applyInsertValues,
   buildInsert,
-  compressorTrim,
+  insertControls,
   validateInsertValues,
   validateInserts,
   type InsertState,
@@ -803,65 +804,16 @@ export class AudioManager {
     if (!insert) throw new Error(`${method}: unknown insert "${id}".`);
     validateInsertValues(method, insert, values, this.context.sampleRate);
     const timing = automationTiming(method, this.currentTime, automation);
-    const entries = Object.entries(values).filter(
-      (entry): entry is [string, number] => entry[1] !== undefined,
-    );
-    if (insert.type === "filter") {
-      const at =
-        pauseAt === undefined
-          ? timing.at
-          : timing.at - (this.currentTime - pauseAt);
-      for (const [name, value] of entries)
-        assertExponentialRamp(
-          method,
-          timing,
-          insert.controls.get(name)!.timeline.valueAt(at),
-          value,
-        );
-      for (const [name, value] of entries) {
-        const control = insert.controls.get(name)!;
-        this.automate(pauseAt, control.timeline, control.param, value, timing);
-      }
-      return;
-    }
-    if (timing.duration !== 0)
-      throw new Error(
-        `${method}: compressor settings step, so duration must be 0, got ${timing.duration}.`,
-      );
-    const step = { ...timing, curve: "linear" as const };
-    for (const [name, value] of entries) {
-      const control = insert.controls.get(name)!;
-      this.automate(pauseAt, control.timeline, control.param, value, step);
-    }
-    // The trim follows every remaining change of the settings it depends on.
-    const at =
-      pauseAt === undefined
-        ? timing.at
-        : timing.at - (this.currentTime - pauseAt);
-    const timelines = ["threshold", "knee", "ratio", "makeupDb"].map(
-      (name) => insert.controls.get(name)!.timeline,
-    );
-    const times = [
-      ...new Set([
-        at,
-        ...timelines.flatMap((timeline) =>
-          timeline
-            .events(at)
-            .map((point) => point.at)
-            .filter((time) => time > at),
-        ),
-      ]),
-    ].sort((a, b) => a - b);
-    const trim = insert.controls.get("trim")!;
-    for (const time of times) {
-      const [threshold, knee, ratio, makeupDb] = timelines.map((timeline) =>
-        timeline.valueAt(time),
-      ) as [number, number, number, number];
-      trim.timeline.set(compressorTrim(threshold, knee, ratio, makeupDb), time);
-    }
-    trim.timeline.prune(pauseAt ?? this.currentTime);
-    if (pauseAt === undefined)
-      trim.timeline.apply(trim.param!, this.currentTime);
+    const now = this.currentTime;
+    applyInsertValues(method, insert, values, timing, {
+      at: pauseAt === undefined ? timing.at : timing.at - (now - pauseAt),
+      write: (timeline, param, value, at) =>
+        this.automate(pauseAt, timeline, param, value, at),
+      commit: (timeline, param) => {
+        timeline.prune(pauseAt ?? now);
+        if (pauseAt === undefined) timeline.apply(param, now);
+      },
+    });
   }
   private reconcilePauses(): void {
     for (const [name, state] of this._channels) {
@@ -1063,19 +1015,20 @@ function automatedParams(
     [state.automation, state.node.gain],
   ];
   if (state.gainNode) params.push([state.gain, state.gainNode.gain]);
-  for (const insert of state.inserts)
-    for (const { timeline, param } of insert.controls.values())
-      params.push([timeline, param]);
+  for (const insert of state.inserts) params.push(...insertControls(insert));
   return params;
 }
 function insertDiagnostics(insert: InsertState): AudioInsertDiagnostics {
-  return insert.compressor
-    ? {
+  switch (insert.type) {
+    case "compressor":
+      return {
         id: insert.id,
         type: insert.type,
-        reduction: insert.compressor.reduction,
-      }
-    : { id: insert.id, type: insert.type };
+        reduction: insert.node.reduction,
+      };
+    case "filter":
+      return { id: insert.id, type: insert.type };
+  }
 }
 function disconnectChannel(state: ChannelState): void {
   for (const insert of state.inserts)

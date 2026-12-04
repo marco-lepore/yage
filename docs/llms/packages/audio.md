@@ -224,7 +224,9 @@ audio.outputLatency; // seconds from audio clock to speakers; 0 offline
 
 A channel's signal path: voices and child channels → `inserts` in order →
 volume × gain → mute → parent channel (or master). Master: channels →
-`master.inserts` → `masterVolume × master.gain` → output. A channel without
+`master.inserts` → `masterVolume × master.gain` → output. `master.gain` above
+1 comes after a master limiter, so it can push the output past the limiter's
+threshold and clip. A channel without
 inserts builds no extra nodes. The chain is fixed when the channel is created;
 `setInsert` changes settings.
 
@@ -288,7 +290,7 @@ audio.setMasterInsert("limiter", { threshold: -2 });
   settings step at `at`; a non-zero `duration` throws. A paused channel holds
   the change until it resumes. `setMasterInsert(id, values, automation?)` is
   the same for master inserts.
-- Authored errors before any node or change: duplicate or empty insert id,
+- Authored errors before anything changes: duplicate or empty insert id,
   unknown type or kind, missing required setting, a setting the insert type
   does not have, out of range or non-finite (`AudioManager.setInsert: filter
 insert "muffle": frequency must be a finite number from 0 to 22050, got
