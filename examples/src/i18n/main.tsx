@@ -218,7 +218,7 @@ class SelectBackgrounds extends Component {
 
   onDestroy(): void {
     for (const [key, texture] of this.baked) {
-      unregisterTexture(key);
+      unregisterTexture(key, texture);
       texture.destroy();
     }
   }

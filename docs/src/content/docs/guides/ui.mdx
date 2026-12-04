@@ -1150,7 +1150,7 @@ class NameEntry extends Component {
     );
     registerTexture("name-field-bg", fieldBg);
     this.addCleanup(() => {
-      unregisterTexture("name-field-bg");
+      unregisterTexture("name-field-bg", fieldBg);
       fieldBg.destroy();
     });
     this.nameField = new PixiInput({

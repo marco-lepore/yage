@@ -95,9 +95,11 @@ export class RenderTargetsProbe extends CaseProbe {
   }
 
   onDestroy(): void {
-    unregisterTexture(TARGET_TEXTURE);
-    unregisterTexture(BAKED_TEXTURE);
-    unregisterTexture(FOLLOWING_TEXTURE);
+    if (this.buffer) unregisterTexture(TARGET_TEXTURE, this.buffer.texture);
+    if (this.baked) unregisterTexture(BAKED_TEXTURE, this.baked);
+    if (this.following) {
+      unregisterTexture(FOLLOWING_TEXTURE, this.following.texture);
+    }
     this.buffer?.destroy();
     this.following?.destroy();
     this.baked?.destroy();

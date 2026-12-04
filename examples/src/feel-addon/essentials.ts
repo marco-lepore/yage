@@ -139,8 +139,9 @@ class DashRunnerTexture extends Component {
   }
 
   onDestroy(): void {
-    unregisterTexture(DASH_TEXTURE);
-    this.texture?.destroy();
+    if (!this.texture) return;
+    unregisterTexture(DASH_TEXTURE, this.texture);
+    this.texture.destroy();
   }
 }
 
