@@ -105,6 +105,13 @@ test.describe("baseline fixture", () => {
     expect(duckDb("duckDuring")).toBeCloseTo(-12, 0);
     expect(duckDb("duckHold")).toBeCloseTo(-12, 0);
     expect(duckDb("duckAfter")).toBeCloseTo(0, 1);
+    // The same plan with the same seed renders the same picks.
+    expect(mix["seededA"]!.rms).toBeGreaterThan(0.01);
+    expect(mix["seededB"]!.rms).toBeCloseTo(mix["seededA"]!.rms, 5);
+    expect(mix["seededB"]!.peak).toBeCloseTo(mix["seededA"]!.peak, 5);
+    // stop() at a checkpoint acts at the checkpoint's time.
+    expect(mix["beforeCheckpoint"]!.rms).toBeGreaterThan(0.1);
+    expect(mix["afterCheckpoint"]!.peak).toBe(0);
     // A send into a convolver channel leaves a tail after a short burst.
     expect(mix["burstDry"]!.peak).toBeLessThan(1e-4);
     expect(mix["burstSent"]!.rms).toBeGreaterThan(0.002);

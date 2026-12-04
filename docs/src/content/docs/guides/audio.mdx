@@ -776,6 +776,43 @@ it cannot reconstruct gameplay parameter changes that were never recorded.
 Native rendering can differ by small floating-point amounts between runs or
 browsers, so compare measurements with a numerical tolerance.
 
+The render plan runs at audio time 0, before any sound has played. A call
+that acts "now" acts at time 0: `handle.stop()`, `stopAll()`, or `release()`
+without `at` in the plan silences the sound from the first sample. Book the
+time instead, with `stop(at)`, `release({ at })` or the `stopAt` play option,
+or run the call at a checkpoint. `checkpoints` lists audio times at which the
+render pauses and calls `onCheckpoint`; there, `audio.currentTime` is the
+checkpoint's time and "now" calls act at that point of the render.
+
+`random` sets the random service `playRandom` picks with. A seeded one renders
+the same picks every time, so two renders of one plan can be compared:
+
+```ts
+import { createRandomService } from "@yagejs/core";
+import { renderAudio } from "@yagejs/audio";
+import type { SoundHandle } from "@yagejs/audio";
+
+let motor: SoundHandle | undefined;
+const buffer = await renderAudio(
+  {
+    duration: 3,
+    random: createRandomService(7),
+    checkpoints: [1, 2],
+    onCheckpoint: (audio, time) => {
+      if (time === 1) audio.playRandom(["sfx/clank-1", "sfx/clank-2"]);
+      if (time === 2) motor?.stop();
+    },
+  },
+  (audio) => {
+    motor = audio.play("motor", { loop: true });
+  },
+);
+```
+
+Checkpoints must increase, lie from 0 to below `duration`, and be at least 128
+samples apart, the size of one render block. An error thrown in
+`onCheckpoint` rejects the render.
+
 `audio.getDiagnostics()` reports context state, current time, active and booked
 voices, scheduler count, late starts, channels (with their volume and gain) and
 callback failures. With an

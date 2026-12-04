@@ -540,6 +540,43 @@ not true peak or standardized loudness. Only the supplied plan is reproduced.
 Native rendering can differ by small floating-point amounts between runs or
 browsers; compare measurements with a numerical tolerance.
 
+The plan runs at audio time 0, so a "now" call in it acts at 0: `stop()`,
+`stopAll()`, `release()` without `at` or `duck()` without `at` in the plan
+silence or change the render from its first sample. Book a time (`stop(at)`,
+`release({ at })`, `stopAt`), or act at a checkpoint:
+
+```ts
+import { createRandomService } from "@yagejs/core";
+import { renderAudio } from "@yagejs/audio";
+import type { SoundHandle } from "@yagejs/audio";
+
+let loop: SoundHandle | undefined;
+const buffer = await renderAudio(
+  {
+    duration: 3,
+    random: createRandomService(7), // RandomService for playRandom; default global
+    checkpoints: [1, 2], // increasing, 0 <= t < duration, ≥ 128 samples apart
+    onCheckpoint: (audio, time) => {
+      // audio.currentTime === time; "now" calls act here
+      if (time === 1) audio.playRandom(["sfx/a", "sfx/b"]);
+      if (time === 2) loop!.stop();
+    },
+  },
+  (audio) => {
+    loop = audio.play("loop", { loop: true });
+  },
+);
+```
+
+- `OfflineAudioOptions.random?: RandomService`: a seeded service renders the
+  same `playRandom` picks every time.
+- `checkpoints?: readonly number[]` with `onCheckpoint?(audio, time)`: the
+  render pauses at each time (`OfflineAudioContext.suspend`), calls back, then
+  continues. Invalid times, times in the same 128-sample block, or checkpoints
+  without `onCheckpoint` throw before rendering. A throw in `onCheckpoint`
+  rejects the render. Call `audio.updateSchedule()` there to advance
+  schedulers.
+
 ## Custom automation and pause-aware sequencing
 
 `onChannelPause(name, callback)` reports effective channel pause, including its

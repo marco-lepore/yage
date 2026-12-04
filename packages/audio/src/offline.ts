@@ -1,3 +1,4 @@
+import type { RandomService } from "@yagejs/core";
 import { AudioManager } from "./AudioManager.js";
 import type { AudioConfig } from "./types.js";
 import { assertPositive } from "./internal/validation.js";
@@ -22,8 +23,30 @@ export interface OfflineAudioOptions {
   channels?: number;
   /** Master and channel levels; use the live configuration to match the game. */
   mix?: AudioConfig;
+  /**
+   * The random service `playRandom` picks with. Pass a seeded one, such as
+   * `createRandomService(seed)`, to render the same picks every time.
+   * Default: the engine's global random service.
+   */
+  random?: RandomService;
+  /**
+   * Audio times, in increasing order, at which the render pauses and calls
+   * `onCheckpoint`. Each must be from 0 to below `duration`, and no two may
+   * fall in the same 128-sample render block.
+   */
+  checkpoints?: readonly number[];
+  /**
+   * Called at each checkpoint with the manager, whose `currentTime` is the
+   * checkpoint's time, so `stop()`, `release()` and other "now" calls act
+   * there. A throw rejects the render.
+   */
+  onCheckpoint?: (audio: AudioManager, time: number) => void;
 }
-/** Render the same voice/channel graph as live audio. The plan books every operation before rendering. */
+/**
+ * Render the same voice/channel graph as live audio. The plan runs at audio
+ * time 0 and books every operation before rendering; a "now" call such as
+ * `stop()` acts at time 0. Use `checkpoints` to act at later times.
+ */
 export async function renderAudio(
   options: OfflineAudioOptions,
   plan: (audio: AudioManager) => void,
@@ -36,17 +59,53 @@ export async function renderAudio(
     throw new Error(
       `renderAudio: channels must be an integer from 1 to 32, got ${channels}.`,
     );
+  const checkpoints = options.checkpoints ?? [];
+  validateCheckpoints(checkpoints, options.duration, sampleRate);
+  if (checkpoints.length && !options.onCheckpoint)
+    throw new Error("renderAudio: checkpoints require onCheckpoint.");
   const context = new OfflineAudioContext(
     channels,
     Math.ceil(options.duration * sampleRate),
     sampleRate,
   );
-  const audio = new AudioManager(context, options.mix);
+  const audio = new AudioManager(context, options.mix, options.random);
   // No interval, unlock or browser listeners are installed in an offline render.
   plan(audio);
-  const buffer = await context.startRendering();
-  audio.dispose();
+  const buffer = await new Promise<AudioBuffer>((resolve, reject) => {
+    for (const time of checkpoints)
+      context
+        .suspend(time)
+        .then(() => {
+          options.onCheckpoint!(audio, time);
+          return context.resume();
+        })
+        // A failed checkpoint leaves the render suspended; it never settles.
+        .catch(reject);
+    context.startRendering().then(resolve, reject);
+  }).finally(() => audio.dispose());
   return buffer;
+}
+
+function validateCheckpoints(
+  checkpoints: readonly number[],
+  duration: number,
+  sampleRate: number,
+): void {
+  let previousBlock = -1;
+  let previous = 0;
+  for (const time of checkpoints) {
+    if (!Number.isFinite(time) || time < 0 || time >= duration)
+      throw new Error(
+        `renderAudio: checkpoints must be finite, >= 0 and below duration ${duration}, got ${time}.`,
+      );
+    const block = Math.floor((time * sampleRate) / 128);
+    if (block <= previousBlock)
+      throw new Error(
+        `renderAudio: checkpoints must increase by at least one 128-sample block, got ${time} after ${previous}.`,
+      );
+    previousBlock = block;
+    previous = time;
+  }
 }
 /** Sample statistics, not a perceptual-quality or true-peak measurement. */
 export function measureAudio(
