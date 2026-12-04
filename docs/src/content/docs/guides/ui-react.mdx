@@ -56,15 +56,16 @@ against the screen: `<Panel width="100%" height="100%">` or a top-level
 `<ZStack>` covers it, which is what a pause menu with a dimmed backdrop
 needs. A top-level element with `position="absolute"` is placed against
 the screen too, so `top={10} right={10}` puts it in the top-right corner.
-`anchor` decides where the rest sits inside the screen, at its natural
-size: `Anchor.BottomRight` puts a HUD bar in the bottom-right corner.
+A top-level element's `margin`, `alignSelf` (such as `"flex-end"` or
+`"stretch"`) and `flexGrow` work against the screen as well, and a
+top-level text with no width wraps at the screen width. `anchor` decides
+where the rest sits inside the screen, at its natural size:
+`Anchor.BottomRight` puts a HUD bar in the bottom-right corner.
 
 A tree with several top-level elements, such as a fragment or a banner
-rendered only some of the time, stacks them in a column at their natural
-widths. Each is aligned to the anchor's side on its own, so with
-`Anchor.Center` every one is centred. Adding, removing, reordering or hiding
-one restacks the others. A top-level element's `margin` and `alignSelf`
-apply within that column.
+rendered only some of the time, stacks them in a column. Each is aligned to
+the anchor's side on its own, so with `Anchor.Center` every one is centred.
+Adding, removing, reordering or hiding one restacks the others.
 
 A tree with `positioning: "transform"`, pinned to its entity, shrinks to
 its content instead, and `anchor` is the point of that box that sits on

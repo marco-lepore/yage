@@ -2,8 +2,8 @@ import { Container } from "pixi.js";
 import type { DisplayContainer } from "@yagejs/renderer";
 import type { Node as YogaNode } from "yoga-layout";
 import { Align, Display, FlexDirection, Justify } from "yoga-layout";
-import { Anchor } from "../types.js";
-import type { UIContainerElement, UIElement } from "../types.js";
+import type { Anchor, UIContainerElement, UIElement } from "../types.js";
+import { anchorFractions } from "./anchor.js";
 import { UIElementBase } from "../UIElementBase.js";
 import { createYogaNode } from "../yoga-helpers.js";
 import { addChild, insertChildBefore, removeChild } from "./child-list.js";
@@ -15,39 +15,27 @@ import {
 } from "./tree-context.js";
 import type { UITreeContext } from "./tree-context.js";
 
-/** Where a stack anchored at each `Anchor` sits vertically in its box. */
-const VERTICAL: Record<Anchor, Justify> = {
-  [Anchor.TopLeft]: Justify.FlexStart,
-  [Anchor.TopCenter]: Justify.FlexStart,
-  [Anchor.TopRight]: Justify.FlexStart,
-  [Anchor.CenterLeft]: Justify.Center,
-  [Anchor.Center]: Justify.Center,
-  [Anchor.CenterRight]: Justify.Center,
-  [Anchor.BottomLeft]: Justify.FlexEnd,
-  [Anchor.BottomCenter]: Justify.FlexEnd,
-  [Anchor.BottomRight]: Justify.FlexEnd,
-};
+/** The Yoga alignment that puts a child at an anchor fraction of its box. */
+function justifyAt(fraction: number): Justify {
+  if (fraction === 0) return Justify.FlexStart;
+  return fraction === 1 ? Justify.FlexEnd : Justify.Center;
+}
 
-/** Where each child of a stack anchored at each `Anchor` sits horizontally. */
-const HORIZONTAL: Record<Anchor, Align> = {
-  [Anchor.TopLeft]: Align.FlexStart,
-  [Anchor.TopCenter]: Align.Center,
-  [Anchor.TopRight]: Align.FlexEnd,
-  [Anchor.CenterLeft]: Align.FlexStart,
-  [Anchor.Center]: Align.Center,
-  [Anchor.CenterRight]: Align.FlexEnd,
-  [Anchor.BottomLeft]: Align.FlexStart,
-  [Anchor.BottomCenter]: Align.Center,
-  [Anchor.BottomRight]: Align.FlexEnd,
-};
+function alignAt(fraction: number): Align {
+  if (fraction === 0) return Align.FlexStart;
+  return fraction === 1 ? Align.FlexEnd : Align.Center;
+}
 
 /**
- * The invisible container at the top of a UI tree that has no panel of its
- * own: a float's content and a React `UIRoot`'s top-level elements. It stacks
- * its children in a column, each at its natural width, and adds nothing else:
- * no background, no hit area, no focus. Because the children hang under one
- * Yoga node, adding, removing, reordering or hiding one marks that node dirty,
- * the same signal every other UI tree is laid out from.
+ * The invisible container at the top of a UI tree: a float's content, a
+ * React `UIRoot`'s top-level elements, and a `UISurface`'s root panel. It
+ * stacks its children in a column and draws nothing: no background, no hit
+ * area, no focus. By default it shrinks to its children, each at its natural
+ * width; with {@link setBox} it is a fixed box (the viewport) whose children
+ * are aligned to an anchor and resolve percentages and absolute positions
+ * against it. Because the children hang under one Yoga node, adding,
+ * removing, reordering or hiding one marks that node dirty, the same signal
+ * every other UI tree is laid out from.
  * @internal
  */
 export class UIColumnRoot extends UIElementBase implements UIContainerElement {
@@ -120,14 +108,16 @@ export class UIColumnRoot extends UIElementBase implements UIContainerElement {
     }
     node.setWidth(box.width);
     node.setHeight(box.height);
-    node.setJustifyContent(VERTICAL[box.anchor]);
-    node.setAlignItems(HORIZONTAL[box.anchor]);
+    const at = anchorFractions(box.anchor);
+    node.setJustifyContent(justifyAt(at.y));
+    node.setAlignItems(alignAt(at.x));
   }
 
   /**
-   * Lay the column out shrink-to-content, at most `maxWidth` wide when one is
-   * given (a text without a width of its own wraps to it), and place every
-   * shown child. Returns the column's size.
+   * Lay the column out and place every shown child. Without a box it shrinks
+   * to its content, at most `maxWidth` wide when one is given (a text
+   * without a width of its own wraps to it); with a box it keeps that size.
+   * Returns the column's size.
    */
   layout(maxWidth?: number): { width: number; height: number } {
     const cap =

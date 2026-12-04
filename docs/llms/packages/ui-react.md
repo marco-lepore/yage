@@ -34,13 +34,18 @@ entity.add(root);
 root.render(<MyComponent />);
 ```
 
-Several top-level elements (a fragment, or siblings rendered conditionally) stack in a column, each at its natural width. Adding, removing, reordering or hiding one restacks the rest, and a top-level element's `margin` and `alignSelf` apply within that column. Suspense hides a waiting subtree through `visible`, so it also leaves the layout.
+**The tree's box is the viewport** (`positioning: "anchor"`, the default). Top-level elements are laid out in a column the size of `renderer.virtualSize`:
 
-**The tree's box is the viewport** (`positioning: "anchor"`, the default). A top-level element's percentage sizes resolve against `renderer.virtualSize`: `<Panel width="100%" height="100%">` and a top-level `<ZStack>` cover the screen, and a `position="absolute"` top-level element is placed against the screen (`top={10} right={10}` is the top-right corner). `anchor` places the stack of top-level elements inside that box, each at its natural size: `Anchor.BottomRight` puts a HUD bar in the bottom-right corner. With several top-level elements, each is aligned to the anchor's side on its own (`Anchor.Center` centres each one). With `positioning: "transform"` the tree shrinks to its content instead, and percentages resolve against nothing.
+- Percentage sizes resolve against the screen: `<Panel width="100%" height="100%">` and a top-level `<ZStack>` cover it.
+- A `position="absolute"` top-level element is placed against the screen (`top={10} right={10}` is the top-right corner).
+- `alignSelf` (`"flex-end"`, `"stretch"`), `flexGrow` and `margin` on a top-level element resolve against the screen too. A top-level text with no width wraps at the screen width.
+- `anchor` places the stack inside that box, each element at its natural size and aligned to the anchor's side on its own: `Anchor.BottomRight` puts a HUD bar in the bottom-right corner, and with `Anchor.Center` each top-level element is centred.
+
+Adding, removing, reordering or hiding a top-level element restacks the rest. Suspense hides a waiting subtree through `visible`, so it also leaves the layout. With `positioning: "transform"` the tree shrinks to its content instead, each element at its natural width, and percentages resolve against nothing.
 
 `root.setOffset(x, y)` moves the tree without touching its anchor, and `root.offset` reads the pair back. Both values must be finite; `NaN` or an infinity throws and names the argument.
 
-Positioning modes (mirror `@yagejs/ui`'s `UISurface`):
+Positioning modes (the same as `@yagejs/ui`'s `UISurface`, whose root panel is placed in the viewport the same way):
 
 - `positioning: "anchor"` (default) — the tree's box is the viewport; `anchor` places the top-level elements inside it.
 - `positioning: "transform"` — tree is pinned to `entity.get(Transform).worldPosition` in the target layer's local coord space; the tree shrinks to its content and `anchor` is the pivot on it. Throws at add time if the entity has no `Transform`.
