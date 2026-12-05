@@ -18,6 +18,8 @@ export type {
   AudioFadeOptions,
   ChannelConfig,
   MasterConfig,
+  DuckRule,
+  AudioDuckOptions,
   ChannelInsert,
   FilterInsert,
   FilterKind,

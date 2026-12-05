@@ -36,6 +36,12 @@ export class SoundHandle {
   /** The stop that fade replaced, restored when a volume write replaces the fade. */
   private stopBeforeFade: number | undefined;
   private readonly listeners: Array<(natural: boolean) => void> = [];
+  private readonly timingListeners: Array<() => void> = [];
+  /**
+   * Where a duck's numeric window counts from: the booked start, moved by
+   * every pause. Speed changes do not move it. @internal
+   */
+  _bookedStart: number;
 
   /** @internal Voices are constructed by AudioManager.play(). */
   constructor(
@@ -51,6 +57,7 @@ export class SoundHandle {
       context.currentTime,
       options.at ?? context.currentTime,
     );
+    this._bookedStart = this.startAt;
     this.offset = options.offset ?? 0;
     this.stopAt = options.stopAt;
     this.level = new AudioTimeline(options.volume ?? 1);
@@ -193,11 +200,62 @@ export class SoundHandle {
     } else {
       this.stopAt = time;
       this.source?.stop(time);
+      this.timingChanged();
     }
   }
   /** @internal */
   _onFinish(callback: (natural: boolean) => void): void {
     this.listeners.push(callback);
+  }
+  /**
+   * Call `callback` whenever the voice's audible span changes while it is
+   * active: a booked stop, a speed change, a pause or a resume. @internal
+   */
+  _onTimingChange(callback: () => void): void {
+    this.timingListeners.push(callback);
+  }
+  /**
+   * The audio-time span the voice is expected to sound, from its current
+   * booked start to its booked stop or the end of the recording at its
+   * booked speeds. A paused voice ends where it paused. `undefined` once it
+   * has finished, or while paused before it started. @internal
+   */
+  _window(): { start: number; end: number } | undefined {
+    if (!this.active) return undefined;
+    if (this.pauseAt !== undefined)
+      return this.pauseAt > this.startAt
+        ? { start: this.startAt, end: this.pauseAt }
+        : undefined;
+    let end = this.stopAt ?? Infinity;
+    if (!this.options.loop) end = Math.min(end, this.naturalEnd());
+    return { start: this.startAt, end: Math.max(this.startAt, end) };
+  }
+  /** The audio time the recording runs out at its booked speeds. */
+  private naturalEnd(): number {
+    const remaining = this.buffer.duration - this.offset;
+    if (remaining <= 0) return this.startAt;
+    const last = this.rate.events(this.startAt).at(-1);
+    if (!last || last.at <= this.startAt)
+      return this.startAt + remaining / this.rate.valueAt(this.startAt);
+    // The speed changes later: find the time the integral covers the rest.
+    let low = this.startAt;
+    let high = Math.max(last.at, this.startAt + remaining);
+    for (
+      let i = 0;
+      i < 64 && this.rate.integral(this.startAt, high) < remaining;
+      i++
+    )
+      high = this.startAt + (high - this.startAt) * 2;
+    for (let i = 0; i < 50; i++) {
+      const middle = (low + high) / 2;
+      if (this.rate.integral(this.startAt, middle) < remaining) low = middle;
+      else high = middle;
+    }
+    return high;
+  }
+  private timingChanged(): void {
+    if (!this.active) return;
+    for (const callback of this.timingListeners) callback();
   }
   /** @internal */
   _setChannelPaused(paused: boolean): void {
@@ -232,6 +290,7 @@ export class SoundHandle {
       effectiveAt < this.stopAt!
     )
       this.cancelFadeStop();
+    if (timeline === this.rate) this.timingChanged();
   }
   /** The fade that booked `stopAt` was replaced, so its stop goes too. */
   private cancelFadeStop(): void {
@@ -243,13 +302,15 @@ export class SoundHandle {
       this.finish(false);
       return;
     }
-    if (this.paused) return;
-    // A source's booked stop cannot be withdrawn: continue on a new source.
-    const now = this.context.currentTime;
-    this.capturePosition(now);
-    this.startAt = Math.max(this.startAt, now);
-    this.detachSource();
-    this.startSource();
+    if (!this.paused) {
+      // A source's booked stop cannot be withdrawn: continue on a new source.
+      const now = this.context.currentTime;
+      this.capturePosition(now);
+      this.startAt = Math.max(this.startAt, now);
+      this.detachSource();
+      this.startSource();
+    }
+    this.timingChanged();
   }
   private startSource(): void {
     const source = this.context.createBufferSource();
@@ -308,10 +369,12 @@ export class SoundHandle {
       this.capturePosition(now);
       this.pauseAt = now;
       this.detachSource();
+      this.timingChanged();
     } else if (!paused && this.pauseAt !== undefined) {
       const previous = this.pauseAt;
       const delta = now - previous;
       this.startAt = Math.max(now, this.startAt + delta);
+      this._bookedStart += delta;
       if (this.stopAt !== undefined) this.stopAt += delta;
       if (this.stopBeforeFade !== undefined) this.stopBeforeFade += delta;
       this.level.shift(previous, delta);
@@ -320,7 +383,10 @@ export class SoundHandle {
       this.pauseAt = undefined;
       if (!this.options.loop && this.offset >= this.buffer.duration)
         this.finish(true);
-      else this.startSource();
+      else {
+        this.startSource();
+        this.timingChanged();
+      }
     }
   }
   private finish(natural: boolean): void {
@@ -329,6 +395,7 @@ export class SoundHandle {
     this.gain.disconnect();
     this.panner.disconnect();
     this.muteGain.disconnect();
+    this.timingListeners.length = 0;
     for (const callback of this.listeners) callback(natural);
     this.listeners.length = 0;
   }

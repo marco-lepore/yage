@@ -169,6 +169,13 @@ test.describe("baseline fixture", () => {
     expect(mix["unlimited"]!.peak).toBeGreaterThan(4);
     expect(mix["limited"]!.peak).toBeLessThan(1);
     expect(mix["limited"]!.rms).toBeGreaterThan(0.3);
+    // A duck rule lowers the music by 12 dB while the voice line plays, then
+    // recovers once its hold and release have passed.
+    const duckDb = (name: string): number =>
+      20 * Math.log10(mix[name]!.rms / mix["duckBefore"]!.rms);
+    expect(duckDb("duckDuring")).toBeCloseTo(-12, 0);
+    expect(duckDb("duckHold")).toBeCloseTo(-12, 0);
+    expect(duckDb("duckAfter")).toBeCloseTo(0, 1);
     // A send into a convolver channel leaves a tail after a short burst.
     expect(mix["burstDry"]!.peak).toBeLessThan(1e-4);
     expect(mix["burstSent"]!.rms).toBeGreaterThan(0.002);

@@ -11,6 +11,8 @@ export interface AudioConfig {
   masterVolume?: number;
   /** The master output's authored settings. */
   master?: MasterConfig;
+  /** Rules that lower channels while another channel's sounds play. */
+  ducks?: readonly DuckRule[];
   /** Extra channels. The `sfx` (1) and `music` (0.7) defaults remain. */
   channels?: Record<string, ChannelConfig>;
   /**
@@ -117,6 +119,50 @@ export type InsertValues =
   | FilterInsertValues
   | CompressorInsertValues
   | ConvolverInsertValues;
+/**
+ * Lower `target` channels by `amountDb` while sounds of the `source` channel,
+ * or of its child channels, play. Computed from each sound's booked start and
+ * end on the audio clock, so it renders offline too.
+ */
+export interface DuckRule {
+  /** Unique among the rules; `holdDuck` names the rule by it. */
+  id: string;
+  /** The channel whose sounds trigger the duck, including its child channels. */
+  source: string;
+  /**
+   * The channel or channels to lower. None may be the source, under it, or
+   * above it: the source must not play through a target.
+   */
+  target: string | readonly string[];
+  /** How far to lower the targets in dB, −60 to 0. */
+  amountDb: number;
+  /** Seconds to reach `amountDb` once a sound starts. */
+  attack: number;
+  /** Seconds to recover once the last sound ends and `hold` passes. */
+  release: number;
+  /** Seconds to stay lowered after the last sound ends. Default 0. */
+  hold?: number;
+  /** Seconds before a booked start to begin lowering. Default 0. */
+  lead?: number;
+  /**
+   * How long each sound counts: `"sound"` (default) for as long as it plays,
+   * or a number of seconds from its start, cut short if it ends sooner.
+   */
+  window?: "sound" | number;
+}
+/** Options for `AudioManager.duck`. */
+export interface AudioDuckOptions {
+  /** How far to lower the channel in dB, −60 to 0. */
+  amountDb: number;
+  /** Absolute audio time the duck starts. Default: now. */
+  at?: number;
+  /** Seconds to reach `amountDb`. Default 0.05. */
+  attack?: number;
+  /** Seconds to stay lowered once `amountDb` is reached. */
+  hold: number;
+  /** Seconds to recover. Default 0.3. */
+  release?: number;
+}
 /** Options for a configured or created channel. */
 export interface ChannelConfig {
   /** Channel volume, 0–1: the player's setting for this channel. Default 1. */
@@ -245,6 +291,11 @@ export interface AudioDiagnostics {
     inserts: readonly AudioInsertDiagnostics[];
     /** Send levels by target channel. */
     sends: Readonly<Record<string, number>>;
+    /**
+     * The ducks on this channel and their current gain: one per rule that
+     * targets it (`rule` is its id) and one for `duck()` calls (`rule` null).
+     */
+    ducks: readonly { rule: string | null; gain: number }[];
   }[];
   /** The master output's gain and inserts. */
   readonly master: {

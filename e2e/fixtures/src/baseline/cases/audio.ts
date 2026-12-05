@@ -68,12 +68,15 @@ async function measureMix(
   plan: (audio: AudioManager) => void,
   duration = 0.5,
   from = 0.05,
+  until = duration,
 ): Promise<MixMeasurement> {
   const buffer = await renderAudio(
     { duration, sampleRate: RATE, channels: 1, mix },
     plan,
   );
-  const samples = buffer.getChannelData(0).subarray(Math.round(from * RATE));
+  const samples = buffer
+    .getChannelData(0)
+    .subarray(Math.round(from * RATE), Math.round(until * RATE));
   const edges = new Float32Array(samples.length - 1);
   for (let i = 1; i < samples.length; i++)
     edges[i - 1] = samples[i]! - samples[i - 1]!;
@@ -100,6 +103,27 @@ async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
   // A 50 ms burst, measured from 150 ms on: silence unless a reverb rings.
   const burst = (audio: AudioManager): void => {
     audio.play("baseline/noise", { channel: "sfx", stopAt: 0.05 });
+  };
+  // Music under a muted voice line from 0.2 s to 0.5 s: the line still
+  // triggers the duck, so only the music is measured.
+  const duckMix: AudioConfig = {
+    channels: { voice: {} },
+    ducks: [
+      {
+        id: "voice-over",
+        source: "voice",
+        target: "music",
+        amountDb: -12,
+        attack: 0.02,
+        hold: 0.1,
+        release: 0.05,
+      },
+    ],
+  };
+  const ducked = (audio: AudioManager): void => {
+    audio.play("baseline/sine", { channel: "music", loop: true });
+    audio.muteChannel("voice");
+    audio.play("baseline/noise", { channel: "voice", at: 0.2, stopAt: 0.5 });
   };
   const room = (send: number): AudioConfig => ({
     channels: {
@@ -143,6 +167,10 @@ async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
       },
       loud,
     ),
+    duckBefore: await measureMix(duckMix, ducked, 1, 0.05, 0.15),
+    duckDuring: await measureMix(duckMix, ducked, 1, 0.3, 0.5),
+    duckHold: await measureMix(duckMix, ducked, 1, 0.52, 0.59),
+    duckAfter: await measureMix(duckMix, ducked, 1, 0.8, 0.95),
     burstDry: await measureMix(room(0), burst, 0.4, 0.15),
     burstSent: await measureMix(room(1), burst, 0.4, 0.15),
   };

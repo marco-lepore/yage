@@ -357,6 +357,83 @@ a.` before anything changes.
   insert entry carries `impulse`, the alias most recently booked (its fade may
   not have started yet).
 
+## Ducking
+
+`AudioConfig.ducks: DuckRule[]` lowers target channels while the source
+channel's sounds (including its child channels') play. Web Audio has no
+sidechain: the duck is computed from each sound's booked start and expected
+end (duration, offset, speed automation, `stopAt`, `release`), so it starts
+exactly with booked sounds and renders offline. To duck on big hits only,
+route them to a child channel and name it as the source.
+
+```ts yage-context="engine,scene-enter"
+import { AudioManagerKey, AudioPlugin } from "@yagejs/audio";
+
+engine.use(
+  new AudioPlugin({
+    channels: {
+      voice: {},
+      "sfx/impact": { parent: "sfx" },
+    },
+    ducks: [
+      {
+        id: "dialogue", // unique
+        source: "voice", // channel and its child channels
+        target: ["music", "sfx"], // string | string[]; not the source, under it, or above it
+        amountDb: -9, // −60–0
+        attack: 0.08, // s
+        release: 0.6, // s
+        hold: 0.25, // s after the last sound ends; default 0
+        lead: 0.05, // s before a booked start; default 0
+      },
+      {
+        id: "impact",
+        source: "sfx/impact",
+        target: "music",
+        amountDb: -6,
+        attack: 0.005,
+        release: 0.4,
+        window: 0.3, // "sound" (default) | seconds from each start
+      },
+    ],
+  }),
+);
+
+const audio = this.use(AudioManagerKey);
+audio.play("sfx/boom", { channel: "sfx/impact" }); // ducks music
+audio.duck("music", { amountDb: -12, hold: 1.5 }); // AudioDuckOptions
+const release = audio.holdDuck("dialogue"); // () => void
+release(); // then hold and release follow
+```
+
+- Overlapping sounds merge into one duck. Ducks of different rules on one
+  channel multiply.
+- `stop()`, `release()`, `setSpeed()`, a booked stop and pausing a source
+  sound or channel recompute the duck; pausing counts as the sound ending
+  (hold, then release); resuming counts as a new start. Pausing a target
+  leaves its duck running on the audio clock.
+- `duck(target, { amountDb, at?, attack? = 0.05, hold, release? = 0.3 })`: an
+  explicit duck on an existing channel; a later call on the same target
+  replaces the rest of an earlier one from its own `at`.
+- `holdDuck(ruleId)`: holds a rule down until the returned function runs (for
+  a trigger with no sound, such as text dialogue); the function is idempotent.
+- Authored errors before anything changes: empty or duplicate rule id, unknown source
+  or target, a missing or non-string `target`, a target under its source or
+  a source under one of its targets (it would duck its own trigger), `amountDb` outside −60–0, negative or
+  non-finite times, `window` not `"sound"` or > 0; `duck` on an unknown channel;
+  `holdDuck` for an unknown rule; `createChannel` of a rule's target under that
+  rule's source, or of a rule's source under one of its targets. Rule errors in
+  `AudioConfig.ducks` throw when the engine starts (`AudioPlugin` builds the
+  manager at install). A numeric `window` counts from the booked start moved by any
+  pause.
+- `getDiagnostics().channels[i].ducks`: `{ rule: string | null; gain }[]`
+  (`null` for `duck()`).
+- Bookings, not output level: a muted or zero-volume source sound still ducks
+  its targets.
+- `lead` applies to sounds booked ahead with `at`; a duck never starts before
+  the call that booked, resumed or held its sound, so a sound that plays now,
+  `holdDuck()` and a resumed sound ramp down over `attack` from the call.
+
 ## Runtime sounds
 
 **`registerSound(alias, buffer)` / `unregisterSound(alias)`** — register a runtime-generated `AudioBuffer` under an alias so it resolves and plays exactly like a preloaded sound, through the same `AudioManager` channels, mute, and automatic pause. Audio analogue of the renderer's `registerTexture(key, texture)`.
