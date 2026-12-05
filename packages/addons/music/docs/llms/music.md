@@ -34,8 +34,9 @@ music.player.setParameter("intensity", 0.8);
 Sources must exist before playback. Unknown aliases, parameters and invalid
 numeric inputs throw before replacing playback. `MusicComponent.player` is
 available after attachment. A configured song starts on enable, stops on
-disable, and restarts from beat zero when enabled again. Destroy disposes the
-player, child channels, booked voices and scheduler subscription.
+disable (with the player's phrases), and restarts from beat zero when enabled
+again. Destroy disposes the player, child channels, booked voices, phrases and
+scheduler subscription.
 
 ## Pattern songs (`MusicPatternSong`)
 
@@ -74,9 +75,12 @@ a small value to keep them tight).
 
 A song with `arrange(bar, parameters, random) => MusicBar` instead of tracks.
 The player calls it once per bar, in order, when the bar comes within the
-audio lookahead (or earlier, when `position`, `quantize`, `harmonyAt`, `cue`
-or `transition` reads a time in it). A pattern song plays through the same
-path.
+audio lookahead (the booked window). Queries never call it: past the last
+arranged bar, `position`, `quantize`, `harmonyAt`, `cue` and `transition`
+estimate at that bar's tempo, with its last chord holding, so a time past the
+booked window is an estimate. The player keeps the booked bars and the four
+before the playing bar; times further back are estimated from the oldest kept
+bar.
 
 ```ts
 import {
@@ -160,8 +164,9 @@ console.log(plan.notes.length, plan.duration);
   start in this bar; beats from the bar start; without one the previous chord
   holds), notes (`MusicBarNote`: a `MusicNote` with beat 0 ≤ beat < beats per
   bar, `instrument`, optional `layer`), sends? (target channel → level 0–4 for
-  the song's channel from the bar start; the target channel must exist; a
-  level holds until a later bar changes it).
+  the song's channel from the bar start; the target channel must exist and
+  must not be one of the song's own channels; a level holds until a later bar
+  changes it).
 - `parameters` holds every parameter named by `MusicOptions.parameters` or a
   layer, at the bar's start (0 when never set). `random` is a core
   `RandomService` seeded from the player's seed and the bar index.
@@ -169,11 +174,14 @@ console.log(plan.notes.length, plan.duration);
   transitions and cues all follow the per-bar tempo.
 
 A throwing `arrange`, or a bar that fails validation (unknown instrument or
-layer, a number out of range), is recorded once through the player's
-`ErrorBoundary` (kind `"Music arrange"`) and rethrown from the call that
-reached it (usually the audio scheduler tick, or `play`). The song stops at
-once: its channel and booked notes are removed, and `arrange` is not called
-again. Fix the arranger and call `play` again.
+layer, a number out of range, a send to an unknown or the song's own channel),
+is recorded through the player's `ErrorBoundary` (kind `"Music arrange"`) and
+rethrown from the call that reached it: the audio scheduler tick, or `play`,
+which books the first window. That tick stops there, as for any throwing
+scheduler callback. The song keeps playing what is booked, and the next tick
+calls `arrange` for the same bar again, so a deterministic error repeats on
+every tick (recorded each time) until the game stops the song or fixes the
+cause.
 
 ### `planMusic(song, options): MusicPlan`
 
@@ -207,7 +215,10 @@ without it unset roots count as 60). Returns `{ bars, notes, duration }`:
   move between two audible gains takes one beat with `"beat"`, or `fadeIn`
   (rise) / `fadeOut` (fall) with `"fade"`. Beats already inside the
   lookahead have been read, so a `setParameter` lands on the first beat after
-  it.
+  it. Beat lines count whole quarter notes from the song start, as
+  `quantize(1)` does, not from each bar start: in 7/8 (3.5 beats a bar) every
+  other bar starts halfway between two beat lines, and its downbeat is not
+  one.
 
 ## Phrases
 
@@ -238,19 +249,22 @@ music.phrase(
   `MusicChordState` is `{ chord, root, key }` at the phrase start (chord MIDI
   pitches, root and key pitch classes or null).
 - Options: grid (quarter beats of the song, 1), channel (default the player's
-  channel), instruments (default the playing song's; a pattern song's tracks
+  channel; must exist), instruments (default the playing song's; a pattern song's tracks
   are its instruments), bpm (with no song, 20–400, default 120), harmony (with
   no song: `{ chord, root?, key? }`), duck `{ amountDb, attack?, release?,
 target? }`.
-- With a song: starts on the next grid line beyond the lookahead; the tempo is
-  that bar's. With no song: starts after the lookahead at `bpm`, over
+- With a song: starts on the next grid line beyond the lookahead; the tempo
+  and harmony are that bar's. When that bar is not arranged yet (a grid line
+  further ahead than the lookahead), they are the estimate the queries give:
+  the last arranged bar's tempo and chord. With no song: starts after the lookahead at `bpm`, over
   `harmony`.
 - `duck` calls `audio.duck` on the playing song's channel (or `target`) from
   the phrase start, held for its length; with no song and no target it does
   nothing.
 - Notes are booked at once. Returns `{ at, duration, stop() }`; `duration`
-  runs to the end of the last release. Phrases do not stop with the song;
-  `dispose()` stops them. Throws while paused, for an unknown instrument, a
+  runs to the end of the last release. Phrases do not stop with the song
+  (`stop()`, `transition`); `stopPhrases()` and `dispose()` stop them, and
+  `MusicComponent` stops them on disable and destroy. Throws while paused, for an unknown instrument, a
   missing sound or invalid notes and options, before booking anything.
 
 ## Player controls
@@ -281,15 +295,19 @@ No separate audio context, timer or music service is created.
   future cue time. Cue belongs to that song and stops with it.
 - `pause()` cancels sounding/booked notes and holds the beat. `resume()` resumes
   with the next note; it does not reconstruct notes that were already sounding.
-  Cue and transition reject while paused. `stop()` clears playback and pending
-  intent and keeps an explicit pause.
-- `position(time?)` or `position({ time?, audible? })`: beat, zero-based bar,
-  beatInBar, beatsPerBar, phase, bpm (of the current bar), or null before
-  start. `audible: true` reads `audio.outputLatency` seconds earlier: the beat
-  the player hears, for visuals on the beat. `harmonyAt(time?)` gives MIDI
-  chord tones. `keyAt(time?)` gives the key pitch class (0–11) set by the
-  latest harmony entry with a `key`, or null. `quantize(grid?, time?)` returns
-  an absolute audio time. These read-only queries expect valid times.
+  Cue and transition reject while paused. `stop()` clears the song's playback
+  and pending intent, leaves phrases sounding and keeps an explicit pause.
+  `stopPhrases()` stops every phrase.
+- `position(time?, { audible? }?)`: beat, zero-based bar, beatInBar,
+  beatsPerBar, phase, bpm (of the current bar), or null before start.
+  `audible: true` reads `audio.outputLatency` seconds earlier, also while
+  paused: the beat the player hears, for visuals on the beat.
+  `harmonyAt(time?)` gives MIDI chord tones. `keyAt(time?)` gives the key
+  pitch class (0–11) set by the latest harmony entry with a `key`, or null.
+  `quantize(grid?, time?)` returns an absolute audio time. These queries never
+  call `arrange`; past the booked window they are estimates at the last
+  arranged tempo, chord and key. `time` must be finite and at least 0, and
+  `grid` finite and from 1/128 to 1024; otherwise they throw.
 - `getDiagnostics()`: state, song, position, parameters, scheduledNotes,
   droppedNotes, transitions. Seeded jitter stays reproducible after missed notes.
 

@@ -357,11 +357,10 @@ export interface MusicPhrase {
 }
 /** Options for `MusicPlayer.position`. */
 export interface MusicPositionOptions {
-  /** Audio time to read. Default now. */
-  time?: number;
   /**
    * Report what the player hears: the position `audio.outputLatency` seconds
-   * earlier. Use it to line visuals up with the beat. Default false.
+   * earlier, also while paused. Use it to line visuals up with the beat.
+   * Default false.
    */
   audible?: boolean;
 }

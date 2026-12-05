@@ -38,14 +38,22 @@ export interface PlanSettings {
   humanizeVelocity: number;
   rootNoteOf: ((source: SoundRef) => number | undefined) | undefined;
 }
+/** A harmony entry that holds, and the key that holds with it. */
+interface HarmonyHold {
+  entry: MusicHarmony | undefined;
+  key: number | null;
+}
+const NO_HARMONY: HarmonyHold = { entry: undefined, key: null };
 interface BarState extends MusicPlannedBar {
   end: number;
   endBeat: number;
-  /** The harmony entry that holds at the end of the bar. */
-  chordAtEnd: MusicHarmony | undefined;
-  /** The key that holds at the end of the bar. */
-  keyAtEnd: number | null;
+  /** The chord entry and key that hold at the start of the bar, before its own entries. */
+  chordBefore: HarmonyHold;
+  /** The chord entry and key that hold at the end of the bar. */
+  chordAtEnd: HarmonyHold;
 }
+/** Bars kept before the bar at the playhead, for queries about the recent past. */
+const BARS_BEHIND = 4;
 interface NoteState extends MusicPlannedNote {
   /** Start before timing humanize. */
   nominal: number;
@@ -134,9 +142,8 @@ export class MusicVoicer {
  * is what the player plays. Times count seconds from the song start.
  */
 export class MusicPlanner {
-  /** Set when `arrange` threw; the planner arranges nothing after that. */
-  failed = false;
-  private readonly bars: BarState[] = [];
+  /** Arranged bars still kept: the recent past and the booked window. */
+  private bars: BarState[] = [];
   private notes: NoteState[] = [];
   /** Index of `notes[0]` among every note of the song. */
   private base = 0;
@@ -166,19 +173,24 @@ export class MusicPlanner {
   get noteEnd(): number {
     return this.count;
   }
-  /** Every arranged bar, in order. */
+  /** The kept arranged bars, in order. `planMusic` keeps every bar. */
   get arranged(): readonly MusicPlannedBar[] {
     return this.bars;
   }
-  /** Arrange bars until they cover `time`. */
+  /** Index of the next bar `next` arranges. */
+  get nextBar(): number {
+    return (this.bars.at(-1)?.bar ?? -1) + 1;
+  }
+  /**
+   * Arrange bars until they cover `time`. Only booking calls this, for times
+   * inside the booked window; queries read what is arranged.
+   */
   ensureTime(time: number): void {
     while (this.end <= time) this.next();
   }
   /** Arrange the next bar. */
   next(): MusicPlannedBar {
-    if (this.failed)
-      throw new Error("MusicPlanner: arrange failed for an earlier bar.");
-    const index = this.bars.length;
+    const index = this.nextBar;
     const previous = this.bars.at(-1);
     const start = previous?.end ?? 0;
     const beat = previous?.endBeat ?? 0;
@@ -186,21 +198,16 @@ export class MusicPlanner {
     for (const name of this.parameterNames) parameters[name] = 0;
     Object.assign(parameters, this.parametersAt(start));
     const random = createRandomService(barSeed(this.settings.seed, index));
-    let bar: ValidBar;
-    try {
-      bar = this.call(() => {
-        const valid = validateBar(
-          this.score,
-          index,
-          this.score.arrange(index, parameters, random),
-        );
-        this.check?.(valid);
-        return valid;
-      });
-    } catch (error) {
-      this.failed = true;
-      throw error;
-    }
+    // A throw leaves the planner as it was, so the same bar is tried again.
+    const bar = this.call(() => {
+      const valid = validateBar(
+        this.score,
+        index,
+        this.score.arrange(index, parameters, random),
+      );
+      this.check?.(valid);
+      return valid;
+    });
     const beatsPerBar = this.score.beatsPerBar;
     const state: BarState = {
       bar: index,
@@ -212,11 +219,14 @@ export class MusicPlanner {
       ...(bar.sends ? { sends: bar.sends } : {}),
       end: start + (beatsPerBar * 60) / bar.bpm,
       endBeat: beat + beatsPerBar,
-      chordAtEnd: bar.harmony.at(-1) ?? previous?.chordAtEnd,
-      keyAtEnd:
-        bar.harmony.findLast((h) => h.key !== undefined)?.key ??
-        previous?.keyAtEnd ??
-        null,
+      chordBefore: previous?.chordAtEnd ?? NO_HARMONY,
+      chordAtEnd: {
+        entry: bar.harmony.at(-1) ?? previous?.chordAtEnd.entry,
+        key:
+          bar.harmony.findLast((h) => h.key !== undefined)?.key ??
+          previous?.chordAtEnd.key ??
+          null,
+      },
     };
     this.bars.push(state);
     const order = bar.notes
@@ -252,61 +262,138 @@ export class MusicPlanner {
       layer: note.layer ?? note.instrument,
     };
   }
-  /** The bar playing at `time`, arranging up to it. Before the start, bar 0. */
-  barAt(time: number): MusicPlannedBar {
+  /**
+   * The bar playing at `time`, without arranging. Past the last arranged bar
+   * (or before the first kept one) it is an estimate: bars continue at that
+   * bar's tempo, and the chord it ends on holds.
+   */
+  barAt(time: number): BarState {
     const t = Math.max(0, time);
-    this.ensureTime(t);
+    const beatsPerBar = this.score.beatsPerBar;
+    const first = this.bars[0];
+    const last = this.bars.at(-1);
+    if (!first || !last)
+      return this.estimate(0, 0, 0, this.score.bpm, NO_HARMONY, t);
+    if (t >= last.end - 1e-9)
+      return this.estimate(
+        last.bar + 1,
+        last.end,
+        last.endBeat,
+        last.bpm,
+        last.chordAtEnd,
+        t,
+      );
+    if (t < first.start - 1e-9) {
+      const length = (beatsPerBar * 60) / first.bpm;
+      const back = Math.min(first.bar, Math.ceil((first.start - t) / length));
+      return this.estimate(
+        first.bar - back,
+        first.start - back * length,
+        first.beat - back * beatsPerBar,
+        first.bpm,
+        first.chordBefore,
+        t,
+      );
+    }
     for (let i = this.bars.length - 1; i > 0; i--)
       if (this.bars[i]!.start <= t + 1e-9) return this.bars[i]!;
-    return this.bars[0]!;
+    return first;
   }
-  /** Quarter-note beats from the song start at `time`. */
+  /** A bar `count` lengths after a known bar line, at a known tempo. */
+  private estimate(
+    bar: number,
+    start: number,
+    beat: number,
+    bpm: number,
+    chord: HarmonyHold,
+    time: number,
+  ): BarState {
+    const beatsPerBar = this.score.beatsPerBar;
+    const length = (beatsPerBar * 60) / bpm;
+    const count = Math.max(0, Math.floor((time - start) / length + 1e-9));
+    const at = start + count * length;
+    return {
+      bar: bar + count,
+      start: at,
+      bpm,
+      beat: beat + count * beatsPerBar,
+      beatsPerBar,
+      harmony: [],
+      end: at + length,
+      endBeat: beat + (count + 1) * beatsPerBar,
+      chordBefore: chord,
+      chordAtEnd: chord,
+    };
+  }
+  /** Quarter-note beats from the song start at `time`; an estimate past the arranged bars. */
   beatAt(time: number): number {
     const t = Math.max(0, time);
     const bar = this.barAt(t);
     return bar.beat + ((t - bar.start) * bar.bpm) / 60;
   }
-  /** Seconds from the song start at quarter-note `beat`. */
+  /** Seconds from the song start at quarter-note `beat`; an estimate past the arranged bars. */
   timeOfBeat(beat: number): number {
-    while ((this.bars.at(-1)?.endBeat ?? 0) <= beat) this.next();
-    let bar = this.bars[0]!;
-    for (let i = this.bars.length - 1; i > 0; i--)
-      if (this.bars[i]!.beat <= beat + 1e-9) {
-        bar = this.bars[i]!;
-        break;
-      }
+    const first = this.bars[0];
+    const last = this.bars.at(-1);
+    let bar: Pick<BarState, "start" | "beat" | "bpm"> = {
+      start: 0,
+      beat: 0,
+      bpm: this.score.bpm,
+    };
+    if (first && last) {
+      bar =
+        beat >= last.endBeat - 1e-9
+          ? { start: last.end, beat: last.endBeat, bpm: last.bpm }
+          : first;
+      if (beat < last.endBeat - 1e-9)
+        for (let i = this.bars.length - 1; i > 0; i--)
+          if (this.bars[i]!.beat <= beat + 1e-9) {
+            bar = this.bars[i]!;
+            break;
+          }
+    }
     return bar.start + ((beat - bar.beat) * 60) / bar.bpm;
   }
   /** The chord, root and key holding at `time`. */
   harmonyAt(time: number): MusicChordState {
     const t = Math.max(0, time);
-    const bar = this.barAt(t) as BarState;
-    const previous = this.bars[bar.bar - 1];
+    const bar = this.barAt(t);
     const inBar = ((t - bar.start) * bar.bpm) / 60;
     const sounding = bar.harmony.filter((h) => h.beat <= inBar + 1e-8);
     return musicChordState(
-      sounding.at(-1) ?? previous?.chordAtEnd,
-      sounding.findLast((h) => h.key !== undefined)?.key ??
-        previous?.keyAtEnd ??
-        null,
+      sounding.at(-1) ?? bar.chordBefore.entry,
+      sounding.findLast((h) => h.key !== undefined)?.key ?? bar.chordBefore.key,
     );
   }
   /** The arranged note at `index`, or undefined when its bar is not arranged. */
   note(index: number): NoteState | undefined {
     return index >= this.base ? this.notes[index - this.base] : undefined;
   }
-  /** Index of the first note whose unhumanized start is at or after `time`. */
+  /**
+   * Index of the first arranged note whose unhumanized start is at or after
+   * `time`, or `noteEnd` when every arranged note is earlier.
+   */
   firstNoteAt(time: number): number {
-    this.ensureTime(time);
     const i = this.notes.findIndex((n) => n.nominal >= time - 1e-9);
     return i < 0 ? this.count : this.base + i;
   }
-  /** Forget notes before `index`; bars stay for position and harmony. */
-  prune(index: number): void {
+  /**
+   * Forget notes before `index`, and bars more than a few bars behind the
+   * one playing at `time`, so a long song keeps a bounded history.
+   */
+  prune(index: number, time: number): void {
     const drop = Math.min(index - this.base, this.notes.length);
-    if (drop <= 0) return;
-    this.notes = this.notes.slice(drop);
-    this.base += drop;
+    if (drop > 0) {
+      this.notes = this.notes.slice(drop);
+      this.base += drop;
+    }
+    const playing = this.bars.findIndex((bar) => bar.end > time);
+    const keep = (playing < 0 ? this.bars.length - 1 : playing) - BARS_BEHIND;
+    if (keep > 0) this.bars = this.bars.slice(keep);
+  }
+  /** Bars kept in memory. */
+  get keptBars(): number {
+    return this.bars.length;
   }
 }
 /** Strip the planner's working fields from a bar. */

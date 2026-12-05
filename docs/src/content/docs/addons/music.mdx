@@ -155,9 +155,18 @@ target channel must exist in the audio mix. The meter stays the same for the
 whole song, but each bar can have its own `bpm`, and positions, transitions
 and cues follow it.
 
+The player calls `arrange` only when a bar enters the audio lookahead.
+`position`, `quantize` and `harmonyAt` for a later time do not call it: they
+continue at the last arranged bar's tempo, with its last chord holding. Treat
+an answer for a time past the next fraction of a second as an estimate when
+the tempo or chords change.
+
 If `arrange` throws, or returns a bar that is not valid, the player records
-the error once in the engine's error list (kind `"Music arrange"`) and stops
-the song. It does not call `arrange` again until you call `play` with a song.
+the error in the engine's error list (kind `"Music arrange"`) and the audio
+scheduler's tick stops there. The notes already booked keep playing. On the
+next tick the player calls `arrange` for the same bar again, so an error that
+happens every time repeats on every tick until you stop the song or fix the
+cause.
 
 ## Plan a song without audio
 
@@ -216,7 +225,10 @@ The drums come in when danger reaches 0.6 and leave only when it drops below
 0.4, so a value that hovers around one threshold does not switch them on and
 off. Changes start on a beat: each beat reads the parameter, a layer comes in
 over `fadeIn` beats (default 1) and leaves over `fadeOut` beats (default two
-bars). The same fields work on a track. With `parameterRange` as well, the
+bars). Beats count whole quarter notes from the song start, as `quantize(1)`
+does. In a meter such as 7/8, with three and a half beats a bar, every other
+bar starts between two beats, so a change can land half a beat into that bar.
+The same fields work on a track. With `parameterRange` as well, the
 playing layer's gain follows the range.
 
 `move` chooses how a playing layer moves between two audible gains, such as a
@@ -257,8 +269,14 @@ notes name the playing song's instruments. `duck` lowers the song by that many
 decibels while the phrase sounds, through the audio mix's
 [ducking](/guides/audio/#ducking). With no song playing, the phrase starts after the
 audio lookahead, at `bpm` (default 120) over `harmony`, so a menu can play the
-same stinger. Phrases keep sounding when the song stops or changes; `stop()`
-on the returned phrase ends one early.
+same stinger. The channel you pass must already exist in the audio mix.
+Phrases keep sounding when the song stops or changes; `stop()` on the
+returned phrase ends one early, and `stopPhrases()` ends them all. A
+`MusicComponent` stops its phrases when it is disabled or destroyed.
+
+A phrase reads the tempo and chord of the bar it starts in. If that bar is
+further ahead than the audio lookahead, it has not been arranged yet, and the
+phrase uses the last arranged bar's tempo and chord.
 
 ### Key
 
@@ -304,8 +322,8 @@ then recreate playback when loading. Audio nodes and players are transient.
 `position()` exposes quarter-note beat, zero-based bar, beat within the bar,
 beats per bar, phase and the current bar's BPM. A beat display or a rhythm check reads it every
 frame. The speakers play a little after the audio clock. For visuals that
-pulse with what the player hears, read `position({ audible: true })`, which
-subtracts the device's reported output latency. `harmonyAt(time)` reads a future chord. `getDiagnostics()` adds
+pulse with what the player hears, read `position(undefined, { audible: true })`,
+which subtracts the device's reported output latency, also while paused. `harmonyAt(time)` reads a future chord. `getDiagnostics()` adds
 state, song, parameter values, scheduled notes, missed notes and transitions.
 If the main thread misses a scheduling window, the player skips those notes
 and increments `droppedNotes` rather than producing a catch-up burst.
