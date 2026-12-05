@@ -229,7 +229,7 @@ class LightingScene extends Scene {
   readonly layers: readonly LayerDef[] = [
     { name: "world", order: 0 },
     { name: "markers", order: 10 },
-    { name: "hud", order: 1000 },
+    { name: "hud", order: 1000, space: "screen" },
   ];
 
   onEnter(): void {

@@ -6,6 +6,7 @@ import * as textUi from "./cases/text-ui.js";
 import * as masks from "./cases/masks.js";
 import * as renderTargets from "./cases/render-targets.js";
 import * as effects from "./cases/effects.js";
+import * as worldScope from "./cases/world-scope.js";
 import * as lighting from "./cases/lighting.js";
 import * as physics from "./cases/physics.js";
 import * as workers from "./cases/workers.js";
@@ -22,6 +23,7 @@ export const CASE_NAMES = [
   "masks",
   "render-targets",
   "effects",
+  "world-scope",
   "lighting",
   "physics",
   "workers",
@@ -70,6 +72,11 @@ export const CASES: Record<CaseName, CaseDefinition> = {
   effects: {
     Entity: effects.EffectsCase,
     Probe: effects.EffectsProbe,
+    assets: [],
+  },
+  "world-scope": {
+    Entity: worldScope.WorldScopeCase,
+    Probe: worldScope.WorldScopeProbe,
     assets: [],
   },
   lighting: {
@@ -138,14 +145,17 @@ function isCaseName(value: string): value is CaseName {
 export class BaselineScene extends Scene {
   readonly name = "baseline";
   /** Lit with the plugin's default renderer, for the lighting case. */
-  readonly lighting = {};
+  readonly lighting = true;
   readonly preload: readonly AssetHandle<unknown>[];
   readonly cases: readonly CaseName[];
+  /** Whether the audio case measures the mix features offline. */
+  readonly audioMix: boolean;
   private readonly mounted = new Map<CaseName, CaseProbe>();
 
-  constructor(cases: readonly CaseName[]) {
+  constructor(cases: readonly CaseName[], audioMix = false) {
     super();
     this.cases = cases;
+    this.audioMix = audioMix;
     this.preload = cases.flatMap((name) => CASES[name].assets);
   }
 

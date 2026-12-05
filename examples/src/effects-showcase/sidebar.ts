@@ -84,12 +84,12 @@ export class SidebarEntity extends Entity {
     effect(layer, "halftone (custom shader)", "halftone");
     effect(layer, "wave (custom shader)", "wave");
 
-    // ---- Layer sets and per-visual escapes ----
-    // `addLayerEffect` covers a named set of layers behind one handle.
-    // `renderAboveEffects` goes the other way: it lifts one visual out of
-    // every layer- and scene-scope effect and mask.
-    const sets = section(list, "Layer sets & escapes");
-    effect(sets, "colorGrade: night (bg + world)", "nightGrade");
+    // ---- World scope and per-visual escapes ----
+    // `tree.world.fx` covers every world layer behind one handle and leaves
+    // the sidebar alone. `renderAboveEffects` goes the other way: it lifts
+    // one visual out of every layer-, world- and scene-scope effect and mask.
+    const sets = section(list, "World & escapes");
+    effect(sets, "colorGrade: night (world)", "nightGrade");
     toggleButton(sets, "gem: renderAboveEffects", () =>
       controls.toggleGemAboveEffects(),
     );

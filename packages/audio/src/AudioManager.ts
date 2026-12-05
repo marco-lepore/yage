@@ -187,7 +187,7 @@ export class AudioManager {
       );
     this.masterGain = config.master?.gain ?? 1;
     assertGain("AudioManager.master", this.masterGain);
-    validateInserts(
+    const masterInserts = validateInserts(
       "AudioManager.master",
       config.master?.inserts ?? [],
       context.sampleRate,
@@ -199,7 +199,7 @@ export class AudioManager {
     this.master = context.createGain();
     this.master.gain.value = this._masterVolume * this.masterGain;
     this.master.connect(context.destination);
-    this.masterInserts = this.buildChain(config.master?.inserts, this.master);
+    this.masterInserts = this.buildChain(masterInserts, this.master);
     this.masterInput = this.masterInserts[0]?.input ?? this.master;
     // Sends may name channels configured later, so they connect afterwards.
     for (const [name, definition] of Object.entries(definitions)) {
@@ -371,7 +371,7 @@ export class AudioManager {
     assertVolume("AudioManager.createChannel", volume);
     const gain = config.gain ?? 1;
     assertGain("AudioManager.createChannel", gain);
-    validateInserts(
+    const insertSettings = validateInserts(
       "AudioManager.createChannel",
       config.inserts ?? [],
       this.context.sampleRate,
@@ -402,7 +402,7 @@ export class AudioManager {
     node.gain.value = volume;
     node.connect(mute);
     mute.connect(parent?.input ?? this.masterInput);
-    const inserts = this.buildChain(config.inserts, node);
+    const inserts = this.buildChain(insertSettings, node);
     const state: ChannelState = {
       parent: config.parent,
       input: inserts[0]?.input ?? node,
@@ -951,12 +951,10 @@ export class AudioManager {
   }
   /** Build validated inserts in order, the last one feeding `output`. */
   private buildChain(
-    inserts: readonly ChannelInsert[] | undefined,
+    inserts: readonly ChannelInsert[],
     output: AudioNode,
   ): InsertState[] {
-    const built = (inserts ?? []).map((insert) =>
-      buildInsert(this.context, insert),
-    );
+    const built = inserts.map((insert) => buildInsert(this.context, insert));
     built.forEach((insert, i) =>
       insert.output.connect(built[i + 1]?.input ?? output),
     );
@@ -972,10 +970,15 @@ export class AudioManager {
   ): void {
     const insert = inserts.find((candidate) => candidate.id === id);
     if (!insert) throw new Error(`${method}: unknown insert "${id}".`);
-    validateInsertValues(method, insert, values, this.context.sampleRate);
+    const settings = validateInsertValues(
+      method,
+      insert,
+      values,
+      this.context.sampleRate,
+    );
     const timing = automationTiming(method, this.currentTime, automation);
     const now = this.currentTime;
-    applyInsertValues(this.context, method, insert, values, timing, {
+    applyInsertValues(this.context, method, insert, settings, timing, {
       at: pauseAt === undefined ? timing.at : timing.at - (now - pauseAt),
       now: pauseAt ?? now,
       write: (timeline, param, value, at) =>

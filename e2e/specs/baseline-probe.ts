@@ -17,6 +17,7 @@ export const CASE_NAMES = [
   "masks",
   "render-targets",
   "effects",
+  "world-scope",
   "lighting",
   "physics",
   "workers",

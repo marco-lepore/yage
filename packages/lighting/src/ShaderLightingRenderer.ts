@@ -148,12 +148,24 @@ export class ShaderLightingRenderer implements LightingRenderer {
         name: options.layer ?? DEFAULT_LAYER,
         order: options.order ?? DEFAULT_ORDER,
         space: "screen",
+        // The light overlay is part of the world picture: world-scope
+        // effects cover it, and the HUD above it stays out.
+        group: "world",
       },
       { space: "screen", eventMode: "none" },
     );
     if (layer.space !== "screen") {
       throw new Error(
         `ShaderLightingRenderer: layer "${layer.name}" must use screen space.`,
+      );
+    }
+    // `ensureLayer` keeps a layer the scene declared as it is, so a declared
+    // lighting layer outside the world group would escape `tree.world`.
+    if (layer.group !== "world") {
+      throw new Error(
+        `ShaderLightingRenderer: layer "${layer.name}" must be in the world group, ` +
+          `got group "${layer.group ?? "none"}". Declare it with ` +
+          `group: "world", or leave it undeclared.`,
       );
     }
 

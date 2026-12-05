@@ -43,7 +43,7 @@ class Torch extends Entity {
 
 class Cave extends Scene {
   readonly name = "cave";
-  readonly lighting = {}; // lighting is opt-in per scene
+  readonly lighting = true; // lighting is opt-in per scene
 
   onEnter(): void {
     this.spawn(Torch, { x: 320, y: 180 });

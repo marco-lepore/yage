@@ -186,6 +186,38 @@ describe("ensureLayer order", () => {
     provider.destroyAll();
     warn.mockRestore();
   });
+
+  it("keeps an existing layer's group and warns once per layer and requested group", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const provider = new SceneRenderTreeProviderImpl(
+        new MockContainer() as never,
+      );
+      const tree = provider.createForScene(
+        makeFakeScene("test", [
+          { name: "lighting", order: 900, space: "screen" },
+        ]),
+      );
+      const request = {
+        name: "lighting",
+        order: 900,
+        space: "screen",
+        group: "world",
+      } as const;
+      const layer = tree.ensureLayer(request);
+      expect(layer.group).toBe("ui");
+      tree.ensureLayer(request);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(
+        /layer "lighting" is in group "ui"; requested "world"/,
+      );
+      // A request that matches is silent.
+      tree.ensureLayer({ name: "lighting", order: 900, group: "ui" });
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 function makeScene(name: string, transparentBelow = false): Scene {
@@ -445,19 +477,17 @@ describe("SceneRenderTreeProviderImpl", () => {
   });
 });
 
-describe("addLayerEffect", () => {
-  function setup(layers: LayerDef[]): {
-    provider: SceneRenderTreeProviderImpl;
-    tree: SceneRenderTree;
-  } {
+describe("world scope", () => {
+  type Mock = InstanceType<typeof MockContainer>;
+
+  function setup(layers: LayerDef[]) {
     const provider = new SceneRenderTreeProviderImpl(
       new MockContainer() as never,
       new ProcessSystem(),
     );
-    return {
-      provider,
-      tree: provider.createForScene(makeFakeScene("s", layers)),
-    };
+    const scene = makeFakeScene("s", layers);
+    const tree = provider.createForScene(scene);
+    return { provider, scene, tree, root: tree.root as unknown as Mock };
   }
 
   /** Minimal effect: one filter, intensity backed by a local number. */
@@ -474,56 +504,93 @@ describe("addLayerEffect", () => {
     };
   }
 
-  function filterCount(tree: SceneRenderTree, name: string): number {
-    const { filters } = tree.get(name).container as unknown as {
-      filters: unknown;
-    };
-    return Array.isArray(filters) ? filters.length : 0;
+  /** Every container under `node`, `node` included, that has filters. */
+  function filtered(node: Mock): Mock[] {
+    const own = Array.isArray(node.filters) && node.filters.length > 0;
+    return [...(own ? [node] : []), ...node.children.flatMap(filtered)];
   }
 
-  it("attaches one filter per listed layer and removes them all through one handle", () => {
-    const { tree } = setup([
-      { name: "bg", order: -10 },
-      { name: "world", order: 0 },
-      { name: "ui", order: 100, space: "screen" },
-    ]);
+  const LAYERS: LayerDef[] = [
+    { name: "backdrop", order: -100, space: "screen" },
+    { name: "bg", order: -10 },
+    { name: "fg", order: 10 },
+    { name: "hud", order: 100, space: "screen" },
+  ];
 
-    const handle = tree.addLayerEffect(testEffect(), ["bg", "world"]);
+  it("attaches a world effect as one filter on the world group, leaving the UI group alone", () => {
+    const { tree, root } = setup(LAYERS);
+    const [worldGroup, uiGroup] = root.children;
 
-    expect(filterCount(tree, "bg")).toBe(1);
-    expect(filterCount(tree, "world")).toBe(1);
-    expect(filterCount(tree, "ui")).toBe(0);
+    const handle = tree.world.fx.addEffect(testEffect());
 
+    expect(filtered(root)).toEqual([worldGroup]);
+    expect(uiGroup?.children.map((c) => c.label)).toEqual(["hud"]);
     handle.remove();
-
-    expect(filterCount(tree, "bg")).toBe(0);
-    expect(filterCount(tree, "world")).toBe(0);
+    expect(filtered(root)).toEqual([]);
   });
 
-  it("throws on an empty layer list", () => {
-    const { tree } = setup([{ name: "world", order: 0 }]);
-
-    expect(() => tree.addLayerEffect(testEffect(), [])).toThrow(
-      "SceneRenderTree.addLayerEffect: layers must name at least one layer, got [].",
-    );
+  it("keeps scene-scope effects on the scene root", () => {
+    const { tree, root } = setup(LAYERS);
+    tree.fx.addEffect(testEffect());
+    expect(filtered(root)).toEqual([root]);
   });
 
-  it("throws on an unknown layer before attaching to any layer", () => {
-    const { tree } = setup([{ name: "world", order: 0 }]);
-
-    expect(() => tree.addLayerEffect(testEffect(), ["world", "nope"])).toThrow(
-      'SceneRenderTree.addLayerEffect: unknown layer "nope". Declared layers: default, world.',
-    );
-    expect(filterCount(tree, "world")).toBe(0);
+  it("lists the world group's layers, following a later move", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { tree } = setup(LAYERS);
+      expect(tree.world.layers.map((layer) => layer.name)).toEqual([
+        "backdrop",
+        "bg",
+        "default",
+        "fg",
+      ]);
+      tree.ensureLayer({ name: "sky", order: 200 });
+      expect(tree.world.layers.map((layer) => layer.name)).toContain("hud");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
-  it("throws on a repeated layer name before attaching to any layer", () => {
-    const { tree } = setup([{ name: "world", order: 0 }]);
+  it("masks the world group and clears the mask", () => {
+    const { tree, root } = setup(LAYERS);
+    const [worldGroup] = root.children;
+    const node = new MockContainer();
+    const factory: MaskFactory = () => ({
+      node: node as never,
+      owned: true,
+      attachToTarget: true,
+      inverse: false,
+    });
 
-    expect(() => tree.addLayerEffect(testEffect(), ["world", "world"])).toThrow(
-      'SceneRenderTree.addLayerEffect: layer "world" is listed twice; each layer gets one filter pass.',
-    );
-    expect(filterCount(tree, "world")).toBe(0);
+    tree.world.setMask(factory);
+    expect(worldGroup?.mask).toBe(node);
+    expect(root.mask).toBeNull();
+
+    tree.world.clearMask();
+    expect(worldGroup?.mask).toBeNull();
+    expect(node.destroyed).toBe(true);
+  });
+
+  it("removes its filter and mask at scene exit, keeping a filter the game set itself", () => {
+    const { provider, scene, tree, root } = setup(LAYERS);
+    const [worldGroup] = root.children as [Mock];
+    const external = { enabled: true, label: "external" };
+    worldGroup.filters = [external];
+    const node = new MockContainer();
+    tree.world.setMask(() => ({
+      node: node as never,
+      owned: true,
+      attachToTarget: true,
+      inverse: false,
+    }));
+    tree.world.fx.addEffect(testEffect());
+    expect(worldGroup.filters).toHaveLength(2);
+
+    provider.destroyForScene(scene);
+
+    expect(worldGroup.filters).toEqual([external]);
+    expect(node.destroyed).toBe(true);
   });
 });
 
@@ -673,7 +740,7 @@ describe("canvas layers", () => {
     expect(bars.space).toBe("canvas");
     expect(bars.container.parent).toBe(canvasRoot);
     expect(tree.root.children).not.toContain(bars.container);
-    expect(tree.get("world").container.parent).toBe(tree.root);
+    expect(tree.get("world").container.parent?.parent).toBe(tree.root);
     expect(stage.children).toEqual([tree.root]);
   });
 
@@ -872,10 +939,12 @@ describe("render-target layers", () => {
     expect(
       (radar.container as unknown as InstanceType<typeof MockContainer>).parent,
     ).toBeNull();
-    expect(tree.root.children).toEqual([
+    const [worldGroup, uiGroup] = tree.root.children;
+    expect(worldGroup?.children).toEqual([
       tree.get("default").container,
       tree.get("world").container,
     ]);
+    expect(uiGroup?.children).toEqual([]);
     expect(tree.get("world").renderTarget).toBeUndefined();
   });
 

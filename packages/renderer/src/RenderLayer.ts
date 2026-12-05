@@ -1,8 +1,10 @@
 import { Container } from "pixi.js";
 import type { EventMode } from "pixi.js";
 import type { ScopedProcessQueue } from "@yagejs/core";
+import { devWarn, isDev } from "@yagejs/core";
 import type {
   LayerDef,
+  LayerGroup,
   LayerSortFn,
   LayerSpace,
   RenderLayerSpace,
@@ -45,6 +47,11 @@ export interface CreateLayerOptions {
    */
   space?: LayerSpace;
   /**
+   * Which group the layer belongs to: the world picture or the UI over it.
+   * See `LayerDef.group`. A canvas or render-target layer takes none.
+   */
+  group?: LayerGroup;
+  /**
    * Promote the layer's container to a Pixi v8 render group. See
    * `LayerDef.isRenderGroup` for the full rationale — isolates filter
    * uniforms from sibling layers that read `globalUniforms` directly.
@@ -62,7 +69,7 @@ export interface CreateLayerOptions {
 
 /**
  * Derive `CreateLayerOptions` from a declarative `LayerDef`. Fields set on
- * the def (`space`, `isRenderGroup`, `sort`, `renderTarget`) take precedence over `base` so
+ * the def (`space`, `group`, `isRenderGroup`, `sort`, `renderTarget`) take precedence over `base` so
  * a scene's declaration stays authoritative; `base` carries plugin-side
  * defaults for fields the def leaves unset.
  */
@@ -72,6 +79,7 @@ export function layerDefToOptions(
 ): CreateLayerOptions {
   const merged: CreateLayerOptions = { ...base };
   if (def.space !== undefined) merged.space = def.space;
+  if (def.group !== undefined) merged.group = def.group;
   if (def.isRenderGroup !== undefined) merged.isRenderGroup = def.isRenderGroup;
   if (def.sort !== undefined) merged.sort = def.sort;
   if (def.renderTarget !== undefined) merged.renderTarget = def.renderTarget;
@@ -100,6 +108,10 @@ export class RenderLayer {
    * `renderTarget`; `undefined` for a layer that draws on screen.
    */
   readonly renderTarget: LayerRenderTarget | undefined;
+  /** The `group` the layer was created with, if any. @internal */
+  readonly _declaredGroup: LayerGroup | undefined;
+  /** The group the layer is in now; set by `RenderLayerManager`. @internal */
+  _group: LayerGroup | undefined;
   private _sort: LayerSortFn | undefined;
   /**
    * Layer-scope effects host. `.fx.addEffect(...)` applies a filter to every
@@ -120,15 +132,28 @@ export class RenderLayer {
     queueFactory?: EffectQueueFactory,
     sort?: LayerSortFn,
     renderTarget?: LayerRenderTarget,
+    group?: LayerGroup,
   ) {
     this.name = name;
     this.order = order;
     this.container = container;
     this.space = space;
     this.renderTarget = renderTarget;
+    this._declaredGroup = group;
     this._sort = sort;
     if (sort) container.sortableChildren = true;
     this.fx = new EffectsHost(() => this.container, "layer", queueFactory);
+  }
+
+  /**
+   * The group the layer draws in: `"world"` for the world picture that
+   * `tree.world.fx` covers, `"ui"` for the layers above it. `undefined` for
+   * a canvas or render-target layer, which is in neither. A screen-space
+   * layer without a declared `group` can move from `"ui"` to `"world"` when
+   * a world layer is created above it. See `LayerDef.group`.
+   */
+  get group(): LayerGroup | undefined {
+    return this._group;
   }
 
   /**
@@ -196,8 +221,10 @@ export class RenderLayer {
 }
 
 /**
- * Manages named render layers for a single scene. World and screen layers
- * are children of the scene's root container, canvas layers of its canvas
+ * Manages named render layers for a single scene. The scene's root container
+ * holds two group containers: the world group, holding every on-screen layer
+ * at or below the topmost world layer, and the UI group above it, holding
+ * the rest (see `LayerDef.group`). Canvas layers are children of the canvas
  * root, and a render-target layer's container belongs to no parent. Camera
  * transforms are applied per-layer by the DisplaySystem based on
  * CameraEntity bindings.
@@ -214,6 +241,10 @@ export class RenderLayerManager {
   private readonly _defaultLayer: RenderLayer;
   private readonly _defaultEventMode: EventMode | undefined;
   private readonly _queueFactory: EffectQueueFactory | undefined;
+  private readonly _worldGroup: DisplayContainer;
+  private readonly _uiGroup: DisplayContainer;
+  /** Layers already reported as drawing between world layers. */
+  private readonly _reportedBetween = new Set<string>();
 
   constructor(
     root: DisplayContainer,
@@ -235,7 +266,25 @@ export class RenderLayerManager {
     this.canvasRoot = canvasRoot;
     this._defaultEventMode = defaultEventMode;
     this._queueFactory = queueFactory;
+    this._worldGroup = makeGroup(root, "world");
+    this._uiGroup = makeGroup(root, "ui");
     this._defaultLayer = this.create("default", 0, defaultLayerOptions);
+  }
+
+  /**
+   * Create a scene's declared layers, after checking all of them together
+   * (see {@link assertCanCreate}).
+   */
+  createDeclared(
+    defs: readonly LayerDef[],
+    beforeEach?: (def: LayerDef) => void,
+  ): void {
+    this.assertCanCreate(defs);
+    for (const def of defs) {
+      if (this.layers.has(def.name)) continue;
+      beforeEach?.(def);
+      this.createFromDef(def);
+    }
   }
 
   /**
@@ -245,9 +294,13 @@ export class RenderLayerManager {
    */
   assertCanCreate(defs: readonly LayerDef[]): void {
     const keys = new Set<string>();
+    const planned: GroupEntry[] = [];
     for (const def of defs) {
       if (this.layers.has(def.name)) continue;
-      this.assertCreatable(def.name, layerDefToOptions(def));
+      const opts = layerDefToOptions(def);
+      this.assertCreatable(def.name, opts);
+      const entry = groupEntry(def.name, def.order ?? 0, opts);
+      if (entry) planned.push(entry);
       const key = def.renderTarget?.texture;
       if (key === undefined) continue;
       if (keys.has(key)) {
@@ -258,6 +311,7 @@ export class RenderLayerManager {
       }
       keys.add(key);
     }
+    assertNoGroupConflict(undefined, [...this.groupEntries(), ...planned]);
   }
 
   /** Create a new named layer. Throws if `name` already exists. */
@@ -266,6 +320,10 @@ export class RenderLayerManager {
       throw new Error(`RenderLayer "${name}" already exists.`);
     }
     this.assertCreatable(name, opts);
+    const entry = groupEntry(name, order, opts);
+    if (entry) {
+      assertNoGroupConflict(name, [...this.groupEntries(), entry]);
+    }
     const targetOptions = opts?.renderTarget;
     const space: RenderLayerSpace = targetOptions
       ? "texture"
@@ -290,6 +348,7 @@ export class RenderLayerManager {
       this._queueFactory,
       opts?.sort,
       target,
+      opts?.group,
     );
     this.layers.set(name, layer);
     // A render-target layer stays out of the scene's display tree: it draws
@@ -298,9 +357,8 @@ export class RenderLayerManager {
       this.targets.set(layer, { handle: target, key: targetOptions?.texture });
     } else if (space === "canvas") {
       this.canvasRoot?.addChild(container);
-    } else {
-      this.rootContainer.addChild(container);
     }
+    // `sortLayers` puts an on-screen layer in its group.
     this.sortLayers();
 
     return layer;
@@ -308,6 +366,28 @@ export class RenderLayerManager {
 
   /** Throw when a layer named `name` with `opts` cannot be created here. */
   private assertCreatable(name: string, opts: CreateLayerOptions | undefined) {
+    const group = opts?.group;
+    if (group !== undefined) {
+      if (group !== "world" && group !== "ui") {
+        throw new Error(
+          `RenderLayer "${name}": group must be "world" or "ui", got ` +
+            `"${String(group)}".`,
+        );
+      }
+      if (opts?.renderTarget) {
+        throw new Error(
+          `RenderLayer "${name}": a render-target layer draws only into its ` +
+            `texture, so it is in neither group and takes no group, got ` +
+            `"${group}".`,
+        );
+      }
+      if (opts?.space === "canvas") {
+        throw new Error(
+          `RenderLayer "${name}": a "canvas" layer draws outside the scene's ` +
+            `world and UI groups, so it takes no group, got "${group}".`,
+        );
+      }
+    }
     if (opts?.space === "canvas" && !this.canvasRoot) {
       throw new Error(
         `RenderLayer "${name}": this render tree has no canvas root, so it ` +
@@ -430,6 +510,36 @@ export class RenderLayerManager {
     return this.rootContainer;
   }
 
+  /** The container holding the world group's layers. See `LayerDef.group`. */
+  get worldGroup(): DisplayContainer {
+    return this._worldGroup;
+  }
+
+  /** The container holding the UI group's layers, for tests. @internal */
+  get uiGroup(): DisplayContainer {
+    return this._uiGroup;
+  }
+
+  /** The layers in the world group, sorted by draw order. */
+  worldLayers(): readonly RenderLayer[] {
+    return this.getAll().filter((layer) => layer.group === "world");
+  }
+
+  /** The on-screen layers as group entries, for the conflict check. */
+  private groupEntries(): GroupEntry[] {
+    const entries: GroupEntry[] = [];
+    for (const layer of this.layers.values()) {
+      if (layer.space === "canvas" || layer.space === "texture") continue;
+      entries.push({
+        name: layer.name,
+        order: layer.order,
+        world: isWorldLayer(layer.space, layer._declaredGroup),
+        ui: layer._declaredGroup === "ui",
+      });
+    }
+    return entries;
+  }
+
   /**
    * Tear down every layer's effect stack. Call BEFORE the root container is
    * destroyed so external (user-assigned) filters get preserved by each
@@ -476,14 +586,136 @@ export class RenderLayerManager {
     this.layers.clear();
   }
 
+  /**
+   * Put every on-screen layer in its group and order each group's layers.
+   * The cut is the topmost world layer: every on-screen layer at or below
+   * it draws in the world group, the rest in the UI group.
+   */
   private sortLayers(): void {
+    let cut = -Infinity;
+    for (const layer of this.layers.values()) {
+      if (layer.space === "canvas" || layer.space === "texture") continue;
+      if (isWorldLayer(layer.space, layer._declaredGroup)) {
+        cut = Math.max(cut, layer.order);
+      }
+    }
     for (const layer of this.layers.values()) {
       layer.container.zIndex = layer.order;
+      if (layer.space === "canvas" || layer.space === "texture") continue;
+      const group: LayerGroup = layer.order <= cut ? "world" : "ui";
+      layer._group = group;
+      if (group === "world") this.reportBetween(layer);
+      const parent = group === "world" ? this._worldGroup : this._uiGroup;
+      // Re-parenting keeps a lifted visual's render-layer attachment: Pixi
+      // detaches only the moved container's own.
+      if (layer.container.parent !== parent) parent.addChild(layer.container);
     }
-    for (const root of [this.rootContainer, this.canvasRoot]) {
-      if (!root) continue;
-      root.sortableChildren = true;
-      root.sortChildren();
+    for (const parent of [this._worldGroup, this._uiGroup, this.canvasRoot]) {
+      if (!parent) continue;
+      parent.sortableChildren = true;
+      parent.sortChildren();
     }
   }
+
+  /**
+   * Warn once per layer when a screen-space layer with no `group` draws
+   * between world layers, which puts it in the world group: it may be a
+   * HUD that `tree.world.fx` now covers. A backdrop below every world layer
+   * is not reported.
+   */
+  private reportBetween(layer: RenderLayer): void {
+    if (!isDev()) return;
+    if (layer.space !== "screen" || layer._declaredGroup !== undefined) return;
+    if (this._reportedBetween.has(layer.name)) return;
+    const worlds = this.getAll().filter(
+      (other) =>
+        other !== layer &&
+        other.space !== "canvas" &&
+        other.space !== "texture" &&
+        isWorldLayer(other.space, other._declaredGroup),
+    );
+    const below = worlds.filter((other) => other.order < layer.order).at(-1);
+    const above = worlds.find((other) => other.order >= layer.order);
+    if (!below || !above) return;
+    this._reportedBetween.add(layer.name);
+    devWarn(
+      `RenderLayer "${layer.name}" (order ${layer.order}, space "screen") ` +
+        `draws between world layers "${below.name}" (order ${below.order}) ` +
+        `and "${above.name}" (order ${above.order}), so it is in the world ` +
+        `group and tree.world.fx and tree.world.setMask cover it. Declare it ` +
+        `with group: "world" if it belongs to the world picture, or give it ` +
+        `an order above ${above.order} to keep it in the UI group.`,
+    );
+  }
+}
+
+/** An on-screen layer, as the group conflict check reads it. */
+interface GroupEntry {
+  readonly name: string;
+  readonly order: number;
+  /** Whether the layer sets the cut: a world layer. */
+  readonly world: boolean;
+  /** Whether the layer declared `group: "ui"`. */
+  readonly ui: boolean;
+}
+
+/** The group entry for a layer about to be created; `undefined` off screen. */
+function groupEntry(
+  name: string,
+  order: number,
+  opts: CreateLayerOptions | undefined,
+): GroupEntry | undefined {
+  if (opts?.renderTarget || opts?.space === "canvas") return undefined;
+  const space = opts?.space ?? "world";
+  return {
+    name,
+    order,
+    world: isWorldLayer(space, opts?.group),
+    ui: opts?.group === "ui",
+  };
+}
+
+/** Whether a layer sets the world group's cut. See `LayerDef.group`. */
+function isWorldLayer(
+  space: RenderLayerSpace,
+  group: LayerGroup | undefined,
+): boolean {
+  return group === "world" || (group === undefined && space === "world");
+}
+
+/**
+ * Throw when a `group: "ui"` layer would draw at or below a world layer.
+ * `created` names the layer being created, when there is one.
+ */
+function assertNoGroupConflict(
+  created: string | undefined,
+  entries: readonly GroupEntry[],
+): void {
+  let top: GroupEntry | undefined;
+  for (const entry of entries) {
+    if (entry.world && (!top || entry.order >= top.order)) top = entry;
+  }
+  if (!top) return;
+  const ui = entries.find((entry) => entry.ui && entry.order <= top.order);
+  if (!ui) return;
+  const subject = created ?? ui.name;
+  throw new Error(
+    `RenderLayer "${subject}": layer "${ui.name}" (order ${ui.order}) has ` +
+      `group "ui", but world layer "${top.name}" (order ${top.order}) draws ` +
+      `at or above it, and a "ui" layer must draw above every world layer. ` +
+      `Give "${ui.name}" an order above ${top.order}, or give ` +
+      `"${top.name}" group "ui" or an order below ${ui.order}.`,
+  );
+}
+
+/** Build one of a scene root's two group containers. */
+function makeGroup(
+  root: DisplayContainer,
+  group: LayerGroup,
+): DisplayContainer {
+  const container = new Container();
+  container.label = `${root.label}:${group}`;
+  container.eventMode = "passive";
+  root.addChild(container);
+  return container;
 }
