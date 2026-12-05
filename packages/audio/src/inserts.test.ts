@@ -308,6 +308,33 @@ describe("insert validation", () => {
       'insert "a" type must be',
     ],
   ];
+  it("reads each configured insert setting once", () => {
+    const flaky = (values: number[]) => {
+      const insert = { id: "lp", type: "filter", kind: "lowpass" };
+      Object.defineProperty(insert, "frequency", {
+        enumerable: true,
+        get: () => values.shift() ?? NaN,
+      });
+      return insert as unknown as ChannelInsert;
+    };
+    const ctx = new FakeAudioContext();
+    const manager = new AudioManager(ctx.asContext(), {
+      channels: { a: { inserts: [flaky([500, NaN])] } },
+    });
+    expect(ctx.filters[0]!.frequency.value).toBe(500);
+    expect(manager.getChannelNames()).toContain("a");
+    const bad = new FakeAudioContext();
+    expect(
+      () =>
+        new AudioManager(bad.asContext(), {
+          channels: { a: { inserts: [flaky([NaN, 500])] } },
+        }),
+    ).toThrow(
+      'AudioManager channel a: filter insert "lp": frequency must be a finite number',
+    );
+    expect(bad.gains).toHaveLength(0);
+    expect(bad.filters).toHaveLength(0);
+  });
   it("throws an authored error before creating any node", () => {
     for (const [inserts, message] of cases) {
       const ctx = new FakeAudioContext();
