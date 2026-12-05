@@ -1,6 +1,14 @@
 import { Entity, Transform, Vec2 } from "@yagejs/core";
 import type { AssetHandle } from "@yagejs/core";
-import { AudioManagerKey, sound } from "@yagejs/audio";
+import {
+  AudioManagerKey,
+  measureAudio,
+  registerSound,
+  renderAudio,
+  sound,
+} from "@yagejs/audio";
+import type { AudioConfig, AudioManager } from "@yagejs/audio";
+import type { BaselineScene } from "../cases.js";
 import { CaseProbe } from "../probe.js";
 import type { CaseReading } from "../probe.js";
 
@@ -9,11 +17,115 @@ const Coin = sound("assets/coin.wav");
 /** The assets this case needs loaded before it mounts. */
 export const assets: readonly AssetHandle<unknown>[] = [Coin];
 
+/** Measurements of one offline render of the mix. */
+export interface MixMeasurement {
+  /** Largest absolute sample after `from` seconds. */
+  peak: number;
+  rms: number;
+  /** RMS of the sample-to-sample difference: rises with high-band energy. */
+  edgeRms: number;
+}
+
 /** What the audio case reports. */
 export interface AudioReading extends CaseReading {
   unlocked: boolean;
   played: boolean;
   refusal: string | null;
+  /** Offline renders of mix features, by name; null until they finish. */
+  mix: Record<string, MixMeasurement> | null;
+  mixFailure: string | null;
+}
+
+const RATE = 44100;
+
+/** Deterministic noise and a sine, registered as runtime sounds. */
+function registerTestSignals(): void {
+  const length = RATE;
+  const noise = new AudioBuffer({ length, sampleRate: RATE });
+  const data = noise.getChannelData(0);
+  let seed = 12345;
+  for (let i = 0; i < length; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    data[i] = (seed / 0xffffffff) * 1.6 - 0.8;
+  }
+  registerSound("baseline/noise", noise);
+  const sine = new AudioBuffer({ length, sampleRate: RATE });
+  const tone = sine.getChannelData(0);
+  for (let i = 0; i < length; i++)
+    tone[i] = 0.9 * Math.sin((2 * Math.PI * 220 * i) / RATE);
+  registerSound("baseline/sine", sine);
+}
+
+/** Render `plan` offline and measure it from `from` seconds on. */
+async function measureMix(
+  mix: AudioConfig,
+  plan: (audio: AudioManager) => void,
+  duration = 0.5,
+  from = 0.05,
+): Promise<MixMeasurement> {
+  const buffer = await renderAudio(
+    { duration, sampleRate: RATE, channels: 1, mix },
+    plan,
+  );
+  const samples = buffer.getChannelData(0).subarray(Math.round(from * RATE));
+  const edges = new Float32Array(samples.length - 1);
+  for (let i = 1; i < samples.length; i++)
+    edges[i - 1] = samples[i]! - samples[i - 1]!;
+  const level = measureAudio([samples], RATE);
+  return {
+    peak: level.samplePeak,
+    rms: level.rms,
+    edgeRms: measureAudio([edges], RATE).rms,
+  };
+}
+
+/** The renders the mix features are checked against. */
+async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
+  registerTestSignals();
+  const noise = (audio: AudioManager): void => {
+    audio.play("baseline/noise", { channel: "music", volume: 0.5 });
+  };
+  // Two loud sines through a +12 dB gain: far over full scale without a limiter.
+  const loud = (audio: AudioManager): void => {
+    audio.play("baseline/sine", { channel: "sfx" });
+    audio.play("baseline/sine", { channel: "sfx" });
+  };
+  const loudMix: AudioConfig = { channels: { sfx: { gain: 4 } } };
+  return {
+    dry: await measureMix({}, noise),
+    lowpass: await measureMix(
+      {
+        channels: {
+          music: {
+            inserts: [
+              { id: "lp", type: "filter", kind: "lowpass", frequency: 500 },
+            ],
+          },
+        },
+      },
+      noise,
+    ),
+    unlimited: await measureMix(loudMix, loud),
+    limited: await measureMix(
+      {
+        ...loudMix,
+        master: {
+          inserts: [
+            {
+              id: "limiter",
+              type: "compressor",
+              threshold: -3,
+              ratio: 20,
+              knee: 0,
+              attack: 0.001,
+              release: 0.1,
+            },
+          ],
+        },
+      },
+      loud,
+    ),
+  };
 }
 
 /**
@@ -25,7 +137,10 @@ export class AudioProbe extends CaseProbe {
   private readonly audio = this.service(AudioManagerKey);
   private played = false;
   private refusal: string | null = null;
+  private mix: Record<string, MixMeasurement> | null = null;
+  private mixFailure: string | null = null;
   private done = false;
+  private mixDone = false;
 
   onAdd(): void {
     try {
@@ -35,10 +150,26 @@ export class AudioProbe extends CaseProbe {
       this.refusal = (error as Error).message;
     }
     this.done = true;
+    // The offline renders take a few seconds on a slow machine, so only a
+    // page that reads them asks for them (the `audioMix` launch flag).
+    if (!(this.scene as BaselineScene).audioMix) {
+      this.mixDone = true;
+      return;
+    }
+    measureMixFeatures().then(
+      (mix) => {
+        this.mix = mix;
+        this.mixDone = true;
+      },
+      (error: unknown) => {
+        this.mixFailure = (error as Error).message;
+        this.mixDone = true;
+      },
+    );
   }
 
   get settled(): boolean {
-    return this.done;
+    return this.done && this.mixDone;
   }
 
   reading(): AudioReading {
@@ -46,6 +177,8 @@ export class AudioProbe extends CaseProbe {
       unlocked: this.audio.isUnlocked(),
       played: this.played,
       refusal: this.refusal,
+      mix: this.mix,
+      mixFailure: this.mixFailure,
     };
   }
 }

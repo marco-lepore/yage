@@ -300,6 +300,106 @@ seconds, as the browser reports it. Add it to `audio.currentTime` when a
 visual has to line up with what the player hears. It is 0 in an offline render
 and when the browser reports nothing.
 
+## Filters and compressors
+
+Give a channel or the master output a chain of inserts to shape its sound: a
+low-pass that muffles the music while the game is paused, a compressor that
+glues the effects together, a limiter that stops stacked explosions from
+clipping. Inserts process the channel's sound before its volume and gain, so
+the player's slider sets the level of the processed sound.
+
+```typescript yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+
+engine.use(new AudioPlugin({
+  channels: {
+    music: {
+      volume: 0.7,
+      inserts: [
+        { id: "muffle", type: "filter", kind: "lowpass", frequency: 20000 },
+      ],
+    },
+    sfx: {
+      inserts: [
+        { id: "glue", type: "compressor", threshold: -18, ratio: 3 },
+      ],
+    },
+  },
+  master: {
+    inserts: [
+      {
+        id: "limiter",
+        type: "compressor",
+        threshold: -1,
+        ratio: 20,
+        knee: 0,
+        attack: 0.001,
+        release: 0.1,
+      },
+    ],
+  },
+}));
+```
+
+Each insert has an `id` that is unique in its chain. The chain is fixed when
+the channel is created; you change the settings of its inserts with
+`setInsert`. A filter ramps on the audio clock like a volume does:
+
+```typescript yage-context="scene-enter"
+import { AudioManagerKey } from "@yagejs/audio";
+
+const audio = this.use(AudioManagerKey);
+
+// Pause menu opens: muffle the music over 0.4 seconds.
+audio.setInsert("music", "muffle", { frequency: 600 }, {
+  duration: 0.4,
+  curve: "exponential",
+});
+
+// Pause menu closes: open the filter again.
+audio.setInsert("music", "muffle", { frequency: 20000 }, {
+  duration: 0.4,
+  curve: "exponential",
+});
+
+// Change the limiter on the master output.
+audio.setMasterInsert("limiter", { threshold: -2 });
+```
+
+An exponential curve sounds even across the range of frequencies, so it suits
+filter sweeps.
+
+A **filter** insert takes a `kind` (`lowpass`, `highpass`, `bandpass`,
+`peaking`, `lowshelf`, `highshelf` or `notch`), a `frequency` in Hz from 0 to
+half the sample rate, an optional `q` (resonance or bandwidth, 0.0001 to 1000,
+default 1) and an optional `gainDb` for the peaking and shelf kinds (−40 to
+40, default 0). `setInsert` ramps `frequency`, `q` and `gainDb`.
+
+A **compressor** insert takes a `threshold` in dB (−100 to 0) and a `ratio`
+(1 to 20). `knee` (0 to 40 dB, default 30), `attack` and `release` (seconds,
+0 to 1, defaults 0.003 and 0.25) and `makeupDb` (−24 to 24, default 0) are
+optional. The browser's compressor raises quiet sounds on its own; YAGE
+cancels that, so sound below the threshold passes at the level it came in and
+`makeupDb` is the only makeup gain. Compressor settings change in one step at
+the automation's `at`; passing a `duration` throws.
+
+A limiter is a compressor with a high ratio, no knee and a fast attack. It
+keeps the output close to its threshold, but it is not a true-peak limiter:
+a very fast transient can still pass slightly over it.
+
+Master inserts come before the master volume and `master.gain`. A
+`master.gain` above 1 raises the level after the limiter, so the output can go
+past the limiter's threshold and clip. Keep it at 1 or below when the master
+has a limiter.
+
+A channel paused with `pauseChannel` holds its insert ramps until it resumes,
+like its volume. A setting the insert does not have, a value out of range, an
+unknown channel or an unknown insert id throws before anything changes.
+`setInsert` never creates a channel.
+
+`audio.getDiagnostics()` lists each channel's inserts, and the master's, with
+a compressor's current gain reduction in dB.
+
 ## Global Mute
 
 ```typescript yage-group="audio" yage-context="scene-enter"
@@ -510,7 +610,8 @@ counts and skips missed notes instead of playing them in a burst.
 `renderAudio` runs the same voices, channels, panning, rate changes and gain
 automation in an `OfflineAudioContext`. Preload or register the sources first,
 then book every operation in the render plan. Configure `mix` with the same
-master and channel levels used live. There is no implicit compressor or limiter.
+master and channel levels used live. The inserts you configure render too;
+there is no implicit compressor or limiter.
 
 ```ts
 import { renderAudio, measureAudio } from "@yagejs/audio";

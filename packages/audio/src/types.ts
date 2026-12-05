@@ -31,7 +31,69 @@ export interface MasterConfig {
    * Default 1.
    */
   gain?: number;
+  /**
+   * Inserts on the master output, in signal order, before `masterVolume`: a
+   * limiter or a glue compressor.
+   */
+  inserts?: readonly ChannelInsert[];
 }
+/** Response shape of a filter insert. */
+export type FilterKind =
+  | "lowpass"
+  | "highpass"
+  | "bandpass"
+  | "peaking"
+  | "lowshelf"
+  | "highshelf"
+  | "notch";
+/** A biquad filter in a channel's or the master's insert chain. */
+export interface FilterInsert {
+  /** Unique within its chain; `setInsert` names the insert by it. */
+  id: string;
+  type: "filter";
+  kind: FilterKind;
+  /** Cutoff or center frequency in Hz, from 0 to half the sample rate. */
+  frequency: number;
+  /** Resonance or bandwidth, 0.0001–1000. Default 1. */
+  q?: number;
+  /** Boost or cut in dB for peaking and shelf kinds, −40 to 40. Default 0. */
+  gainDb?: number;
+}
+/**
+ * A dynamics compressor in a channel's or the master's insert chain. Levels
+ * below the threshold pass at unity: YAGE cancels the automatic makeup gain
+ * the browser's compressor adds. A limiter is a compressor with a high ratio,
+ * no knee and a fast attack.
+ */
+export interface CompressorInsert {
+  /** Unique within its chain; `setInsert` names the insert by it. */
+  id: string;
+  type: "compressor";
+  /** Level in dBFS where compression starts, −100 to 0. */
+  threshold: number;
+  /** Input dB over the threshold per output dB, 1–20. */
+  ratio: number;
+  /** dB range over which the curve bends into the ratio, 0–40. Default 30. */
+  knee?: number;
+  /** Seconds to reduce gain by 10 dB, 0–1. Default 0.003. */
+  attack?: number;
+  /** Seconds to recover by 10 dB, 0–1. Default 0.25. */
+  release?: number;
+  /** Explicit makeup gain in dB after compression, −24 to 24. Default 0. */
+  makeupDb?: number;
+}
+/** One processing stage in a channel's or the master's insert chain. */
+export type ChannelInsert = FilterInsert | CompressorInsert;
+/** Filter settings `setInsert` ramps. */
+export type FilterInsertValues = Partial<
+  Pick<FilterInsert, "frequency" | "q" | "gainDb">
+>;
+/** Compressor settings `setInsert` steps. */
+export type CompressorInsertValues = Partial<
+  Omit<CompressorInsert, "id" | "type">
+>;
+/** Settings for `setInsert`; each must belong to the insert's type. */
+export type InsertValues = FilterInsertValues | CompressorInsertValues;
 /** Options for a configured or created channel. */
 export interface ChannelConfig {
   /** Channel volume, 0–1: the player's setting for this channel. Default 1. */
@@ -41,6 +103,12 @@ export interface ChannelConfig {
    * level the game's mix gives this channel. Default 1.
    */
   gain?: number;
+  /**
+   * Processing stages in signal order, before the channel's volume: filters
+   * and compressors. Fixed when the channel is created; `setInsert` changes
+   * their settings.
+   */
+  inserts?: readonly ChannelInsert[];
   /** Existing channel through which this channel is mixed. */
   parent?: string;
 }
@@ -117,6 +185,13 @@ export interface SoundComponentOptions {
   loop?: boolean;
   volume?: number;
 }
+/** One insert in `AudioDiagnostics`. */
+export interface AudioInsertDiagnostics {
+  readonly id: string;
+  readonly type: ChannelInsert["type"];
+  /** A compressor's current gain reduction in dB (0 or negative). */
+  readonly reduction?: number;
+}
 /** Snapshot returned by `AudioManager.getDiagnostics`. */
 export interface AudioDiagnostics {
   readonly state: AudioContextState;
@@ -136,7 +211,14 @@ export interface AudioDiagnostics {
     muted: boolean;
     paused: boolean;
     voices: number;
+    inserts: readonly AudioInsertDiagnostics[];
   }[];
+  /** The master output's gain and inserts. */
+  readonly master: {
+    volume: number;
+    gain: number;
+    inserts: readonly AudioInsertDiagnostics[];
+  };
   /** The most recent callback and context failures, up to 50. */
   readonly failures: readonly { operation: string; message: string }[];
 }

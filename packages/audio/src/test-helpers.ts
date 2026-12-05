@@ -107,6 +107,19 @@ export class FakeNode {
     this.connections.length = 0;
   }
 }
+export class FakeBiquad extends FakeNode {
+  type = "lowpass";
+  frequency = new FakeParam();
+  Q = new FakeParam();
+}
+export class FakeCompressor extends FakeNode {
+  threshold = new FakeParam();
+  ratio = new FakeParam();
+  knee = new FakeParam();
+  attack = new FakeParam();
+  release = new FakeParam();
+  reduction = 0;
+}
 export class FakeSource extends FakeNode {
   playbackRate = new FakeParam();
   buffer: AudioBuffer | null = null;
@@ -135,6 +148,18 @@ export class FakeAudioContext {
   destination = new FakeNode();
   readonly sources: FakeSource[] = [];
   readonly gains: FakeNode[] = [];
+  readonly filters: FakeBiquad[] = [];
+  readonly compressors: FakeCompressor[] = [];
+  createBiquadFilter(): FakeBiquad {
+    const n = new FakeBiquad();
+    this.filters.push(n);
+    return n;
+  }
+  createDynamicsCompressor(): FakeCompressor {
+    const n = new FakeCompressor();
+    this.compressors.push(n);
+    return n;
+  }
   createGain(): FakeNode {
     const n = new FakeNode();
     this.gains.push(n);

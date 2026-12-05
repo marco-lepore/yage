@@ -220,6 +220,85 @@ audio.outputLatency; // seconds from audio clock to speakers; 0 offline
 - Master gain is fixed at construction; `masterVolume` stays the runtime master
   control.
 
+## Inserts: filters and compressors
+
+A channel's signal path: voices and child channels → `inserts` in order →
+volume × gain → mute → parent channel (or master). Master: channels →
+`master.inserts` → `masterVolume × master.gain` → output. `master.gain` above
+1 comes after a master limiter, so it can push the output past the limiter's
+threshold and clip. A channel without
+inserts builds no extra nodes. The chain is fixed when the channel is created;
+`setInsert` changes settings.
+
+```ts yage-context="engine,scene-enter"
+import { AudioManagerKey, AudioPlugin } from "@yagejs/audio";
+
+engine.use(
+  new AudioPlugin({
+    channels: {
+      music: {
+        volume: 0.7,
+        inserts: [
+          // FilterInsert: kind lowpass|highpass|bandpass|peaking|lowshelf|highshelf|notch
+          { id: "muffle", type: "filter", kind: "lowpass", frequency: 20000 },
+          // CompressorInsert
+          { id: "glue", type: "compressor", threshold: -18, ratio: 3 },
+        ],
+      },
+    },
+    master: {
+      inserts: [
+        {
+          id: "limiter",
+          type: "compressor",
+          threshold: -1,
+          ratio: 20,
+          knee: 0,
+          attack: 0.001,
+          release: 0.1,
+        },
+      ],
+    },
+  }),
+);
+
+const audio = this.use(AudioManagerKey);
+audio.setInsert("music", "muffle", { frequency: 600 }, { duration: 0.4 }); // ramps
+audio.setInsert(
+  "music",
+  "muffle",
+  { frequency: 20000 },
+  {
+    duration: 0.4,
+    curve: "exponential",
+  },
+);
+audio.setInsert("music", "glue", { threshold: -24, makeupDb: 2 }); // steps
+audio.setMasterInsert("limiter", { threshold: -2 });
+```
+
+- `FilterInsert`: `frequency` Hz, 0 to sampleRate/2 (required); `q`
+  0.0001–1000 (default 1); `gainDb` −40–40 (default 0, peaking and shelves).
+- `CompressorInsert`: `threshold` dBFS −100–0 and `ratio` 1–20 (required);
+  `knee` dB 0–40 (default 30); `attack` / `release` s 0–1 (defaults 0.003 /
+  0.25); `makeupDb` −24–24 (default 0). The browser's compressor adds its own
+  makeup gain; YAGE cancels it, so levels below the threshold pass at unity and
+  `makeupDb` is the only makeup. A limiter is a compressor with ratio 20, knee
+  0 and a fast attack; it is not a brick-wall true-peak limiter.
+- `setInsert(channel, id, values, automation?)`: filter `frequency`, `q`,
+  `gainDb` ramp with the automation's `at`, `duration`, `curve`. Compressor
+  settings step at `at`; a non-zero `duration` throws. A paused channel holds
+  the change until it resumes. `setMasterInsert(id, values, automation?)` is
+  the same for master inserts.
+- Authored errors before anything changes: duplicate or empty insert id,
+  unknown type or kind, missing required setting, a setting the insert type
+  does not have, out of range or non-finite (`AudioManager.setInsert: filter
+insert "muffle": frequency must be a finite number from 0 to 22050, got
+30000.`), unknown channel (`setInsert` never creates one) or insert id.
+- `getDiagnostics()`: `channels[i].inserts` and `master.inserts` list
+  `{ id, type, reduction? }`; `reduction` is a compressor's current gain
+  reduction in dB (≤ 0). `master` also reports `volume` and `gain`.
+
 ## Runtime sounds
 
 **`registerSound(alias, buffer)` / `unregisterSound(alias)`** — register a runtime-generated `AudioBuffer` under an alias so it resolves and plays exactly like a preloaded sound, through the same `AudioManager` channels, mute, and automatic pause. Audio analogue of the renderer's `registerTexture(key, texture)`.
@@ -333,8 +412,9 @@ const metrics = measureAudio(
 
 `renderAudio(options, plan)` returns `Promise<AudioBuffer>`; optional `mix` is
 `AudioConfig`. Preload/register sources first. Book every operation synchronously
-in the plan. Native offline rendering uses the same graph, without a timer or
-implicit compressor. `measureAudio` returns duration, samplePeak, rms,
+in the plan. Native offline rendering uses the same graph, including configured
+inserts, without a timer; nothing that is not configured renders (no implicit
+compressor or limiter). `measureAudio` returns duration, samplePeak, rms,
 clippedSamples (absolute value >= 1), nonFiniteSamples. These are sample metrics,
 not true peak or standardized loudness. Only the supplied plan is reproduced.
 Native rendering can differ by small floating-point amounts between runs or

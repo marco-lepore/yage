@@ -148,11 +148,14 @@ export class BaselineScene extends Scene {
   readonly lighting = true;
   readonly preload: readonly AssetHandle<unknown>[];
   readonly cases: readonly CaseName[];
+  /** Whether the audio case measures the mix features offline. */
+  readonly audioMix: boolean;
   private readonly mounted = new Map<CaseName, CaseProbe>();
 
-  constructor(cases: readonly CaseName[]) {
+  constructor(cases: readonly CaseName[], audioMix = false) {
     super();
     this.cases = cases;
+    this.audioMix = audioMix;
     this.preload = cases.flatMap((name) => CASES[name].assets);
   }
 
