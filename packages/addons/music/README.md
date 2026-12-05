@@ -29,4 +29,8 @@ independently of scene pause and time scale. Explicit player pause holds the bea
 and cancels notes; resume continues with the next note. Browser unlock is handled
 by `AudioPlugin`.
 
+`@yagejs-addons/music/theory` holds pure helpers for songs written in code:
+note names and MIDI, scales and modes, chords, voice leading, `fitToRange`,
+`snapToScale`, pattern strings and a seeded melody generator.
+
 [Guide](https://yage.dev/addons/music/) · [API reference](docs/llms/music.md)

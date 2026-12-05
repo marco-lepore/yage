@@ -130,3 +130,143 @@ transitions or cues. Render time grows with the song's length.
 Playback is transient. Keep the desired song id and parameter values in the
 game's explicit save root, then recreate playback from that data. Do not save a
 player, component, channel, SoundHandle or AudioBuffer.
+
+## Theory helpers (`@yagejs-addons/music/theory`)
+
+Pure functions for writing songs in code: no audio, no engine state, no
+`Math.random`. Pitches are MIDI note numbers (60 = C4). A pitch class is 0–11
+(C–B). A scale is ascending semitones from its tonic, 0–11. Chords are arrays
+with the root first; functions that read chords accept MIDI notes or pitch
+classes. Bad input (empty scale or chord, fractional degree, inverted range,
+non-finite note, unknown pattern character) throws naming the argument.
+
+```ts
+import type { MusicNote } from "@yagejs-addons/music";
+import {
+  SCALES,
+  chordOnDegree,
+  chordPitchClasses,
+  voiceLead,
+} from "@yagejs-addons/music/theory";
+// i, VI, iv, v in A aeolian: one chord per bar, root first.
+const chords = [0, 5, 3, 4].map((d) => chordOnDegree(57, SCALES.aeolian, d));
+const pad: MusicNote[] = [];
+let voicing: number[] | null = null;
+chords.forEach((chord, bar) => {
+  voicing = voiceLead(voicing, chordPitchClasses(chord), 55, 72);
+  for (const note of voicing) pad.push({ beat: bar * 4, note, duration: 4 });
+});
+```
+
+- Pitch: `midiToHz(midi)`, `hzToMidi(hz)`, `semitoneRatio(semitones)` (a
+  playback-rate ratio), `pitchClass(midi)`, `noteName(midi)` ("F#4", sharps),
+  `noteToMidi(name)` ("C4", "F#3", "Bb2", "C-1"; throws on other text).
+- `fitToRange(midi, low, high)`: move by octaves into the range; a range under
+  an octave without that pitch class gives the first one above `low`.
+  `pitchClassAtOrAbove(pc, low)`, `nearestPitchClass(midi, pitchClasses)`
+  (nearest chord tone, ties down), `nearestTransposition(fromKey, toKey)`
+  (-6..+5 semitones between two key pitch classes).
+- Scales: `SCALES` (ionian, dorian, phrygian, lydian, mixolydian, aeolian,
+  locrian, harmonicMinor, majorPentatonic, minorPentatonic), `Scale`,
+  `ScaleName`, `Tonality { tonic, scale }`. Degree functions count from the
+  tonic and wrap octaves: `degreeToMidi(tonic, scale, degree)`,
+  `midiToDegree(tonic, scale, midi)` (null outside the scale),
+  `inScale(tonic, scale, midi)`, `snapToScale(tonic, scale, midi)`,
+  `stepInScale(tonic, scale, midi, steps)`.
+- Chords: `chordOnDegree(tonic, scale, degree, size = 3)` stacks scale thirds
+  (size 4 adds the seventh). `chordPitchClasses(chord)` removes repeats.
+  `voiceLead(previous | null, pitchClasses, low, high)`: the close-position
+  voicing in the range that moves least from `previous`; with null, the
+  inversion centred in the range.
+- Pentatonic, named by `key` (the major pentatonic root, a MIDI note):
+  `pentatonicNote(key, degree)`, `pentatonicScale(degree)` and
+  `pentatonicMode(key, degree)` for the mode on degree 0–4 (0 major
+  pentatonic, 4 minor pentatonic), `PENTATONIC_CHORDS` (`I`, `Iadd6`, `vi`,
+  `Vsus2`, `Vsus4`, `IIsus4`, `IIIquartal`) and `pentatonicChord(key, name)`.
+  Their notes never sit a semitone apart, so anything on the same key fits.
+- Pattern strings, one character per step (`stepBeats` option, default 0.25):
+  `parseHits` (`.` rest, `-` ghost 0.35, `x` 0.65, `X` accent 0.95; values in
+  `HIT_VELOCITIES`) → `{ step, beat, velocity }`. `parseRhythm` (`x` onset,
+  `_` hold, `.` rest) → `{ step, beat, steps, duration }`. `parseChordTones`
+  (letters R root, T second chord tone, F third chord tone, O octave, L third
+  tone an octave down, S sixth, N step below the root, A approach to the next
+  root; lower case unaccented; `.` rest; a note lasts to the next letter) →
+  `{ step, beat, steps, duration, tone, accent }`.
+  `chordToneNote(tone, { chord, low, high, next?, tonality? })` gives the
+  MIDI note in the range. Without `tonality`, S is root + 9 and N and A move a
+  whole step.
+- `generateMelody(options, chords, random)`: one 8-bar phrase
+  (`MELODY_BARS`): a two-bar motif, the motif from a new note, a contrasting
+  pair, the motif again ending on the last chord's root held to the phrase
+  end. Options: `tonic`, `scale` (the notes it walks), `low`, `high` (at least
+  an octave apart), `rhythms` (two-bar `parseRhythm` strings), `stepsPerBar`
+  (16), `stepBeats` (0.25). `chords`: one per bar, MIDI or pitch classes, a
+  shorter list repeats. Strong steps (downbeat and mid-bar) land on chord
+  tones. `random` is `MelodyRandom = Pick<RandomService, "float">`, so pass
+  `createRandomService(seed)` or the scene's `RandomKey` service; the same
+  state gives the same notes. Returns `{ bar, step, beat, steps, duration,
+note, velocity }`, with `beat` from the bar start.
+
+Build a song from them, then play it like any other:
+
+```ts yage-context="entity"
+import { createRandomService } from "@yagejs/core";
+import {
+  MusicComponent,
+  type MusicNote,
+  type MusicSong,
+} from "@yagejs-addons/music";
+import {
+  SCALES,
+  chordOnDegree,
+  chordToneNote,
+  generateMelody,
+  parseChordTones,
+} from "@yagejs-addons/music/theory";
+const tonality = { tonic: 57, scale: SCALES.aeolian };
+const chords = [0, 5, 2, 6, 0, 5, 3, 4].map((d) =>
+  chordOnDegree(tonality.tonic, tonality.scale, d),
+);
+const bass: MusicNote[] = chords.flatMap((chord, bar) =>
+  parseChordTones("R.....F.R...A...").map((hit) => ({
+    beat: bar * 4 + hit.beat,
+    duration: hit.duration,
+    velocity: hit.accent ? 0.9 : 0.7,
+    note: chordToneNote(hit.tone, {
+      chord,
+      next: chords[(bar + 1) % chords.length],
+      low: 33,
+      high: 52,
+      tonality,
+    }),
+  })),
+);
+const lead: MusicNote[] = generateMelody(
+  {
+    tonic: 57,
+    scale: SCALES.minorPentatonic,
+    low: 69,
+    high: 86,
+    rhythms: ["x_x_x___x_x_x___x_x_x_x_x_______"],
+  },
+  chords,
+  createRandomService(7),
+).map((n) => ({
+  beat: n.bar * 4 + n.beat,
+  note: n.note,
+  duration: n.duration,
+  velocity: n.velocity,
+}));
+const song: MusicSong = {
+  bpm: 92,
+  bars: 8,
+  tracks: {
+    bass: { source: "bass", notes: bass },
+    lead: { source: "lead", notes: lead },
+  },
+  harmony: chords.map((chord, bar) => ({ beat: bar * 4, chord })),
+};
+entity.add(new MusicComponent(song));
+```
+
+The eight chords match the melody's eight bars and the song's `bars: 8`.
