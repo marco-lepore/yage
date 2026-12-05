@@ -38,7 +38,8 @@ export interface DuckState {
 
 /**
  * Throw an authored error unless `rules` are valid: unique non-empty ids,
- * known channels, no target under its source, and every number in range.
+ * known channels, no target under its source and no source under one of its
+ * targets, and every number in range.
  * `parentOf` returns a channel's parent, `exists` whether a channel exists.
  */
 export function validateDucks(
@@ -59,20 +60,24 @@ export function validateDucks(
     const where = `${context}: duck "${id}"`;
     if (!exists(rule.source))
       throw new Error(`${where}: unknown source channel "${rule.source}".`);
+    const target: unknown = (rule as { target?: unknown }).target;
+    if (
+      !(
+        typeof target === "string" ||
+        (Array.isArray(target) &&
+          target.every((name) => typeof name === "string"))
+      )
+    )
+      throw new Error(
+        `${where}: target must be a channel name or a list of channel names, got ${String(target)}.`,
+      );
     const targets = targetsOf(rule);
     if (!targets.length) throw new Error(`${where}: needs a target channel.`);
     for (const target of targets) {
       if (!exists(target))
         throw new Error(`${where}: unknown target channel "${target}".`);
-      for (
-        let name: string | undefined = target;
-        name !== undefined;
-        name = parentOf(name)
-      )
-        if (name === rule.source)
-          throw new Error(
-            `${where}: target "${target}" plays through its source "${rule.source}", so it would duck its own trigger.`,
-          );
+      const trigger = duckLoop(rule.source, target, parentOf);
+      if (trigger) throw new Error(`${where}: ${trigger}`);
     }
     assertRange(where, "amountDb", rule.amountDb, -60, 0);
     assertTime(`${where}: attack`, rule.attack);
@@ -85,6 +90,32 @@ export function validateDucks(
         `${where}: window must be "sound" or a finite number > 0, got ${String(window)}.`,
       );
   }
+}
+
+/**
+ * Why a rule from `source` to `target` would duck its own trigger, or
+ * undefined: the target plays through the source, or the source plays
+ * through the target.
+ */
+export function duckLoop(
+  source: string,
+  target: string,
+  parentOf: (name: string) => string | undefined,
+): string | undefined {
+  const reaches = (from: string, to: string): boolean => {
+    for (
+      let name: string | undefined = from;
+      name !== undefined;
+      name = parentOf(name)
+    )
+      if (name === to) return true;
+    return false;
+  };
+  if (reaches(target, source))
+    return `target "${target}" plays through its source "${source}", so it would duck its own trigger.`;
+  if (reaches(source, target))
+    return `source "${source}" plays through its target "${target}", so it would duck its own trigger.`;
+  return undefined;
 }
 
 function targetsOf(rule: DuckRule): readonly string[] {
@@ -154,7 +185,14 @@ export function duckTimeline(
   }
   return {
     timeline,
-    key: merged.map(({ start, end }) => `${start}:${end}`).join(","),
+    // Microsecond resolution: re-predicting an unchanged end can move it by
+    // floating-point noise, which must not reschedule the targets.
+    key: merged
+      .map(
+        ({ start, end }) =>
+          `${Math.round(start * 1e6)}:${Math.round(end * 1e6)}`,
+      )
+      .join(","),
   };
 }
 

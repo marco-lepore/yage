@@ -129,7 +129,10 @@ export interface DuckRule {
   id: string;
   /** The channel whose sounds trigger the duck, including its child channels. */
   source: string;
-  /** The channel or channels to lower. None may be the source or under it. */
+  /**
+   * The channel or channels to lower. None may be the source, under it, or
+   * above it: the source must not play through a target.
+   */
   target: string | readonly string[];
   /** How far to lower the targets in dB, −60 to 0. */
   amountDb: number;

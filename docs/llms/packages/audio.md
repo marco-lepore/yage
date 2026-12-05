@@ -379,7 +379,7 @@ engine.use(
       {
         id: "dialogue", // unique
         source: "voice", // channel and its child channels
-        target: ["music", "sfx"], // string | string[]; not the source or under it
+        target: ["music", "sfx"], // string | string[]; not the source, under it, or above it
         amountDb: -9, // −60–0
         attack: 0.08, // s
         release: 0.6, // s
@@ -418,10 +418,13 @@ release(); // then hold and release follow
 - `holdDuck(ruleId)`: holds a rule down until the returned function runs (for
   a trigger with no sound, such as text dialogue); the function is idempotent.
 - Authored errors before anything changes: empty or duplicate rule id, unknown source
-  or target, a target under its source, `amountDb` outside −60–0, negative or
+  or target, a missing or non-string `target`, a target under its source or
+  a source under one of its targets (it would duck its own trigger), `amountDb` outside −60–0, negative or
   non-finite times, `window` not `"sound"` or > 0; `duck` on an unknown channel;
   `holdDuck` for an unknown rule; `createChannel` of a rule's target under that
-  rule's source. A numeric `window` counts from the booked start moved by any
+  rule's source, or of a rule's source under one of its targets. Rule errors in
+  `AudioConfig.ducks` throw when the engine starts (`AudioPlugin` builds the
+  manager at install). A numeric `window` counts from the booked start moved by any
   pause.
 - `getDiagnostics().channels[i].ducks`: `{ rule: string | null; gain }[]`
   (`null` for `duck()`).
