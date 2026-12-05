@@ -78,6 +78,8 @@ test.describe("baseline fixture", () => {
     async function measured(page: Page) {
       const reading = await readCase(page, "world-scope", { worldBlur: "1" });
       expect(reading["measured"]).toBe(true);
+      expect(reading["worldBlur"]).not.toBeNull();
+      expect(reading["layerBlur"]).not.toBeNull();
       return reading as unknown as Record<
         "plain" | "worldGrade" | "sceneGrade" | "worldBlur" | "layerBlur",
         Pixels

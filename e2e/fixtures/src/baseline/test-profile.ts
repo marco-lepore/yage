@@ -279,7 +279,6 @@ function allowsStringEvaluation(): boolean {
   }
 }
 
-/** Resolve when the renderer reports the context lost or back. */
 /**
  * Seconds `loseContext` waits for the renderer to report the loss or the
  * restore. Both take about a second and a half at device scale factor 2 on a
@@ -288,6 +287,10 @@ function allowsStringEvaluation(): boolean {
  */
 const CONTEXT_REPORT_SECONDS = 10;
 
+/**
+ * Resolve when the renderer reports the context lost or back; reject when no
+ * such report comes within {@link CONTEXT_REPORT_SECONDS}.
+ */
 function waitForContext(engine: Engine, lost: boolean): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
