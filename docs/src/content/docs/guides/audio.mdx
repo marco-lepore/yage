@@ -457,9 +457,9 @@ insert is already changing to does nothing.
 
 A send to an unknown channel, a level outside 0 to 4, or a send that would
 feed a channel back into itself, directly or through parents and other sends,
-throws before anything changes. So does an impulse that is not registered or
-whose sample rate differs from the context's, since a convolver cannot
-resample it. Removing a channel removes its sends and every send into it.
+throws before anything changes. So does an impulse that is not registered,
+whose sample rate differs from the context's (a convolver cannot resample
+it), or that has a channel count other than 1, 2 or 4. Removing a channel removes its sends and every send into it.
 
 A convolver's output is the reverb alone, without the dry sound. Put it on a
 channel that other channels send to rather than in the chain of a channel you

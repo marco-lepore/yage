@@ -249,6 +249,50 @@ describe("convolver insert", () => {
     expect(context.convolvers[0]!.disconnected).toBe(true);
     expect(context.convolvers[1]!.disconnected).toBe(false);
   });
+  it("books an impulse again after a pause moved the earlier booking", () => {
+    const audio = room();
+    audio.setInsert("reverb", "room", { impulse: "cave" }, { at: 10 });
+    audio.pauseChannel("reverb");
+    context.currentTime = 20;
+    audio.resumeChannel("reverb");
+    audio.setInsert("reverb", "room", { impulse: "cave" });
+    expect(context.convolvers).toHaveLength(3);
+    expect(context.convolvers[2]!.connections[0]!.gain.events.at(-1)).toEqual({
+      kind: "set",
+      value: 1,
+      time: 20,
+    });
+  });
+  it("rejects an impulse with a channel count a convolver cannot take", () => {
+    registerSound("surround", {
+      ...fakeBuffer(1),
+      numberOfChannels: 3,
+    } as AudioBuffer);
+    const audio = room();
+    const hall = context.convolvers[0]!.connections[0]!;
+    const events = hall.gain.events.length;
+    expect(() =>
+      audio.setInsert(
+        "reverb",
+        "room",
+        { impulse: "surround" },
+        { duration: 1 },
+      ),
+    ).toThrow(
+      'AudioManager.setInsert: convolver insert "room" impulse "surround" must have 1, 2 or 4 channels, got 3.',
+    );
+    expect(hall.gain.events).toHaveLength(events);
+    expect(context.convolvers).toHaveLength(1);
+    expect(() =>
+      fresh({
+        channels: {
+          wet: {
+            inserts: [{ id: "r", type: "convolver", impulse: "surround" }],
+          },
+        },
+      }),
+    ).toThrow('impulse "surround" must have 1, 2 or 4 channels, got 3');
+  });
   it("rejects an unregistered impulse or one at another sample rate", () => {
     expect(() =>
       fresh({
