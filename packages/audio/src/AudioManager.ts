@@ -145,19 +145,28 @@ export class AudioManager {
       throw new Error(
         "AudioManager: tickInterval must be shorter than lookahead.",
       );
-    const definitions: Record<string, ChannelConfig> = {
-      sfx: { volume: 1 },
-      music: { volume: 0.7 },
-      ...config.channels,
-    };
+    // One plain copy of each channel's configuration, read once: the
+    // channels are built from exactly what was validated here.
+    const definitions: Record<string, ChannelConfig> = Object.fromEntries(
+      Object.entries({
+        sfx: { volume: 1 },
+        music: { volume: 0.7 },
+        ...config.channels,
+      }).map(([name, definition]): [string, ChannelConfig] => {
+        const copy: ChannelConfig = { ...definition };
+        assertVolume(`AudioManager channel ${name}`, copy.volume ?? 1);
+        assertGain(`AudioManager channel ${name}`, copy.gain ?? 1);
+        if (copy.sends) copy.sends = { ...copy.sends };
+        if (copy.inserts)
+          copy.inserts = validateInserts(
+            `AudioManager channel ${name}`,
+            copy.inserts,
+            context.sampleRate,
+          );
+        return [name, copy];
+      }),
+    );
     for (const [name, definition] of Object.entries(definitions)) {
-      assertVolume(`AudioManager channel ${name}`, definition.volume ?? 1);
-      assertGain(`AudioManager channel ${name}`, definition.gain ?? 1);
-      validateInserts(
-        `AudioManager channel ${name}`,
-        definition.inserts ?? [],
-        context.sampleRate,
-      );
       for (const [target, level] of Object.entries(definition.sends ?? {})) {
         assertRange(
           `AudioManager channel ${name}`,
