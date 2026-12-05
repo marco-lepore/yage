@@ -9,8 +9,10 @@ import type {
 import { AudioTimeline } from "@yagejs/audio";
 import type { AudioAutomationOptions, SoundMetadata } from "@yagejs/audio";
 import { MusicPlayer } from "./MusicPlayer.js";
+import { ErrorBoundary, Logger, LogLevel } from "@yagejs/core";
 import { compileSong, musicSwingBeat, musicBeatsPerBar } from "./core/score.js";
-import type { MusicSong } from "./core/types.js";
+import { planMusic } from "./core/plan.js";
+import type { MusicArrangedSong, MusicSong } from "./core/types.js";
 class AudioPort {
   currentTime = 0;
   lookahead = 0.12;
@@ -20,7 +22,10 @@ class AudioPort {
     source: SoundRef;
     options: AudioPlayOptions;
     release: ReturnType<typeof vi.fn>;
+    setSpeed: ReturnType<typeof vi.fn>;
   }> = [];
+  sends: Array<{ name: string; target: string; level: number; at?: number }> =
+    [];
   scheduler: ((now: number, horizon: number) => void) | undefined;
   pauseListener: ((paused: boolean) => void) | undefined;
   timelines = new Map<string, AudioTimeline>();
@@ -72,10 +77,27 @@ class AudioPort {
     for (const key of this.channels.keys())
       if (key === name || key.startsWith(name + "/")) this.channels.delete(key);
   }
+  getChannelNames(): readonly string[] {
+    return [...this.channels.keys()];
+  }
+  setChannelSend(
+    name: string,
+    target: string,
+    level: number,
+    options: AudioAutomationOptions = {},
+  ): void {
+    this.sends.push({
+      name,
+      target,
+      level,
+      ...(options.at === undefined ? {} : { at: options.at }),
+    });
+  }
   play(source: SoundRef, options: AudioPlayOptions): SoundHandle {
     const release = vi.fn();
-    this.notes.push({ source, options, release });
-    return { release, stop: vi.fn() } as unknown as SoundHandle;
+    const setSpeed = vi.fn();
+    this.notes.push({ source, options, release, setSpeed });
+    return { release, setSpeed, stop: vi.fn() } as unknown as SoundHandle;
   }
   asManager(): AudioManager {
     return this as unknown as AudioManager;
@@ -366,4 +388,271 @@ it("holds the transport when its parent channel pauses, including independent pl
   expect(p.position()!.beat).toBeCloseTo(0.2);
   audio.tick(6.2, 6.3);
   expect(audio.notes).toHaveLength(count + 1);
+});
+// ---------------------------------------------------------------------------
+// Arranged songs
+// ---------------------------------------------------------------------------
+/** Three tempos, a kit without pitch, a two-root piano with variants, sends. */
+function arranged(calls: number[] = []): MusicArrangedSong {
+  return {
+    id: "arranged",
+    bpm: 120,
+    meter: [4, 4],
+    instruments: {
+      piano: {
+        samples: [
+          { source: "c4a", rootNote: 60 },
+          { source: "c4b", rootNote: 60 },
+          { source: "c5", rootNote: 72 },
+        ],
+        gain: 0.8,
+        velocityCurve: 2,
+        maxHold: 0.4,
+        release: 0.2,
+        pan: -0.5,
+      },
+      kit: {
+        samples: [
+          { source: "kick", rootNote: 36 },
+          { source: "snare", rootNote: 38 },
+        ],
+        pitched: false,
+        humanize: 0,
+      },
+    },
+    layers: { drums: { parameter: "intensity" } },
+    arrange: (bar, parameters, random) => {
+      calls.push(bar);
+      const lift = random.int(0, 2);
+      return {
+        bpm: [120, 90, 150][bar % 3]!,
+        harmony: [{ beat: 0, chord: bar % 2 ? [62, 65, 69] : [60, 64, 67] }],
+        sends: { reverb: (bar % 4) / 4 },
+        notes: [
+          { beat: 0, instrument: "piano", note: 60 + lift, duration: 2 },
+          { beat: 1, instrument: "piano", note: 61, velocity: 0.5 },
+          { beat: 2, instrument: "piano", note: 70, bend: 2, bendTime: 0.5 },
+          ...(parameters["intensity"]! > 0.5
+            ? [{ beat: 3, instrument: "kit", note: 38, layer: "drums" }]
+            : []),
+          { beat: 0, instrument: "kit", note: 36, layer: "drums" },
+        ],
+      };
+    },
+  };
+}
+const SEED_OPTIONS = {
+  seed: 7,
+  humanize: 0.01,
+  humanizeVelocity: 0.2,
+  parameters: { intensity: 0.8 },
+};
+it("plans the same notes for the same seed and different ones for another", () => {
+  const a = planMusic(arranged(), { bars: 6, ...SEED_OPTIONS });
+  const b = planMusic(arranged(), { bars: 6, ...SEED_OPTIONS });
+  expect(b).toEqual(a);
+  expect(a.notes).toHaveLength(30);
+  expect(
+    planMusic(arranged(), { bars: 6, ...SEED_OPTIONS, seed: 8 }),
+  ).not.toEqual(a);
+});
+it("plans per-bar tempo, nearest roots, variants, curves, holds and bends", () => {
+  const plan = planMusic(arranged(), { bars: 3, seed: 7 });
+  expect(plan.bars.map((b) => [b.start, b.bpm, b.beat])).toEqual([
+    [0, 120, 0],
+    [2, 90, 4],
+    [2 + 8 / 3, 150, 8],
+  ]);
+  expect(plan.duration).toBeCloseTo(2 + 8 / 3 + 1.6);
+  // Kick on the downbeat of bar 1, at 90 bpm, without pitch.
+  expect(
+    plan.notes.find((n) => n.bar === 1 && n.instrument === "kit"),
+  ).toMatchObject({ time: 2, source: "kick", speed: 1 });
+  const piano = plan.notes.filter((n) => n.instrument === "piano");
+  // Note 61 is nearest root 60; 70 is nearest 72.
+  expect(piano[1]).toMatchObject({ source: "c4b", speed: 2 ** (1 / 12) });
+  expect(piano[2]).toMatchObject({ source: "c5", speed: 2 ** (-2 / 12) });
+  // Root 60 alternates between its two variants.
+  expect(
+    piano
+      .filter((n) => n.speed < 1.5 && n.source !== "c5")
+      .map((n) => n.source)
+      .slice(0, 4),
+  ).toEqual(["c4a", "c4b", "c4a", "c4b"]);
+  // Gain 0.8 times velocity 0.5 squared.
+  expect(piano[1]!.volume).toBeCloseTo(0.2);
+  // Two beats at 120 bpm is one second, held for maxHold 0.4.
+  expect(piano[0]!.releaseAt - piano[0]!.time).toBeCloseTo(0.4);
+  expect(piano[2]!.bend).toEqual({
+    speed: 2 ** (-2 / 12) * 2 ** (2 / 12),
+    at: piano[2]!.time,
+    duration: 0.25,
+  });
+  expect(
+    plan.notes.some((n) => n.instrument === "kit" && n.layer !== "drums"),
+  ).toBe(false);
+});
+it("books bar by bar exactly what planMusic plans", () => {
+  const plan = planMusic(arranged(), {
+    bars: 8,
+    ...SEED_OPTIONS,
+    rootNoteOf: (source) => audio.metadata.get(source)?.rootNote,
+  });
+  audio.channels.set("reverb", 1);
+  const p = new MusicPlayer(audio.asManager(), SEED_OPTIONS);
+  p.play(arranged(), { at: 0 });
+  for (let t = 0; t < plan.duration; t += 0.025) audio.tick(t);
+  // Humanize can book a later note first, so compare in time order.
+  const booked = audio.notes
+    .filter((n) => n.options.at! < plan.duration - 0.2)
+    .sort((a, b) => a.options.at! - b.options.at!);
+  const expected = plan.notes
+    .filter((n) => n.time < plan.duration - 0.2)
+    .sort((a, b) => a.time - b.time);
+  expect(booked.length).toBe(expected.length);
+  booked.forEach((n, i) => {
+    const e = expected[i]!;
+    expect(n.source).toBe(e.source);
+    expect(n.options).toMatchObject({
+      at: e.time,
+      volume: e.volume,
+      pan: e.pan,
+      speed: e.speed,
+      loop: e.loop,
+    });
+    expect(n.options.channel!.endsWith(`/${e.layer}`)).toBe(true);
+    expect(n.release).toHaveBeenCalledWith({
+      at: e.releaseAt,
+      duration: e.release,
+    });
+    if (e.bend)
+      expect(n.setSpeed).toHaveBeenCalledWith(e.bend.speed, {
+        at: e.bend.at,
+        duration: e.bend.duration,
+      });
+    else expect(n.setSpeed).not.toHaveBeenCalled();
+  });
+  // Each bar's sends start at the bar.
+  expect(audio.sends.slice(0, 4).map((s) => [s.target, s.level, s.at])).toEqual(
+    plan.bars.slice(0, 4).map((b) => ["reverb", b.sends!["reverb"], b.start]),
+  );
+  expect(p.getDiagnostics().droppedNotes).toBe(0);
+});
+it("arranges each bar once, in order, whatever reads it first", () => {
+  const calls: number[] = [];
+  audio.channels.set("reverb", 1);
+  const p = new MusicPlayer(audio.asManager());
+  p.play(arranged(calls), { at: 0 });
+  // A query reaching ahead arranges the bars up to it, once.
+  expect(p.position(5)).toMatchObject({ bar: 2, bpm: 150 });
+  expect(p.harmonyAt(2.5)).toEqual([62, 65, 69]);
+  expect(p.quantize(4, 2.1)).toBeCloseTo(2 + 8 / 3);
+  for (let t = 0; t < 12; t += 0.025) audio.tick(t);
+  p.position(3);
+  expect(calls).toEqual([...calls.keys()]);
+  expect(calls.length).toBeGreaterThan(5);
+});
+it("stops a song whose arrange throws after one recorded failure", () => {
+  const boundary = new ErrorBoundary(new Logger({ level: LogLevel.None }));
+  let calls = 0;
+  const p = new MusicPlayer(audio.asManager(), { errorBoundary: boundary });
+  const broken: MusicSong = {
+    instruments: { piano: { samples: [{ source: "keys" }] } },
+    arrange: (bar) => {
+      calls++;
+      if (bar === 1) throw new Error("no bar 1");
+      return { notes: [{ beat: 0, instrument: "piano", note: 60 }] };
+    },
+  };
+  p.play(broken, { at: 0 });
+  expect(() => audio.tick(1.95)).toThrow("no bar 1");
+  expect(boundary.getCallbackErrors()).toHaveLength(1);
+  expect(boundary.getCallbackErrors()[0]).toMatchObject({
+    kind: "Music arrange",
+    error: expect.stringContaining("no bar 1") as unknown,
+  });
+  expect(p.getDiagnostics().state).toBe("stopped");
+  expect(audio.channels.size).toBe(1);
+  for (let t = 2; t < 6; t += 0.025) audio.tick(t);
+  expect(calls).toBe(2);
+  expect(boundary.getCallbackErrors()).toHaveLength(1);
+});
+it("records an invalid bar from arrange like a throw", () => {
+  const boundary = new ErrorBoundary(new Logger({ level: LogLevel.None }));
+  const p = new MusicPlayer(audio.asManager(), { errorBoundary: boundary });
+  expect(() =>
+    p.play(
+      {
+        instruments: { piano: { samples: [{ source: "keys" }] } },
+        arrange: () => ({ bpm: NaN, notes: [] }),
+      },
+      { at: 0 },
+    ),
+  ).toThrow("MusicBar 0.bpm");
+  expect(boundary.getCallbackErrors()).toHaveLength(1);
+  expect(p.getDiagnostics().state).toBe("stopped");
+  expect(() =>
+    planMusic(
+      {
+        instruments: { piano: { samples: [{ source: "keys" }] } },
+        arrange: () => ({ notes: [{ beat: 0, instrument: "harp" }] }),
+      },
+      { bars: 1 },
+    ),
+  ).toThrow('unknown instrument "harp"');
+});
+it("validates instruments, layers and plan options before playing", () => {
+  const p = new MusicPlayer(audio.asManager());
+  const base = arranged();
+  expect(() =>
+    p.play({ ...base, instruments: { piano: { samples: [] } } }),
+  ).toThrow("at least one sample");
+  expect(() =>
+    p.play({
+      ...base,
+      instruments: { piano: { samples: [{ source: "missing" }] } },
+    }),
+  ).toThrow('MusicInstrument piano: missing sound "missing"');
+  expect(() =>
+    p.play({ ...base, layers: { drums: { parameterRange: [0, 1] } } }),
+  ).toThrow("parameterRange requires a parameter");
+  expect(() =>
+    compileSong({
+      ...base,
+      instruments: {
+        piano: { samples: [{ source: "keys" }], velocityCurve: 0 },
+      },
+    }),
+  ).toThrow("velocityCurve");
+  expect(() => planMusic(base, { bars: 0 })).toThrow("planMusic.bars");
+  expect(p.getDiagnostics().state).toBe("stopped");
+});
+it("keeps a tight instrument on the grid while humanize moves the rest", () => {
+  const plan = planMusic(arranged(), { bars: 4, seed: 3, humanize: 0.02 });
+  const kit = plan.notes.filter((n) => n.instrument === "kit");
+  const bars = plan.bars;
+  for (const note of kit)
+    if (note.speed === 1 && note.source === "kick")
+      expect(note.time).toBe(bars[note.bar]!.start);
+  expect(
+    plan.notes.some(
+      (n) => n.instrument === "piano" && n.time !== bars[n.bar]!.start,
+    ),
+  ).toBe(true);
+});
+it("plays a pattern song through the same planner", () => {
+  const plan = planMusic(song, { bars: 2 });
+  expect(plan.notes.map((n) => n.time)).toEqual([
+    0,
+    1 / 3,
+    1,
+    1.5,
+    1.5 + 1 / 3,
+    2.5,
+  ]);
+  // The one-bar pattern repeats its chords every bar.
+  expect(plan.bars[1]!.harmony).toEqual(song.harmony);
+  expect(planMusic({ ...song, bars: 2 }, { bars: 2 }).bars[1]!.harmony).toEqual(
+    [],
+  );
 });

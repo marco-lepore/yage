@@ -1,32 +1,38 @@
 import { AudioTimeline } from "@yagejs/audio";
 import type { AudioManager, SoundHandle, SoundRef } from "@yagejs/audio";
+import { ErrorBoundary, Logger } from "@yagejs/core";
 import {
   compileSong,
   finite,
-  musicJitter,
   musicLayerGain,
   validateMusicOptions,
   type CompiledSong,
+  type ValidBar,
 } from "./core/score.js";
+import { MusicPlanner } from "./core/plan.js";
 import type {
   MusicCueOptions,
   MusicDiagnostics,
+  MusicLayer,
   MusicOptions,
   MusicPlayOptions,
   MusicPosition,
   MusicSong,
-  MusicTrack,
   MusicTransitionOptions,
 } from "./core/types.js";
 interface Session {
   score: CompiledSong;
+  planner: MusicPlanner;
   channel: string;
+  /** Layer name → channel. */
   layers: Record<string, string>;
   start: number;
-  /** The first note not yet booked, counted across repeats. */
+  /** The first note not yet booked, counted from the song start. */
   cursor: number;
   /** Notes after `cursor` already booked: humanize can move a note ahead of an earlier one. */
   booked: Set<number>;
+  /** Bars whose sends are applied. */
+  sent: number;
   end: number;
   removeAt: number;
 }
@@ -39,6 +45,7 @@ export class MusicPlayer {
   private readonly unsubscribe: () => void;
   private readonly parameters = new Map<string, AudioTimeline>();
   private readonly unsubscribePause: () => void;
+  private readonly boundary: ErrorBoundary;
   private ownPaused = false;
   private channelPaused = false;
   private pending:
@@ -55,6 +62,7 @@ export class MusicPlayer {
   ) {
     validateMusicOptions(options);
     this.options = { ...options };
+    this.boundary = options.errorBoundary ?? new ErrorBoundary(new Logger());
     for (const [name, value] of Object.entries(options.parameters ?? {}))
       this.parameters.set(name, new AudioTimeline(value));
     this.unsubscribePause = audio.onChannelPause(
@@ -157,14 +165,12 @@ export class MusicPlayer {
     const duration = options.duration ?? 0.05;
     finite("MusicPlayer.setParameter.at", at, now);
     finite("MusicPlayer.setParameter.duration", duration, 0, 30);
+    const declares = (score: CompiledSong | undefined): boolean =>
+      Object.values(score?.layers ?? {}).some((l) => l.parameter === name);
     const known =
       this.parameters.has(name) ||
-      this.sessions.some((s) =>
-        Object.values(s.score.song.tracks).some((t) => t.parameter === name),
-      ) ||
-      Object.values(this.pending?.score.song.tracks ?? {}).some(
-        (t) => t.parameter === name,
-      );
+      this.sessions.some((s) => declares(s.score)) ||
+      declares(this.pending?.score);
     if (!known)
       throw new Error(`MusicPlayer.setParameter: unknown parameter "${name}".`);
     const effectiveAt = at - (this.audio.currentTime - this.controlTime);
@@ -173,29 +179,29 @@ export class MusicPlayer {
     timeline.prune(this.controlTime);
     this.parameters.set(name, timeline);
     for (const session of this.sessions)
-      for (const [id, track] of Object.entries(session.score.song.tracks))
-        if (track.parameter === name)
-          this.applyParameter(session.layers[id]!, track);
+      for (const [id, layer] of Object.entries(session.score.layers))
+        if (layer.parameter === name)
+          this.applyParameter(session.layers[id]!, layer);
   }
   private get controlTime(): number {
     return this.pauseTime ?? this.audio.currentTime;
   }
-  private parameterValues(): Record<string, number> {
+  private parameterValues(time = this.controlTime): Record<string, number> {
     return Object.fromEntries(
       [...this.parameters].map(([name, timeline]) => [
         name,
-        timeline.valueAt(this.controlTime),
+        timeline.valueAt(time),
       ]),
     );
   }
-  private applyParameter(channel: string, track: MusicTrack): void {
-    if (track.parameter === undefined) return;
-    const timeline = this.parameters.get(track.parameter);
+  private applyParameter(channel: string, layer: MusicLayer): void {
+    if (layer.parameter === undefined) return;
+    const timeline = this.parameters.get(layer.parameter);
     if (!timeline) return;
     const points = timeline.events(this.controlTime);
     const delta = this.audio.currentTime - this.controlTime;
     const gain = (value: number): number =>
-      musicLayerGain(track, { [track.parameter!]: value });
+      musicLayerGain(layer, { [layer.parameter!]: value });
     const first = points[0]!;
     this.audio.setChannelVolume(channel, gain(first.value), {
       at: Math.max(this.audio.currentTime, first.at + delta),
@@ -209,7 +215,7 @@ export class MusicPlayer {
         });
         continue;
       }
-      const [low, high] = track.parameterRange ?? [0, 1];
+      const [low, high] = layer.parameterRange ?? [0, 1];
       const crossings = [low, high]
         .filter(
           (value) =>
@@ -249,35 +255,25 @@ export class MusicPlayer {
     finite("MusicPlayer.cue.rootNote", options.rootNote ?? 60, 0, 127);
     if (options.note !== undefined)
       finite("MusicPlayer.cue.note", options.note, 0, 127);
+    if (options.followHarmony && options.note === undefined)
+      throw new Error("MusicPlayer.cue: followHarmony requires note.");
+    if (!this.sessions.length)
+      throw new Error(
+        "MusicPlayer.cue: start and unlock music before scheduling a cue.",
+      );
     const at = this.quantize(
       options.grid ?? 0.5,
       this.audio.currentTime + this.audio.lookahead,
     );
-    const owner = this.current(at) ?? this.sessions.at(-1);
-    if (!owner)
-      throw new Error(
-        "MusicPlayer.cue: start and unlock music before scheduling a cue.",
-      );
+    const owner = (this.current(at) ?? this.sessions.at(-1))!;
     let note = options.note;
-    if (options.followHarmony) {
-      if (note === undefined)
-        throw new Error("MusicPlayer.cue: followHarmony requires note.");
+    if (options.followHarmony && note !== undefined) {
       const chord = this.harmonyAt(at);
       if (!chord.length)
         throw new Error(
           "MusicPlayer.cue: no authored harmony at the cue time.",
         );
-      let best = note;
-      let distance = Infinity;
-      for (const tone of chord) {
-        const candidate = tone + 12 * Math.round((note - tone) / 12);
-        const d = Math.abs(candidate - note);
-        if (d < distance) {
-          best = candidate;
-          distance = d;
-        }
-      }
-      note = best;
+      note = nearestTone(note, chord);
     }
     return this.audio.play(source, {
       channel: owner.channel,
@@ -293,38 +289,38 @@ export class MusicPlayer {
   quantize(grid = 1, time = this.audio.currentTime): number {
     const session = this.current(time) ?? this.sessions[0];
     if (!session) return time;
-    const step = (grid * 60) / session.score.bpm;
-    return (
-      session.start +
-      Math.max(0, Math.ceil((time - session.start) / step - 1e-9)) * step
-    );
+    return this.planned(session, (planner) => {
+      const beat = planner.beatAt(time - session.start);
+      const line = Math.max(0, Math.ceil(beat / grid - 1e-9)) * grid;
+      return session.start + planner.timeOfBeat(line);
+    });
   }
   /** Musical position at `time`, or null before a song starts. Frozen while paused. */
   position(time = this.audio.currentTime): MusicPosition | null {
     const t = this.pauseTime ?? time;
     const session = this.current(t);
     if (!session) return null;
-    const beat = Math.max(0, ((t - session.start) * session.score.bpm) / 60);
-    return {
-      beat,
-      bar: Math.floor(beat / session.score.beatsPerBar),
-      beatInBar: beat % session.score.beatsPerBar,
-      beatsPerBar: session.score.beatsPerBar,
-      phase: beat % 1,
-      bpm: session.score.bpm,
-    };
+    return this.planned(session, (planner) => {
+      const bar = planner.barAt(t - session.start);
+      const beat = planner.beatAt(t - session.start);
+      return {
+        beat,
+        bar: bar.bar,
+        beatInBar: beat - bar.beat,
+        beatsPerBar: bar.beatsPerBar,
+        phase: beat % 1,
+        bpm: bar.bpm,
+      };
+    });
   }
-  /** The authored chord at `time`, as MIDI pitches. Empty without harmony. */
+  /** The chord at `time`, as MIDI pitches. Empty without harmony. */
   harmonyAt(time = this.audio.currentTime): readonly number[] {
     const session = this.current(time) ?? this.sessions[0];
     if (!session) return [];
-    const beat =
-      Math.max(0, ((time - session.start) * session.score.bpm) / 60) %
-      session.score.beats;
     return [
-      ...(session.score.song.harmony
-        ?.filter((h) => h.beat <= beat + 1e-8)
-        .at(-1)?.chord ?? []),
+      ...this.planned(session, (planner) =>
+        planner.harmonyAt(time - session.start),
+      ),
     ];
   }
   /** Stop the sounding and booked notes and hold the beat until `resume()`. */
@@ -351,15 +347,17 @@ export class MusicPlayer {
         timeline.shift(this.pauseTime, delta);
       if (this.pending?.options.at !== undefined)
         this.pending.options.at += delta;
-      for (const session of this.sessions) {
+      this.pauseTime = undefined;
+      for (const session of [...this.sessions]) {
         session.start += delta;
         session.end += delta;
         session.removeAt += delta;
-        session.cursor = this.cursorAt(session, this.audio.currentTime);
         session.booked.clear();
         this.audio.resumeChannel(session.channel);
+        session.cursor = this.planned(session, (planner) =>
+          planner.firstNoteAt(this.audio.currentTime - session.start),
+        );
       }
-      this.pauseTime = undefined;
     }
   }
   /**
@@ -393,9 +391,8 @@ export class MusicPlayer {
               ? "playing"
               : "stopped",
       song:
-        (this.current(this.audio.currentTime) ?? this.sessions[0])?.score.song
-          .id ??
-        this.pending?.score.song.id ??
+        (this.current(this.audio.currentTime) ?? this.sessions[0])?.score.id ??
+        this.pending?.score.id ??
         null,
       position: this.position(),
       parameters: this.parameterValues(),
@@ -409,55 +406,98 @@ export class MusicPlayer {
   }
   private prepare(song: MusicSong): CompiledSong {
     const score = compileSong(song);
-    const tracks: Record<string, MusicTrack> = {};
-    for (const [name, track] of Object.entries(score.song.tracks)) {
-      if (!this.audio.hasSound(track.source))
-        throw new Error(
-          `MusicTrack ${name}: missing sound "${typeof track.source === "string" ? track.source : track.source.path}".`,
-        );
-      tracks[name] = {
-        ...track,
-        rootNote: this.rootNoteOf(track.source, track.rootNote),
-      };
-    }
-    return { ...score, song: { ...score.song, tracks } };
+    for (const [name, instrument] of Object.entries(score.instruments))
+      for (const { source } of instrument.samples)
+        if (!this.audio.hasSound(source))
+          throw new Error(
+            `${song.tracks ? "MusicTrack" : "MusicInstrument"} ${name}: missing sound "${typeof source === "string" ? source : source.path}".`,
+          );
+    return score;
   }
   /** The authored root note, else the sound's registered one, else middle C. */
   private rootNoteOf(source: SoundRef, authored: number | undefined): number {
     return authored ?? this.audio.getSoundMetadata(source)?.rootNote ?? 60;
+  }
+  /**
+   * Run a query or booking step that may call `arrange`. A throwing `arrange`
+   * is recorded once through the error boundary, and its song stops, so the
+   * scheduler does not call it again on the next tick.
+   */
+  private planned<T>(session: Session, run: (planner: MusicPlanner) => T): T {
+    try {
+      return run(session.planner);
+    } catch (error) {
+      if (session.planner.failed && this.sessions.includes(session)) {
+        this.audio.removeChannel(session.channel);
+        this.sessions.splice(this.sessions.indexOf(session), 1);
+      }
+      throw error;
+    }
   }
   private begin(score: CompiledSong, start: number, fade: number): void {
     const parent = this.options.channel ?? "music";
     const channel = `${this.namespace}-${++this.sessionId}`;
     this.audio.createChannel(channel, {
       parent,
-      volume: fade > 0 ? 0 : (score.song.gain ?? 1),
+      volume: fade > 0 ? 0 : score.gain,
     });
     if (fade > 0)
-      this.audio.setChannelVolume(channel, score.song.gain ?? 1, {
+      this.audio.setChannelVolume(channel, score.gain, {
         at: start,
         duration: fade,
       });
     const layers: Record<string, string> = {};
-    for (const [name, track] of Object.entries(score.song.tracks)) {
-      const layer = `${channel}/${name}`;
-      layers[name] = layer;
-      this.audio.createChannel(layer, {
+    for (const [name, layer] of Object.entries(score.layers)) {
+      const id = `${channel}/${name}`;
+      layers[name] = id;
+      this.audio.createChannel(id, {
         parent: channel,
-        volume: musicLayerGain(track, this.parameterValues()),
+        volume: musicLayerGain(layer, this.parameterValues()),
       });
-      this.applyParameter(layer, track);
+      this.applyParameter(id, layer);
     }
-    this.sessions.push({
+    const session: Session = {
       score,
+      planner: undefined as unknown as MusicPlanner,
       channel,
       layers,
       start,
       cursor: 0,
       booked: new Set(),
+      sent: 0,
       end: Infinity,
       removeAt: Infinity,
-    });
+    };
+    session.planner = new MusicPlanner(
+      score,
+      {
+        seed: this.options.seed ?? 1,
+        humanize: this.options.humanize ?? 0,
+        humanizeVelocity: this.options.humanizeVelocity ?? 0,
+        rootNoteOf: (source) => this.audio.getSoundMetadata(source)?.rootNote,
+      },
+      (barStart) => this.parameterValues(session.start + barStart),
+      (run) => {
+        let bar: ValidBar | undefined;
+        this.boundary.wrapCallback(
+          () => {
+            bar = run();
+          },
+          { kind: "Music arrange", ...(score.id ? { event: score.id } : {}) },
+        );
+        return bar!;
+      },
+      (bar) => {
+        if (!bar.sends) return;
+        const channels = this.audio.getChannelNames();
+        for (const target of Object.keys(bar.sends))
+          if (!channels.includes(target))
+            throw new Error(
+              `MusicBar sends: unknown target channel "${target}".`,
+            );
+      },
+    );
+    this.sessions.push(session);
   }
   private startPending(now: number): void {
     if (!this.pending) return;
@@ -470,15 +510,6 @@ export class MusicPlayer {
       .filter((s) => s.start <= time + 1e-9 && time < s.end)
       .at(-1);
   }
-  private cursorAt(s: Session, time: number): number {
-    const cycle = Math.max(0, Math.floor((time - s.start) / s.score.seconds));
-    const beat =
-      ((time - s.start - cycle * s.score.seconds) * s.score.bpm) / 60;
-    const index = s.score.notes.findIndex((n) => n.beat >= beat - 1e-9);
-    return (
-      cycle * s.score.notes.length + (index < 0 ? s.score.notes.length : index)
-    );
-  }
   private tick(now: number, horizon: number): void {
     if (this.pauseTime !== undefined) return;
     this.startPending(now);
@@ -488,11 +519,21 @@ export class MusicPlayer {
         this.sessions.splice(this.sessions.indexOf(session), 1);
         continue;
       }
-      const score = session.score;
-      const jitter = this.options.humanize ?? 0;
+      this.book(session, now, horizon);
+    }
+  }
+  private book(session: Session, now: number, horizon: number): void {
+    const { planner } = session;
+    const jitter = this.options.humanize ?? 0;
+    const limit = Math.min(horizon, session.end);
+    let past = session.cursor;
+    this.planned(session, () => {
       // Notes the session should have booked by now are missed. Notes after
       // its end belong to a transition, which cancelled them.
-      const skip = this.cursorAt(session, Math.min(now - jitter, session.end));
+      const skip = planner.firstNoteAt(
+        Math.min(now - jitter, session.end) - session.start,
+      );
+      past = Math.min(past, skip);
       if (skip > session.cursor) {
         let missed = skip - session.cursor;
         for (const index of session.booked)
@@ -503,62 +544,78 @@ export class MusicPlayer {
         this.dropped += missed;
         session.cursor = skip;
       }
-      // Humanize moves each note by up to `jitter`, so a note can start
-      // before the one listed ahead of it. Every note whose earliest start
-      // falls before the horizon is checked, not only the notes up to the
-      // first one a later tick owns.
-      const limit = Math.min(horizon, session.end);
-      let guard = 0;
-      for (let index = session.cursor; ; index++) {
-        if (++guard > 100000)
-          throw new Error(
-            "MusicPlayer: scheduling horizon exceeds 100000 notes.",
-          );
-        const entry = score.notes[index % score.notes.length]!;
-        const cycle = Math.floor(index / score.notes.length);
-        const nominal =
-          session.start + cycle * score.seconds + (entry.beat * 60) / score.bpm;
-        if (nominal - jitter >= limit) break;
-        if (session.booked.has(index)) continue;
-        const at = Math.max(
-          session.start,
-          nominal +
-            musicJitter(
-              this.options.seed ?? 1,
-              cycle * score.notes.length + entry.index,
-            ) *
-              jitter,
+      // Every note whose earliest start falls before the horizon is arranged.
+      planner.ensureTime(limit + jitter - session.start);
+    });
+    this.applySends(session, now);
+    // Humanize moves each note by up to `jitter`, so a note can start
+    // before the one listed ahead of it. Every note whose earliest start
+    // falls before the horizon is checked, not only the notes up to the
+    // first one a later tick owns.
+    let guard = 0;
+    for (let index = session.cursor; ; index++) {
+      if (++guard > 100000)
+        throw new Error(
+          "MusicPlayer: scheduling horizon exceeds 100000 notes.",
         );
-        // A later tick owns this note.
-        if (at >= horizon) continue;
-        session.booked.add(index);
-        if (at < now - 1e-6) {
-          this.dropped++;
-          continue;
-        }
-        if (at >= session.end) continue;
-        const track = score.song.tracks[entry.track]!;
-        const note = entry.note;
-        const handle = this.audio.play(track.source, {
-          channel: session.layers[entry.track]!,
-          at,
-          volume: note.velocity ?? 1,
-          pan: track.pan ?? 0,
-          speed:
-            note.note === undefined
-              ? 1
-              : 2 ** ((note.note - track.rootNote!) / 12),
-          loop: track.sustain ?? false,
-        });
-        const releaseAt = at + ((note.duration ?? 1) * 60) / score.bpm;
-        handle.release({ at: releaseAt, duration: track.release ?? 0.05 });
-        if (session.removeAt !== Infinity)
-          handle.stop(
-            Math.min(session.removeAt, releaseAt + (track.release ?? 0.05)),
-          );
-        this.scheduled++;
+      const note = planner.note(index);
+      if (!note || session.start + note.nominal - jitter >= limit) break;
+      if (session.booked.has(index)) continue;
+      const at = session.start + note.time;
+      // A later tick owns this note.
+      if (at >= horizon) continue;
+      session.booked.add(index);
+      if (at < now - 1e-6) {
+        this.dropped++;
+        continue;
       }
-      while (session.booked.delete(session.cursor)) session.cursor++;
+      if (at >= session.end) continue;
+      const handle = this.audio.play(note.source, {
+        channel: session.layers[note.layer]!,
+        at,
+        volume: note.volume,
+        pan: note.pan,
+        speed: note.speed,
+        loop: note.loop,
+      });
+      if (note.bend)
+        handle.setSpeed(note.bend.speed, {
+          at: session.start + note.bend.at,
+          duration: note.bend.duration,
+        });
+      const releaseAt = session.start + note.releaseAt;
+      handle.release({ at: releaseAt, duration: note.release });
+      if (session.removeAt !== Infinity)
+        handle.stop(Math.min(session.removeAt, releaseAt + note.release));
+      this.scheduled++;
+    }
+    while (session.booked.delete(session.cursor)) session.cursor++;
+    // Keep booked notes that have not started: resume books them again.
+    planner.prune(past);
+  }
+  /** Set each newly arranged bar's send levels at the bar start. */
+  private applySends(session: Session, now: number): void {
+    const bars = session.planner.arranged;
+    for (; session.sent < bars.length; session.sent++) {
+      const bar = bars[session.sent]!;
+      for (const [target, level] of Object.entries(bar.sends ?? {}))
+        this.audio.setChannelSend(session.channel, target, level, {
+          at: Math.max(now, session.start + bar.start),
+        });
     }
   }
+}
+/** The chord tone, in any octave, nearest `note`. */
+function nearestTone(note: number, chord: readonly number[]): number {
+  let best = note;
+  let distance = Infinity;
+  for (const tone of chord) {
+    const candidate = tone + 12 * Math.round((note - tone) / 12);
+    const d = Math.abs(candidate - note);
+    if (d < distance) {
+      best = candidate;
+      distance = d;
+    }
+  }
+  return best;
 }
