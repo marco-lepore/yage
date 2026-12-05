@@ -1,4 +1,4 @@
-import { Entity, Transform, Vec2 } from "@yagejs/core";
+import { Entity, Transform, Vec2, createRandomService } from "@yagejs/core";
 import type { AssetHandle } from "@yagejs/core";
 import {
   AudioManagerKey,
@@ -7,7 +7,11 @@ import {
   renderAudio,
   sound,
 } from "@yagejs/audio";
-import type { AudioConfig, AudioManager } from "@yagejs/audio";
+import type {
+  AudioConfig,
+  AudioManager,
+  OfflineAudioOptions,
+} from "@yagejs/audio";
 import type { BaselineScene } from "../cases.js";
 import { CaseProbe } from "../probe.js";
 import type { CaseReading } from "../probe.js";
@@ -69,9 +73,10 @@ async function measureMix(
   duration = 0.5,
   from = 0.05,
   until = duration,
+  extra: Partial<OfflineAudioOptions> = {},
 ): Promise<MixMeasurement> {
   const buffer = await renderAudio(
-    { duration, sampleRate: RATE, channels: 1, mix },
+    { ...extra, duration, sampleRate: RATE, channels: 1, mix },
     plan,
   );
   const samples = buffer
@@ -125,6 +130,26 @@ async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
     audio.muteChannel("voice");
     audio.play("baseline/noise", { channel: "voice", at: 0.2, stopAt: 0.5 });
   };
+  // Eight picks of a seeded random service, one every 50 ms.
+  const picks = (audio: AudioManager): void => {
+    for (let i = 0; i < 8; i++)
+      audio.playRandom(["baseline/noise", "baseline/sine"], {
+        at: i * 0.05,
+        stopAt: i * 0.05 + 0.05,
+      });
+  };
+  const seeded = (seed: number): Partial<OfflineAudioOptions> => ({
+    random: createRandomService(seed),
+  });
+  // A loop stopped "now" at a 0.2 s checkpoint is silent after it.
+  let loop: ReturnType<AudioManager["play"]> | undefined;
+  const looped = (audio: AudioManager): void => {
+    loop = audio.play("baseline/sine", { loop: true });
+  };
+  const stopAtCheckpoint: Partial<OfflineAudioOptions> = {
+    checkpoints: [0.2],
+    onCheckpoint: () => loop!.stop(),
+  };
   const room = (send: number): AudioConfig => ({
     channels: {
       sfx: { sends: { reverb: send } },
@@ -171,6 +196,24 @@ async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
     duckDuring: await measureMix(duckMix, ducked, 1, 0.3, 0.5),
     duckHold: await measureMix(duckMix, ducked, 1, 0.52, 0.59),
     duckAfter: await measureMix(duckMix, ducked, 1, 0.8, 0.95),
+    seededA: await measureMix({}, picks, 0.4, 0, 0.4, seeded(7)),
+    seededB: await measureMix({}, picks, 0.4, 0, 0.4, seeded(7)),
+    beforeCheckpoint: await measureMix(
+      {},
+      looped,
+      0.5,
+      0.05,
+      0.19,
+      stopAtCheckpoint,
+    ),
+    afterCheckpoint: await measureMix(
+      {},
+      looped,
+      0.5,
+      0.21,
+      0.5,
+      stopAtCheckpoint,
+    ),
     burstDry: await measureMix(room(0), burst, 0.4, 0.15),
     burstSent: await measureMix(room(1), burst, 0.4, 0.15),
   };

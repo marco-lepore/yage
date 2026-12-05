@@ -560,6 +560,47 @@ rate, and a file decoded for the live context has the device's rate (often
 48000): pass `sampleRate: audio.sampleRate` (the live manager's rate) or the
 render throws the sample-rate error.
 
+The plan runs at audio time 0, so a "now" call in it acts at 0: `stop()`,
+`stopAll()`, `release()` without `at` or `duck()` without `at` in the plan
+silence or change the render from its first sample. Book a time (`stop(at)`,
+`release({ at })`, `stopAt`), or act at a checkpoint:
+
+```ts
+import { createRandomService } from "@yagejs/core";
+import { renderAudio } from "@yagejs/audio";
+import type { SoundHandle } from "@yagejs/audio";
+
+let loop: SoundHandle | undefined;
+const buffer = await renderAudio(
+  {
+    duration: 3,
+    random: createRandomService(7), // RandomService for playRandom; default global
+    checkpoints: [1, 2], // see the rules below
+    onCheckpoint: (audio, time) => {
+      // time: as listed; audio.currentTime: the next 128-sample block
+      // boundary at or after it, where "now" calls act
+      if (time === 1) audio.playRandom(["sfx/a", "sfx/b"]);
+      if (time === 2) loop!.stop();
+    },
+  },
+  (audio) => {
+    loop = audio.play("loop", { loop: true });
+  },
+);
+```
+
+- `OfflineAudioOptions.random?: RandomService`: a seeded service renders the
+  same `playRandom` picks every time.
+- `checkpoints?: readonly number[]` with `onCheckpoint?(audio, time)`: the
+  render pauses at each time, calls back, then continues. The render pauses
+  only on 128-sample block boundaries, so each checkpoint runs at the first
+  boundary at or after its time (at 44100 Hz, 0.2 runs at about 0.20027).
+  Before rendering, these throw: a non-finite or negative time, two
+  checkpoints that round up to the same boundary or out of order, one whose
+  boundary is at or past the end of the render, and checkpoints without
+  `onCheckpoint`. A throw in `onCheckpoint` rejects the render. Call
+  `audio.updateSchedule()` there to advance schedulers.
+
 ## Custom automation and pause-aware sequencing
 
 `onChannelPause(name, callback)` reports effective channel pause, including its

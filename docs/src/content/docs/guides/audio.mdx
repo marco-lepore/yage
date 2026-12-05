@@ -793,6 +793,46 @@ audio context has the device's rate, often 48000. When the mix has a
 convolver with a loaded impulse, pass the live rate, `sampleRate:
 audio.sampleRate`, or the render throws the sample-rate error.
 
+The render plan runs at audio time 0, before any sound has played. A call
+that acts "now" acts at time 0: `handle.stop()`, `stopAll()`, or `release()`
+without `at` in the plan silences the sound from the first sample. Book the
+time instead, with `stop(at)`, `release({ at })` or the `stopAt` play option,
+or run the call at a checkpoint. `checkpoints` lists audio times at which the
+render pauses and calls `onCheckpoint`; there, "now" calls act at that point
+of the render.
+
+`random` sets the random service `playRandom` picks with. A seeded one renders
+the same picks every time, so two renders of one plan can be compared:
+
+```ts
+import { createRandomService } from "@yagejs/core";
+import { renderAudio } from "@yagejs/audio";
+import type { SoundHandle } from "@yagejs/audio";
+
+let motor: SoundHandle | undefined;
+const buffer = await renderAudio(
+  {
+    duration: 3,
+    random: createRandomService(7),
+    checkpoints: [1, 2],
+    onCheckpoint: (audio, time) => {
+      if (time === 1) audio.playRandom(["sfx/clank-1", "sfx/clank-2"]);
+      if (time === 2) motor?.stop();
+    },
+  },
+  (audio) => {
+    motor = audio.play("motor", { loop: true });
+  },
+);
+```
+
+A render can only pause between blocks of 128 samples, so a checkpoint runs at
+the first block boundary at or after its time, and `audio.currentTime` reads
+that boundary: at 44100 samples per second, a checkpoint at 0.2 runs at about
+0.20027. Checkpoints must be in increasing order, fall on different
+boundaries, and end before the render does; otherwise `renderAudio` throws
+before rendering. An error thrown in `onCheckpoint` rejects the render.
+
 `audio.getDiagnostics()` reports context state, current time, active and booked
 voices, scheduler count, late starts, channels (with their volume and gain) and
 callback failures. With an
