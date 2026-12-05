@@ -97,15 +97,22 @@ describe("renderAudio", () => {
     ]);
     expect(boundary(0.2)).toBeCloseTo(0.20027, 5);
   });
-  it("disposes the manager when the plan throws", async () => {
-    let manager: { play(alias: string): unknown } | undefined;
+  it("rejects with the plan's error, and renders nothing after it", async () => {
+    FakeOfflineContext.last = undefined;
+    let rendered = false;
+    const render = vi
+      .spyOn(FakeOfflineContext.prototype, "startRendering")
+      .mockImplementation(() => {
+        rendered = true;
+        return Promise.resolve({} as AudioBuffer);
+      });
     await expect(
-      renderAudio({ duration: 1 }, (audio) => {
-        manager = audio;
+      renderAudio({ duration: 1 }, () => {
         throw new Error("plan failed");
       }),
     ).rejects.toThrow("plan failed");
-    expect(() => manager!.play("a")).toThrow("disposed");
+    expect(rendered).toBe(false);
+    render.mockRestore();
   });
   it("rejects the render when a checkpoint throws", async () => {
     await expect(
@@ -120,27 +127,6 @@ describe("renderAudio", () => {
         () => {},
       ),
     ).rejects.toThrow("checkpoint failed");
-  });
-  it("records a checkpoint failure in the manager's diagnostics", async () => {
-    let failures: readonly { operation: string; message: string }[] = [];
-    await expect(
-      renderAudio(
-        {
-          duration: 1,
-          checkpoints: [0.5],
-          onCheckpoint: (audio) => {
-            queueMicrotask(() => {
-              failures = audio.getDiagnostics().failures;
-            });
-            throw new Error("checkpoint failed");
-          },
-        },
-        () => {},
-      ),
-    ).rejects.toThrow("checkpoint failed");
-    expect(failures).toEqual([
-      { operation: "Audio checkpoint callback", message: "checkpoint failed" },
-    ]);
   });
   it("rejects invalid checkpoints before creating a context", async () => {
     FakeOfflineContext.last = undefined;

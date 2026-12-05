@@ -31,14 +31,17 @@ export interface OfflineAudioOptions {
   random?: RandomService;
   /**
    * Audio times, in increasing order, at which the render pauses and calls
-   * `onCheckpoint`. Each must be from 0 to below `duration`, and no two may
-   * fall in the same 128-sample render block.
+   * `onCheckpoint`. A render pauses only on 128-sample block boundaries, so
+   * each checkpoint lands on the first boundary at or after its time. That
+   * boundary must come before the end of the render, and no two checkpoints
+   * may land on the same one.
    */
   checkpoints?: readonly number[];
   /**
-   * Called at each checkpoint with the manager, whose `currentTime` is the
-   * checkpoint's time, so `stop()`, `release()` and other "now" calls act
-   * there. A throw rejects the render.
+   * Called at each checkpoint with the manager and the checkpoint's time as
+   * listed. `audio.currentTime` is the block boundary the checkpoint landed
+   * on, so `stop()`, `release()` and other "now" calls act there. A throw
+   * rejects the render.
    */
   onCheckpoint?: (audio: AudioManager, time: number) => void;
 }
@@ -68,12 +71,7 @@ export async function renderAudio(
   const context = new OfflineAudioContext(channels, length, sampleRate);
   const audio = new AudioManager(context, options.mix, options.random);
   // No interval, unlock or browser listeners are installed in an offline render.
-  try {
-    plan(audio);
-  } catch (error) {
-    audio.dispose();
-    throw error;
-  }
+  plan(audio);
   const buffer = await new Promise<AudioBuffer>((resolve, reject) => {
     checkpoints.forEach((time, i) => {
       if (!onCheckpoint) return;
@@ -82,17 +80,15 @@ export async function renderAudio(
       context
         .suspend(Math.max(0, (frames[i] ?? 0) - 0.5) / sampleRate)
         .then(() => {
-          audio._runCallback(
-            () => onCheckpoint(audio, time),
-            "Audio checkpoint callback",
-          );
+          onCheckpoint(audio, time);
           return context.resume();
         })
         // A failed checkpoint leaves the render suspended; it never settles.
         .catch(reject);
     });
     context.startRendering().then(resolve, reject);
-  }).finally(() => audio.dispose());
+  });
+  audio.dispose();
   return buffer;
 }
 

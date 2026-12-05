@@ -867,8 +867,7 @@ export class AudioManager {
   private assertActive(): void {
     if (this.disposed) throw new Error("AudioManager: manager is disposed.");
   }
-  /** Run game code through the error boundary and record its failure. @internal */
-  _runCallback(callback: () => void, kind: string): void {
+  private _runCallback(callback: () => void, kind: string): void {
     try {
       if (this._errorBoundary)
         this._errorBoundary.wrapCallback(callback, { kind });
