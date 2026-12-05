@@ -92,15 +92,17 @@ function activeWhenUnfocused(search: string): boolean {
 }
 
 /**
- * Whether an `audioMix` launch flag asks the audio case to measure the mix
- * features with offline renders.
+ * Whether the on/off launch flag `name` is set to `1`. The fixture's costly
+ * measurements run only for a test that reads them: `audioMix` (the audio
+ * case's offline mix renders) and `worldBlur` (the world-scope case's blur
+ * readbacks).
  */
-function audioMixOption(search: string): boolean {
-  const requested = new URLSearchParams(search).get("audioMix");
+function switchOption(search: string, name: string): boolean {
+  const requested = new URLSearchParams(search).get(name);
   if (requested === null || requested === "") return false;
   if (requested === "1") return true;
   throw new Error(
-    `Baseline: unknown audioMix ${JSON.stringify(requested)}. Known values: 1.`,
+    `Baseline: unknown ${name} ${JSON.stringify(requested)}. Known values: 1.`,
   );
 }
 
@@ -144,7 +146,10 @@ export async function bootBaseline(
   const bounce = bounceOption(search);
   const lock = orientationLock(search);
   const unfocused = activeWhenUnfocused(search);
-  const audioMix = audioMixOption(search);
+  const measurements = {
+    audioMix: switchOption(search, "audioMix"),
+    worldBlur: switchOption(search, "worldBlur"),
+  };
 
   let testProfile: TestProfile | undefined;
   if (import.meta.env.MODE !== "release") {
@@ -189,7 +194,7 @@ export async function bootBaseline(
   if (unfocused) engine.host.activeWhenUnfocused = true;
 
   await engine.start();
-  const scene = new BaselineScene(cases, audioMix);
+  const scene = new BaselineScene(cases, measurements);
   // The extension is published before the scene enters, so a case that
   // throws in its setup still leaves a driver a reading to pull.
   const startReporting = testProfile?.installTestProfile(

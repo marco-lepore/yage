@@ -243,7 +243,7 @@ export class AudioProbe extends CaseProbe {
     this.done = true;
     // The offline renders take a few seconds on a slow machine, so only a
     // page that reads them asks for them (the `audioMix` launch flag).
-    if (!(this.scene as BaselineScene).audioMix) {
+    if (!(this.scene as BaselineScene).measurements.audioMix) {
       this.mixDone = true;
       return;
     }

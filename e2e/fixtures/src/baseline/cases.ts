@@ -141,6 +141,17 @@ function isCaseName(value: string): value is CaseName {
   return (CASE_NAMES as readonly string[]).includes(value);
 }
 
+/**
+ * Measurements a case takes only when a launch flag asks, because they cost
+ * seconds on a slow machine and only one test reads each of them.
+ */
+export interface BaselineMeasurements {
+  /** The audio case renders the mix features offline (`audioMix=1`). */
+  readonly audioMix: boolean;
+  /** The world-scope case reads the canvas under two blurs (`worldBlur=1`). */
+  readonly worldBlur: boolean;
+}
+
 /** The fixture's one scene: it mounts the selected cases and nothing else. */
 export class BaselineScene extends Scene {
   readonly name = "baseline";
@@ -148,14 +159,17 @@ export class BaselineScene extends Scene {
   readonly lighting = true;
   readonly preload: readonly AssetHandle<unknown>[];
   readonly cases: readonly CaseName[];
-  /** Whether the audio case measures the mix features offline. */
-  readonly audioMix: boolean;
+  /** The costly measurements this page asked its cases to take. */
+  readonly measurements: BaselineMeasurements;
   private readonly mounted = new Map<CaseName, CaseProbe>();
 
-  constructor(cases: readonly CaseName[], audioMix = false) {
+  constructor(
+    cases: readonly CaseName[],
+    measurements: BaselineMeasurements = { audioMix: false, worldBlur: false },
+  ) {
     super();
     this.cases = cases;
-    this.audioMix = audioMix;
+    this.measurements = measurements;
     this.preload = cases.flatMap((name) => CASES[name].assets);
   }
 

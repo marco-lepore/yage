@@ -85,12 +85,17 @@ export async function waitForSettled(
   );
 }
 
-/** The reading of one case, after it settled. */
+/**
+ * The reading of one case, after it settled. `flags` are extra launch flags,
+ * such as `{ worldBlur: "1" }` for a measurement the case takes on request.
+ */
 export async function readCase(
   page: Page,
   name: CaseName,
+  flags: Record<string, string> = {},
 ): Promise<CaseReading> {
-  await openBaseline(page, `?case=${name}`);
+  const query = new URLSearchParams({ case: name, ...flags });
+  await openBaseline(page, `?${query.toString()}`);
   await waitForSettled(page);
   const reading = await read(page);
   expect(reading.cases).toEqual([name]);
