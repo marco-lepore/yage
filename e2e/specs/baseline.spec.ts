@@ -169,6 +169,9 @@ test.describe("baseline fixture", () => {
     expect(mix["unlimited"]!.peak).toBeGreaterThan(4);
     expect(mix["limited"]!.peak).toBeLessThan(1);
     expect(mix["limited"]!.rms).toBeGreaterThan(0.3);
+    // A send into a convolver channel leaves a tail after a short burst.
+    expect(mix["burstDry"]!.peak).toBeLessThan(1e-4);
+    expect(mix["burstSent"]!.rms).toBeGreaterThan(0.002);
   });
 
   test("input: nothing is pressed before a driver presses it", async ({

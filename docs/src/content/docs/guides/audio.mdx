@@ -400,6 +400,71 @@ unknown channel or an unknown insert id throws before anything changes.
 `audio.getDiagnostics()` lists each channel's inserts, and the master's, with
 a compressor's current gain reduction in dB.
 
+## Sends and reverb
+
+A send copies part of a channel's sound into another channel. Sends are how
+several channels share one reverb: each sends a little of its sound to a
+`reverb` channel, and that channel's convolver turns it into the room's
+echo. The send is taken after the channel's volume, gain and mute, so turning
+the music down or muting it turns its reverb down too.
+
+A `convolver` insert makes the reverb from an impulse response: a short
+recording of how a room answers a click. Register the impulse like any other
+sound, at the sample rate of the audio context.
+
+```typescript yage-context="engine,scene-enter"
+import { AudioManagerKey, AudioPlugin, sound } from "@yagejs/audio";
+
+// Two impulse responses, recorded at the context's sample rate.
+const Hall = sound("assets/ir/hall.wav");
+const Cave = sound("assets/ir/cave.wav");
+
+engine.use(new AudioPlugin({
+  channels: {
+    sfx: { sends: { reverb: 0.3 } },
+    reverb: {
+      inserts: [{ id: "room", type: "convolver" }],
+    },
+  },
+}));
+
+// From a scene that preloads Hall and Cave:
+const audio = this.use(AudioManagerKey);
+audio.setInsert("reverb", "room", { impulse: Hall });
+
+// Give the music a little of the room too.
+audio.setChannelSend("music", "reverb", 0.15);
+
+// The player walks into the cave: change rooms over 0.8 seconds.
+audio.setInsert("reverb", "room", { impulse: Cave }, { duration: 0.8 });
+```
+
+The convolver is silent until it has an impulse. `AudioPlugin` builds the
+mix when it installs, before any scene has preloaded its sounds, so set a
+preloaded impulse with `setInsert`. An impulse given in the configuration has
+to be registered with `registerSound` before the plugin installs.
+
+A send level is a linear gain from 0 to 4 (+12 dB). `setChannelSend` ramps it
+with the same `at`, `duration` and `curve` options as `setChannelVolume`, and
+`getChannelSend(name, target)` reads it. A channel in the configuration can
+send to a channel configured after it.
+
+Changing the impulse does not cut the reverb off. The old reverb keeps
+sounding and crossfades to the new one over the `duration` you pass. Without a
+duration the switch is instant and can click. Changes booked for later times
+each play their own impulse when their turn comes, and setting the impulse the
+insert is already changing to does nothing.
+
+A send to an unknown channel, a level outside 0 to 4, or a send that would
+feed a channel back into itself, directly or through parents and other sends,
+throws before anything changes. So does an impulse that is not registered,
+whose sample rate differs from the context's (a convolver cannot resample
+it), or that has a channel count other than 1, 2 or 4. Removing a channel removes its sends and every send into it.
+
+A convolver's output is the reverb alone, without the dry sound. Put it on a
+channel that other channels send to rather than in the chain of a channel you
+also want to hear dry.
+
 ## Global Mute
 
 ```typescript yage-group="audio" yage-context="scene-enter"
@@ -632,6 +697,12 @@ perceptual loudness, or musical quality. Rendering covers the supplied plan;
 it cannot reconstruct gameplay parameter changes that were never recorded.
 Native rendering can differ by small floating-point amounts between runs or
 browsers, so compare measurements with a numerical tolerance.
+
+A render runs at 44100 samples per second unless you pass `sampleRate`. A
+convolver impulse must match that rate, and a sound decoded for the live
+audio context has the device's rate, often 48000. When the mix has a
+convolver with a loaded impulse, pass the live rate, `sampleRate:
+audio.sampleRate`, or the render throws the sample-rate error.
 
 `audio.getDiagnostics()` reports context state, current time, active and booked
 voices, scheduler count, late starts, channels (with their volume and gain) and

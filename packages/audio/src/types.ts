@@ -82,8 +82,24 @@ export interface CompressorInsert {
   /** Explicit makeup gain in dB after compression, −24 to 24. Default 0. */
   makeupDb?: number;
 }
+/**
+ * A convolution reverb in a channel's or the master's insert chain. Its
+ * output is the reverberated sound only, so it usually sits on a channel that
+ * other channels send to. Changing the impulse crossfades from the old
+ * reverb to the new one.
+ */
+export interface ConvolverInsert {
+  /** Unique within its chain; `setInsert` names the insert by it. */
+  id: string;
+  type: "convolver";
+  /**
+   * A registered impulse response at the context's sample rate. Without one
+   * the insert is silent.
+   */
+  impulse?: SoundRef;
+}
 /** One processing stage in a channel's or the master's insert chain. */
-export type ChannelInsert = FilterInsert | CompressorInsert;
+export type ChannelInsert = FilterInsert | CompressorInsert | ConvolverInsert;
 /** Filter settings `setInsert` ramps. */
 export type FilterInsertValues = Partial<
   Pick<FilterInsert, "frequency" | "q" | "gainDb">
@@ -92,8 +108,15 @@ export type FilterInsertValues = Partial<
 export type CompressorInsertValues = Partial<
   Omit<CompressorInsert, "id" | "type">
 >;
+/** The impulse `setInsert` crossfades a convolver to. */
+export interface ConvolverInsertValues {
+  impulse?: SoundRef;
+}
 /** Settings for `setInsert`; each must belong to the insert's type. */
-export type InsertValues = FilterInsertValues | CompressorInsertValues;
+export type InsertValues =
+  | FilterInsertValues
+  | CompressorInsertValues
+  | ConvolverInsertValues;
 /** Options for a configured or created channel. */
 export interface ChannelConfig {
   /** Channel volume, 0–1: the player's setting for this channel. Default 1. */
@@ -109,6 +132,12 @@ export interface ChannelConfig {
    * their settings.
    */
   inserts?: readonly ChannelInsert[];
+  /**
+   * Post-fader sends: target channel name → linear level from 0 to 4
+   * (+12 dB). Targets must exist, and no channel may feed back into itself
+   * through parents and sends.
+   */
+  sends?: Readonly<Record<string, number>>;
   /** Existing channel through which this channel is mixed. */
   parent?: string;
 }
@@ -191,6 +220,8 @@ export interface AudioInsertDiagnostics {
   readonly type: ChannelInsert["type"];
   /** A compressor's current gain reduction in dB (0 or negative). */
   readonly reduction?: number;
+  /** A convolver's most recently booked impulse alias, if it has one. */
+  readonly impulse?: string;
 }
 /** Snapshot returned by `AudioManager.getDiagnostics`. */
 export interface AudioDiagnostics {
@@ -212,6 +243,8 @@ export interface AudioDiagnostics {
     paused: boolean;
     voices: number;
     inserts: readonly AudioInsertDiagnostics[];
+    /** Send levels by target channel. */
+    sends: Readonly<Record<string, number>>;
   }[];
   /** The master output's gain and inserts. */
   readonly master: {

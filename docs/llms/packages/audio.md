@@ -299,6 +299,64 @@ insert "muffle": frequency must be a finite number from 0 to 22050, got
   `{ id, type, reduction? }`; `reduction` is a compressor's current gain
   reduction in dB (≤ 0). `master` also reports `volume` and `gain`.
 
+## Sends and convolution reverb
+
+A send copies a channel's output, after its volume, gain and mute, into another
+channel at a linear level from 0 to 4 (+12 dB). A `convolver` insert outputs
+only the reverberated sound, so it goes on a channel the others send to.
+
+```ts yage-context="engine,scene-enter"
+import { AudioManagerKey, AudioPlugin, sound } from "@yagejs/audio";
+
+// Impulse responses at the context's sample rate; a scene preloads them.
+const Hall = sound("assets/ir/hall.wav");
+const Cave = sound("assets/ir/cave.wav");
+
+engine.use(
+  new AudioPlugin({
+    channels: {
+      // Sends may name channels configured after them.
+      sfx: { sends: { reverb: 0.3 } }, // ChannelConfig.sends: target → 0–4
+      reverb: {
+        inserts: [{ id: "room", type: "convolver" }], // ConvolverInsert; silent until it has an impulse
+      },
+    },
+  }),
+);
+
+// In the scene, once Hall and Cave are preloaded:
+const audio = this.use(AudioManagerKey);
+audio.setInsert("reverb", "room", { impulse: Hall });
+audio.setChannelSend("music", "reverb", 0.15, { duration: 1 }); // automation options
+audio.getChannelSend("music", "reverb"); // number; 0 for no send
+audio.setInsert("reverb", "room", { impulse: Cave }, { duration: 0.8 }); // crossfade
+```
+
+- `setChannelSend(name, target, level, automation?)`: same timing and pause
+  rules as `setChannelVolume`; creates an unknown source channel. Throws for an
+  unknown target (`AudioManager.setChannelSend: unknown target channel "x".`),
+  a level outside 0–4, or a send that would feed the source back into itself
+  through parent and send edges, before anything changes. A level of 0 on a
+  send that does not exist does nothing (no channel, no send).
+- `ChannelConfig.sends` targets must be configured or already exist; a
+  configured cycle throws `AudioManager: channel sends form a cycle: a -> b ->
+a.` before anything changes.
+- Removing a channel removes its sends and every send into it.
+- `ConvolverInsert.impulse?: SoundRef`: a registered buffer with 1, 2 or 4
+  channels whose sample rate equals the context's (`audio.sampleRate`), else an
+  authored error before anything changes; without
+  one the insert is silent. `AudioPlugin` builds the graph at install, before
+  any scene preloads, so a configured `impulse` must be added with
+  `registerSound` first; a preloaded impulse is set with `setInsert`. `setInsert(channel, id, { impulse }, automation?)`
+  crossfades linearly from the current reverb to the new one over `duration`
+  (a zero duration switches at once and can click). The old reverb keeps
+  sounding until its fade ends, and changes booked for different times each
+  play their own impulse. Booking the impulse already booked last does
+  nothing.
+- `getDiagnostics().channels[i].sends`: `{ [target]: level }`; a convolver's
+  insert entry carries `impulse`, the alias most recently booked (its fade may
+  not have started yet).
+
 ## Runtime sounds
 
 **`registerSound(alias, buffer)` / `unregisterSound(alias)`** — register a runtime-generated `AudioBuffer` under an alias so it resolves and plays exactly like a preloaded sound, through the same `AudioManager` channels, mute, and automatic pause. Audio analogue of the renderer's `registerTexture(key, texture)`.
@@ -419,6 +477,11 @@ clippedSamples (absolute value >= 1), nonFiniteSamples. These are sample metrics
 not true peak or standardized loudness. Only the supplied plan is reproduced.
 Native rendering can differ by small floating-point amounts between runs or
 browsers; compare measurements with a numerical tolerance.
+
+`sampleRate` defaults to 44100. A convolver impulse must match the render's
+rate, and a file decoded for the live context has the device's rate (often
+48000): pass `sampleRate: audio.sampleRate` (the live manager's rate) or the
+render throws the sample-rate error.
 
 ## Custom automation and pause-aware sequencing
 

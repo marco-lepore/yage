@@ -1,9 +1,12 @@
 import { AudioTimeline } from "../AudioTimeline.js";
+import { getSound } from "../assets.js";
 import { dbToGain, gainToDb } from "../levels.js";
 import type {
+  SoundRef,
   ChannelInsert,
   CompressorInsert,
   CompressorInsertValues,
+  ConvolverInsertValues,
   FilterInsert,
   FilterInsertValues,
   InsertValues,
@@ -83,8 +86,99 @@ export interface CompressorState extends InsertBase {
   readonly makeupDb: AudioTimeline;
   readonly trim: InsertControl;
 }
+/** One impulse of a convolver insert, behind its own wet level. */
+export interface ConvolverVoice {
+  /** The impulse's alias. */
+  readonly impulse: string;
+  readonly convolver: ConvolverNode;
+  readonly wetNode: GainNode;
+  readonly wet: InsertControl;
+}
+/**
+ * A convolver insert. Each impulse change adds a convolver and crossfades to
+ * it; a convolver that has faded out for good is dropped, so a buffer that
+ * can still be heard is never replaced.
+ */
+export interface ConvolverState extends InsertBase {
+  readonly type: "convolver";
+  readonly voices: ConvolverVoice[];
+  /** The alias of the most recently booked impulse. */
+  impulse: string | undefined;
+}
 /** The nodes and automation of one insert in a channel's chain. */
-export type InsertState = FilterState | CompressorState;
+export type InsertState = FilterState | CompressorState | ConvolverState;
+
+/** The alias a sound reference names. */
+export const aliasOf = (ref: SoundRef): string =>
+  typeof ref === "string" ? ref : ref.path;
+
+/**
+ * The buffer registered for an impulse, after checking it is registered and
+ * at the context's sample rate (`ConvolverNode` requires the match).
+ */
+export function impulseBuffer(
+  context: string,
+  id: string,
+  ref: SoundRef,
+  sampleRate: number,
+): AudioBuffer {
+  const alias = aliasOf(ref);
+  const buffer = getSound(alias);
+  if (!buffer)
+    throw new Error(
+      `${context}: convolver insert "${id}" impulse "${alias}" is not registered. Preload sound(...) or registerSound().`,
+    );
+  if (![1, 2, 4].includes(buffer.numberOfChannels))
+    throw new Error(
+      `${context}: convolver insert "${id}" impulse "${alias}" must have 1, 2 or 4 channels, got ${buffer.numberOfChannels}.`,
+    );
+  if (buffer.sampleRate !== sampleRate)
+    throw new Error(
+      `${context}: convolver insert "${id}" impulse "${alias}" must be at the context sample rate ${sampleRate}, got ${buffer.sampleRate}.`,
+    );
+  return buffer;
+}
+
+function addConvolverVoice(
+  context: BaseAudioContext,
+  insert: ConvolverState,
+  impulse: string,
+  buffer: AudioBuffer,
+  level: number,
+): ConvolverVoice {
+  const convolver = context.createConvolver();
+  convolver.buffer = buffer;
+  const wetNode = context.createGain();
+  insert.input.connect(convolver);
+  convolver.connect(wetNode);
+  wetNode.connect(insert.output);
+  const voice = {
+    impulse,
+    convolver,
+    wetNode,
+    wet: control(wetNode.gain, level),
+  };
+  insert.voices.push(voice);
+  insert.nodes.push(convolver, wetNode);
+  return voice;
+}
+
+/**
+ * Disconnect the convolvers of an insert that are silent at `time` (on its
+ * owner's clock) and stay silent.
+ */
+export function dropSilentVoices(insert: ConvolverState, time: number): void {
+  for (const voice of [...insert.voices]) {
+    if (voice.wet.timeline.events(time).some((point) => point.value !== 0))
+      continue;
+    insert.input.disconnect(voice.convolver);
+    voice.convolver.disconnect();
+    voice.wetNode.disconnect();
+    insert.voices.splice(insert.voices.indexOf(voice), 1);
+    for (const node of [voice.convolver, voice.wetNode])
+      insert.nodes.splice(insert.nodes.indexOf(node), 1);
+  }
+}
 
 /** Each timeline of an insert with the parameter it drives, if any. */
 export function insertControls(
@@ -97,6 +191,8 @@ export function insertControls(
   switch (insert.type) {
     case "filter":
       return pairs([insert.frequency, insert.q, insert.gainDb]);
+    case "convolver":
+      return pairs(insert.voices.map((voice) => voice.wet));
     case "compressor":
       return [
         ...pairs([
@@ -120,6 +216,8 @@ export function insertControls(
  */
 export interface InsertWriter {
   readonly at: number;
+  /** The current time on the owner's clock (where a pause stopped it). */
+  readonly now: number;
   write(
     timeline: AudioTimeline,
     param: AudioParam | undefined,
@@ -135,6 +233,7 @@ type Timing = { at: number; duration: number; curve: "linear" | "exponential" };
  * and rebuilds its trim. Every knowable error throws before the first write.
  */
 export function applyInsertValues(
+  context: BaseAudioContext,
   method: string,
   insert: InsertState,
   values: InsertValues,
@@ -144,6 +243,16 @@ export function applyInsertValues(
   switch (insert.type) {
     case "filter":
       applyFilter(method, insert, values as FilterInsertValues, timing, writer);
+      return;
+    case "convolver":
+      applyConvolver(
+        context,
+        method,
+        insert,
+        values as ConvolverInsertValues,
+        timing,
+        writer,
+      );
       return;
     case "compressor":
       applyCompressor(
@@ -155,6 +264,57 @@ export function applyInsertValues(
       );
       return;
   }
+}
+
+/**
+ * Crossfade a convolver insert to a new impulse on a convolver of its own.
+ * Booking the impulse already booked last, at or after its fade, changes
+ * nothing.
+ */
+function applyConvolver(
+  context: BaseAudioContext,
+  method: string,
+  insert: ConvolverState,
+  values: ConvolverInsertValues,
+  timing: Timing,
+  writer: InsertWriter,
+): void {
+  if (values.impulse === undefined) return;
+  const buffer = impulseBuffer(
+    method,
+    insert.id,
+    values.impulse,
+    context.sampleRate,
+  );
+  const impulse = aliasOf(values.impulse);
+  const latest = insert.voices.at(-1);
+  if (
+    latest?.impulse === impulse &&
+    fadeInStart(latest.wet.timeline, writer.now) <= writer.at
+  )
+    return;
+  dropSilentVoices(insert, writer.now);
+  const fade = { ...timing, curve: "linear" as const };
+  for (const voice of insert.voices)
+    writer.write(voice.wet.timeline, voice.wet.param, 0, fade);
+  const added = addConvolverVoice(context, insert, impulse, buffer, 0);
+  writer.write(added.wet.timeline, added.wet.param, 1, fade);
+  insert.impulse = impulse;
+}
+
+/**
+ * When a convolver's wet level starts rising from 0, read from its timeline
+ * so a pause that moved the timeline moves it too: `now` when it is already
+ * above 0, otherwise the point a later rise starts from.
+ */
+function fadeInStart(timeline: AudioTimeline, now: number): number {
+  const points = timeline.events(now);
+  let start = now;
+  for (const point of points) {
+    if (point.value > 0) return start;
+    start = point.at;
+  }
+  return Infinity;
 }
 
 function applyFilter(
@@ -293,9 +453,11 @@ export function validateInserts(
         ["threshold", "ratio"],
         sampleRate,
       );
+    } else if (type === "convolver") {
+      assertSettings(context, insert, insert, [], sampleRate);
     } else
       throw new Error(
-        `${context}: insert "${id}" type must be "filter" or "compressor", got ${String(type)}.`,
+        `${context}: insert "${id}" type must be "filter", "compressor" or "convolver", got ${String(type)}.`,
       );
   }
   return copies;
@@ -318,6 +480,10 @@ function assertSettings(
     if (structural && (name === "id" || name === "type" || name === "kind"))
       continue;
     if (value === undefined) continue;
+    if (insert.type === "convolver" && name === "impulse") {
+      impulseBuffer(context, insert.id, value as SoundRef, sampleRate);
+      continue;
+    }
     const range = rangeOf(insert, name, sampleRate);
     if (!range)
       throw new Error(
@@ -413,6 +579,25 @@ export function buildInsert(
   context: BaseAudioContext,
   insert: ChannelInsert,
 ): InsertState {
+  if (insert.type === "convolver") {
+    const input = context.createGain();
+    const output = context.createGain();
+    const impulse =
+      insert.impulse === undefined ? undefined : aliasOf(insert.impulse);
+    const state: ConvolverState = {
+      id: insert.id,
+      type: "convolver",
+      input,
+      output,
+      nodes: [input, output],
+      voices: [],
+      impulse,
+    };
+    const buffer = impulse === undefined ? undefined : getSound(impulse);
+    if (impulse !== undefined && buffer)
+      addConvolverVoice(context, state, impulse, buffer, 1);
+    return state;
+  }
   if (insert.type === "filter") {
     const node = context.createBiquadFilter();
     node.type = insert.kind;

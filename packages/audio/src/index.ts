@@ -22,6 +22,8 @@ export type {
   FilterInsert,
   FilterKind,
   CompressorInsert,
+  ConvolverInsert,
+  ConvolverInsertValues,
   InsertValues,
   FilterInsertValues,
   CompressorInsertValues,

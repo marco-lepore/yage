@@ -54,6 +54,12 @@ function registerTestSignals(): void {
   for (let i = 0; i < length; i++)
     tone[i] = 0.9 * Math.sin((2 * Math.PI * 220 * i) / RATE);
   registerSound("baseline/sine", sine);
+  // A half-second impulse response: noise under an exponential decay.
+  const impulse = new AudioBuffer({ length: RATE / 2, sampleRate: RATE });
+  const response = impulse.getChannelData(0);
+  for (let i = 0; i < response.length; i++)
+    response[i] = (data[i]! / 0.8) * Math.exp((-6 * i) / response.length);
+  registerSound("baseline/room", impulse);
 }
 
 /** Render `plan` offline and measure it from `from` seconds on. */
@@ -91,6 +97,18 @@ async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
     audio.play("baseline/sine", { channel: "sfx" });
   };
   const loudMix: AudioConfig = { channels: { sfx: { gain: 4 } } };
+  // A 50 ms burst, measured from 150 ms on: silence unless a reverb rings.
+  const burst = (audio: AudioManager): void => {
+    audio.play("baseline/noise", { channel: "sfx", stopAt: 0.05 });
+  };
+  const room = (send: number): AudioConfig => ({
+    channels: {
+      sfx: { sends: { reverb: send } },
+      reverb: {
+        inserts: [{ id: "room", type: "convolver", impulse: "baseline/room" }],
+      },
+    },
+  });
   return {
     dry: await measureMix({}, noise),
     lowpass: await measureMix(
@@ -125,6 +143,8 @@ async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
       },
       loud,
     ),
+    burstDry: await measureMix(room(0), burst, 0.4, 0.15),
+    burstSent: await measureMix(room(1), burst, 0.4, 0.15),
   };
 }
 
