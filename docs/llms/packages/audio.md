@@ -342,8 +342,9 @@ audio.setInsert("reverb", "room", { impulse: Cave }, { duration: 0.8 }); // cros
   configured cycle throws `AudioManager: channel sends form a cycle: a -> b ->
 a.` before anything changes.
 - Removing a channel removes its sends and every send into it.
-- `ConvolverInsert.impulse?: SoundRef`: a registered buffer whose sample rate
-  equals the context's (`audio.sampleRate`), else an authored error; without
+- `ConvolverInsert.impulse?: SoundRef`: a registered buffer with 1, 2 or 4
+  channels whose sample rate equals the context's (`audio.sampleRate`), else an
+  authored error before anything changes; without
   one the insert is silent. `AudioPlugin` builds the graph at install, before
   any scene preloads, so a configured `impulse` must be added with
   `registerSound` first; a preloaded impulse is set with `setInsert`. `setInsert(channel, id, { impulse }, automation?)`

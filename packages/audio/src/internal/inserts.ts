@@ -93,8 +93,6 @@ export interface ConvolverVoice {
   readonly convolver: ConvolverNode;
   readonly wetNode: GainNode;
   readonly wet: InsertControl;
-  /** When its fade-in starts, on the insert owner's clock. */
-  readonly from: number;
 }
 /**
  * A convolver insert. Each impulse change adds a convolver and crossfades to
@@ -130,6 +128,10 @@ export function impulseBuffer(
     throw new Error(
       `${context}: convolver insert "${id}" impulse "${alias}" is not registered. Preload sound(...) or registerSound().`,
     );
+  if (![1, 2, 4].includes(buffer.numberOfChannels))
+    throw new Error(
+      `${context}: convolver insert "${id}" impulse "${alias}" must have 1, 2 or 4 channels, got ${buffer.numberOfChannels}.`,
+    );
   if (buffer.sampleRate !== sampleRate)
     throw new Error(
       `${context}: convolver insert "${id}" impulse "${alias}" must be at the context sample rate ${sampleRate}, got ${buffer.sampleRate}.`,
@@ -143,7 +145,6 @@ function addConvolverVoice(
   impulse: string,
   buffer: AudioBuffer,
   level: number,
-  from: number,
 ): ConvolverVoice {
   const convolver = context.createConvolver();
   convolver.buffer = buffer;
@@ -156,7 +157,6 @@ function addConvolverVoice(
     convolver,
     wetNode,
     wet: control(wetNode.gain, level),
-    from,
   };
   insert.voices.push(voice);
   insert.nodes.push(convolver, wetNode);
@@ -288,21 +288,33 @@ function applyConvolver(
   );
   const impulse = aliasOf(values.impulse);
   const latest = insert.voices.at(-1);
-  if (latest?.impulse === impulse && latest.from <= writer.at) return;
+  if (
+    latest?.impulse === impulse &&
+    fadeInStart(latest.wet.timeline, writer.now) <= writer.at
+  )
+    return;
   dropSilentVoices(insert, writer.now);
   const fade = { ...timing, curve: "linear" as const };
   for (const voice of insert.voices)
     writer.write(voice.wet.timeline, voice.wet.param, 0, fade);
-  const added = addConvolverVoice(
-    context,
-    insert,
-    impulse,
-    buffer,
-    0,
-    writer.at,
-  );
+  const added = addConvolverVoice(context, insert, impulse, buffer, 0);
   writer.write(added.wet.timeline, added.wet.param, 1, fade);
   insert.impulse = impulse;
+}
+
+/**
+ * When a convolver's wet level starts rising from 0, read from its timeline
+ * so a pause that moved the timeline moves it too: `now` when it is already
+ * above 0, otherwise the point a later rise starts from.
+ */
+function fadeInStart(timeline: AudioTimeline, now: number): number {
+  const points = timeline.events(now);
+  let start = now;
+  for (const point of points) {
+    if (point.value > 0) return start;
+    start = point.at;
+  }
+  return Infinity;
 }
 
 function applyFilter(
@@ -583,7 +595,7 @@ export function buildInsert(
     };
     const buffer = impulse === undefined ? undefined : getSound(impulse);
     if (impulse !== undefined && buffer)
-      addConvolverVoice(context, state, impulse, buffer, 1, 0);
+      addConvolverVoice(context, state, impulse, buffer, 1);
     return state;
   }
   if (insert.type === "filter") {
