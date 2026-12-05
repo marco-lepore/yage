@@ -280,10 +280,27 @@ function allowsStringEvaluation(): boolean {
 }
 
 /** Resolve when the renderer reports the context lost or back. */
+/**
+ * Seconds `loseContext` waits for the renderer to report the loss or the
+ * restore. Both take about a second and a half at device scale factor 2 on a
+ * software renderer, so a report that never comes fails well inside a test's
+ * timeout, with a message that says which step stalled.
+ */
+const CONTEXT_REPORT_SECONDS = 10;
+
 function waitForContext(engine: Engine, lost: boolean): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      off();
+      reject(
+        new Error(
+          `Baseline: the graphics context was not ${lost ? "lost" : "restored"} within ${CONTEXT_REPORT_SECONDS} s.`,
+        ),
+      );
+    }, CONTEXT_REPORT_SECONDS * 1000);
     const off = engine.events.on("graphics:context", (payload) => {
       if (payload.lost !== lost) return;
+      clearTimeout(timer);
       off();
       resolve();
     });
