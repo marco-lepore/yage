@@ -11,7 +11,7 @@ import type { AudioAutomationOptions, SoundMetadata } from "@yagejs/audio";
 import { MusicPlayer } from "./MusicPlayer.js";
 import { ErrorBoundary, Logger, LogLevel } from "@yagejs/core";
 import { compileSong, musicSwingBeat, musicBeatsPerBar } from "./core/score.js";
-import { planMusic } from "./core/plan.js";
+import { MusicPlanner, planMusic } from "./core/plan.js";
 import type { MusicArrangedSong, MusicSong } from "./core/types.js";
 class AudioPort {
   currentTime = 0;
@@ -538,47 +538,109 @@ it("books bar by bar exactly what planMusic plans", () => {
   );
   expect(p.getDiagnostics().droppedNotes).toBe(0);
 });
-it("arranges each bar once, in order, whatever reads it first", () => {
+it("arranges each bar once, in order, as booking reaches it", () => {
   const calls: number[] = [];
   audio.channels.set("reverb", 1);
   const p = new MusicPlayer(audio.asManager());
   p.play(arranged(calls), { at: 0 });
-  // A query reaching ahead arranges the bars up to it, once.
-  expect(p.position(5)).toMatchObject({ bar: 2, bpm: 150 });
-  expect(p.harmonyAt(2.5)).toEqual([62, 65, 69]);
-  expect(p.quantize(4, 2.1)).toBeCloseTo(2 + 8 / 3);
   for (let t = 0; t < 12; t += 0.025) audio.tick(t);
-  p.position(3);
   expect(calls).toEqual([...calls.keys()]);
-  expect(calls.length).toBeGreaterThan(5);
+  // 12 s covers bars 0-4 (2 + 8/3 + 1.6 + 2 + 8/3 s) and part of bar 5.
+  expect(calls).toHaveLength(6);
 });
-it("stops a song whose arrange throws after one recorded failure", () => {
+it("answers queries ahead of the booked bars without calling arrange", () => {
+  const calls: number[] = [];
+  audio.channels.set("reverb", 1);
+  const p = new MusicPlayer(audio.asManager());
+  p.play(arranged(calls), { at: 0 });
+  audio.tick(0, 2.1);
+  // Bars 0 and 1 are arranged; bar 1 is at 90 bpm in D minor.
+  expect(calls).toEqual([0, 1]);
+  // Further on, bars continue at bar 1's tempo and its chord holds.
+  const barSeconds = 8 / 3;
+  expect(p.position(3600)).toMatchObject({
+    bar: 1 + Math.floor((3600 - 2) / barSeconds),
+    bpm: 90,
+  });
+  expect(p.harmonyAt(3600)).toEqual([62, 65, 69]);
+  expect(p.quantize(64, 0.5)).toBeCloseTo(2 + (60 * 60) / 90);
+  expect(calls).toEqual([0, 1]);
+  expect(() => p.harmonyAt(Infinity)).toThrow(
+    "MusicPlayer.harmonyAt.time: must be finite",
+  );
+  expect(() => p.harmonyAt(NaN)).toThrow("MusicPlayer.harmonyAt.time");
+  expect(() => p.quantize(1, Infinity)).toThrow("MusicPlayer.quantize.time");
+  expect(() => p.quantize(0)).toThrow("MusicPlayer.quantize.grid");
+  expect(() => p.position(-1)).toThrow("MusicPlayer.position.time");
+});
+it("arranges the bars after a read-ahead with the parameters set later", () => {
+  const seen: number[] = [];
+  const p = new MusicPlayer(audio.asManager(), {
+    parameters: { intensity: 0 },
+  });
+  p.play(
+    {
+      instruments: { piano: { samples: [{ source: "keys" }] } },
+      arrange: (_bar, parameters) => {
+        seen.push(parameters["intensity"]!);
+        return { notes: [{ beat: 0, instrument: "piano", note: 60 }] };
+      },
+    },
+    { at: 0 },
+  );
+  p.quantize(64, 0.5);
+  p.setParameter("intensity", 1, { duration: 0 });
+  for (let t = 0; t < 7; t += 0.025) audio.tick(t);
+  expect(seen[0]).toBe(0);
+  expect(seen.slice(1)).toEqual([1, 1, 1]);
+});
+it("keeps a bounded number of bars over a long song", () => {
+  const p = new MusicPlayer(audio.asManager());
+  p.play(song, { at: 0 });
+  for (let t = 0; t < 600; t += 0.025) audio.tick(t);
+  const sessions = (p as unknown as { sessions: { planner: MusicPlanner }[] })
+    .sessions;
+  // 400 bars have played; only the recent ones and the booked window stay.
+  expect(sessions[0]!.planner.keptBars).toBeLessThanOrEqual(7);
+  expect(p.position(599)).toMatchObject({ bar: 399 });
+  expect(p.harmonyAt(599.4)).toEqual([60, 64, 67]);
+});
+it("retries the bar after a throwing arrange on the next tick", () => {
   const boundary = new ErrorBoundary(new Logger({ level: LogLevel.None }));
   let calls = 0;
+  let broken = true;
   const p = new MusicPlayer(audio.asManager(), { errorBoundary: boundary });
-  const broken: MusicSong = {
-    instruments: { piano: { samples: [{ source: "keys" }] } },
-    arrange: (bar) => {
-      calls++;
-      if (bar === 1) throw new Error("no bar 1");
-      return { notes: [{ beat: 0, instrument: "piano", note: 60 }] };
+  p.play(
+    {
+      instruments: { piano: { samples: [{ source: "keys" }] } },
+      arrange: (bar) => {
+        calls++;
+        if (bar === 1 && broken) throw new Error("no bar 1");
+        return { notes: [{ beat: 0, instrument: "piano", note: 60 }] };
+      },
     },
-  };
-  p.play(broken, { at: 0 });
+    { at: 0 },
+  );
   expect(() => audio.tick(1.95)).toThrow("no bar 1");
   expect(boundary.getCallbackErrors()).toHaveLength(1);
   expect(boundary.getCallbackErrors()[0]).toMatchObject({
     kind: "Music arrange",
     error: expect.stringContaining("no bar 1") as unknown,
   });
-  expect(p.getDiagnostics().state).toBe("stopped");
-  expect(audio.channels.size).toBe(1);
-  for (let t = 2; t < 6; t += 0.025) audio.tick(t);
-  expect(calls).toBe(2);
-  expect(boundary.getCallbackErrors()).toHaveLength(1);
+  // The song keeps playing; the next tick tries bar 1 again and fails again.
+  expect(p.getDiagnostics().state).toBe("playing");
+  expect(() => audio.tick(1.975)).toThrow("no bar 1");
+  expect(calls).toBe(3);
+  expect(boundary.getCallbackErrors()).toHaveLength(2);
+  // Once the cause is gone, bar 1 is arranged and booked.
+  broken = false;
+  audio.tick(2);
+  expect(calls).toBe(4);
+  expect(audio.notes.map((n) => n.options.at)).toEqual([0, 2]);
 });
 it("records an invalid bar from arrange like a throw", () => {
   const boundary = new ErrorBoundary(new Logger({ level: LogLevel.None }));
+  audio.channels.set("reverb", 1);
   const p = new MusicPlayer(audio.asManager(), { errorBoundary: boundary });
   expect(() =>
     p.play(
@@ -590,7 +652,20 @@ it("records an invalid bar from arrange like a throw", () => {
     ),
   ).toThrow("MusicBar 0.bpm");
   expect(boundary.getCallbackErrors()).toHaveLength(1);
-  expect(p.getDiagnostics().state).toBe("stopped");
+  const own = new MusicPlayer(audio.asManager(), { errorBoundary: boundary });
+  expect(() =>
+    own.play(
+      {
+        instruments: { piano: { samples: [{ source: "keys" }] } },
+        arrange: () => ({
+          notes: [],
+          sends: { [[...audio.channels.keys()].at(-1)!]: 0.5 },
+        }),
+      },
+      { at: 0 },
+    ),
+  ).toThrow("one of the song's own channels");
+  expect(audio.sends).toHaveLength(0);
   expect(() =>
     planMusic(
       {

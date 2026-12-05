@@ -72,9 +72,12 @@ a small value to keep them tight).
 
 A song with `arrange(bar, parameters, random) => MusicBar` instead of tracks.
 The player calls it once per bar, in order, when the bar comes within the
-audio lookahead (or earlier, when `position`, `quantize`, `harmonyAt`, `cue`
-or `transition` reads a time in it). A pattern song plays through the same
-path.
+audio lookahead (the booked window). Queries never call it: past the last
+arranged bar, `position`, `quantize`, `harmonyAt`, `cue` and `transition`
+estimate at that bar's tempo, with its last chord holding, so a time past the
+booked window is an estimate. The player keeps the booked bars and the four
+before the playing bar; times further back are estimated from the oldest kept
+bar.
 
 ```ts
 import {
@@ -158,8 +161,9 @@ console.log(plan.notes.length, plan.duration);
   start in this bar; beats from the bar start; without one the previous chord
   holds), notes (`MusicBarNote`: a `MusicNote` with beat 0 ≤ beat < beats per
   bar, `instrument`, optional `layer`), sends? (target channel → level 0–4 for
-  the song's channel from the bar start; the target channel must exist; a
-  level holds until a later bar changes it).
+  the song's channel from the bar start; the target channel must exist and
+  must not be one of the song's own channels; a level holds until a later bar
+  changes it).
 - `parameters` holds every parameter named by `MusicOptions.parameters` or a
   layer, at the bar's start (0 when never set). `random` is a core
   `RandomService` seeded from the player's seed and the bar index.
@@ -167,11 +171,14 @@ console.log(plan.notes.length, plan.duration);
   transitions and cues all follow the per-bar tempo.
 
 A throwing `arrange`, or a bar that fails validation (unknown instrument or
-layer, a number out of range), is recorded once through the player's
-`ErrorBoundary` (kind `"Music arrange"`) and rethrown from the call that
-reached it (usually the audio scheduler tick, or `play`). The song stops at
-once: its channel and booked notes are removed, and `arrange` is not called
-again. Fix the arranger and call `play` again.
+layer, a number out of range, a send to an unknown or the song's own channel),
+is recorded through the player's `ErrorBoundary` (kind `"Music arrange"`) and
+rethrown from the call that reached it: the audio scheduler tick, or `play`,
+which books the first window. That tick stops there, as for any throwing
+scheduler callback. The song keeps playing what is booked, and the next tick
+calls `arrange` for the same bar again, so a deterministic error repeats on
+every tick (recorded each time) until the game stops the song or fixes the
+cause.
 
 ### `planMusic(song, options): MusicPlan`
 
@@ -220,7 +227,9 @@ No separate audio context, timer or music service is created.
   intent and keeps an explicit pause.
 - `position(time?)`: beat, zero-based bar, beatInBar, beatsPerBar, phase, bpm
   (of the current bar), or null before start. `harmonyAt(time?)` gives MIDI chord tones. `quantize(grid?, time?)`
-  returns an absolute audio time. These read-only queries expect valid times.
+  returns an absolute audio time. These queries never call `arrange`; past the booked
+  window they are estimates at the last arranged tempo. `time` must be finite and
+  at least 0, and `grid` finite and from 1/128 to 1024; otherwise they throw.
 - `getDiagnostics()`: state, song, position, parameters, scheduledNotes,
   droppedNotes, transitions. Seeded jitter stays reproducible after missed notes.
 
