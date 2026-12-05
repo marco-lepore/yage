@@ -1,5 +1,46 @@
 # @yagejs-addons/dialogue
 
+## 0.8.0
+
+### Minor Changes
+
+- [#466](https://github.com/marco-lepore/yage/pull/466) [`63880da`](https://github.com/marco-lepore/yage/commit/63880da1c3162b6555b9b9281bc62f612d59a61b) Thanks [@marco-lepore](https://github.com/marco-lepore)! - The line right before a choice now stays on screen with the options. When a
+  choice has no prompt of its own and the run reached a `say` whose
+  `meta.lastline` is `true` right before it (`loadYarn` marks the line before
+  every option group this way), the session leaves that line's text and chrome
+  as they are instead of clearing them, and passes the line to the choice
+  presenter as `ChoiceContext.prompt`, with its speaker and `view`. The line
+  plays once as a normal line, with its voice, markers, `onLine` and
+  `DialogueLineEvent`. `skip()` while that line is still typing finishes it
+  first, with its remaining markers firing with `viaSkip`, and then opens the
+  options. When `skip()` passed over the line, the choice shows it
+  whole as its prompt, without its pauses, markers, voice or `onLine`.
+  Behaviour change: such a choice no longer clears the text and nameplate when
+  it appears.
+
+  Signature change: `RunnerHandlers.onChoice` takes a fourth argument, `lineBefore`
+  (the new `LineBefore` type: the `say` the run reached right before the
+  choice, shown or skipped, with its speaker; `undefined` when another choice
+  came in between). A custom `RunnerHandlers` implementation receives it, and a
+  handler that ignores it keeps working.
+
+### Patch Changes
+
+- [#423](https://github.com/marco-lepore/yage/pull/423) [`f8add30`](https://github.com/marco-lepore/yage/commit/f8add30c2fc0fb4db73994531be3c033d8b1027f) Thanks [@marco-lepore](https://github.com/marco-lepore)! - The default presenters set visibility, opacity, colour and text through their visual components.
+  - A hidden frame, caret, name plate or choice row stays hidden when its entity is re-activated or a visual modifier changes, and an avatar sprite the presenter shows stays shown.
+  - The selected choice keeps its highlight colour when the choice list re-wraps after a layout change.
+
+- [#474](https://github.com/marco-lepore/yage/pull/474) [`3be146e`](https://github.com/marco-lepore/yage/commit/3be146ef03faea77a4884a87da0b14f26e827888) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Text is measured through the renderer's `measureWrappedText` `style` option. Bubble and action-menu widths measured on one line stay on one line when the game's default text style turns `wordWrap` on.
+
+- [#423](https://github.com/marco-lepore/yage/pull/423) [`3aae2f1`](https://github.com/marco-lepore/yage/commit/3aae2f10761263a32d2790b86665941335566239) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Textured box frames and speech bubbles draw with the renderer's `NineSliceComponent`. A textured bubble and its tail sort as one unit on a depth-sorted world layer.
+
+- [#430](https://github.com/marco-lepore/yage/pull/430) [`41d025d`](https://github.com/marco-lepore/yage/commit/41d025db4dce4ab2dd2037ac355ad00f296b72ba) Thanks [@marco-lepore](https://github.com/marco-lepore)! - The default presenters add their layers through the render tree of the scene they mount on (`SceneRenderTreeKey`). They do not resolve the tools-only `SceneRenderTreeProviderKey`.
+
+- Updated dependencies [[`e26bb25`](https://github.com/marco-lepore/yage/commit/e26bb252286c83cb6cec5a745420a1458b717bad), [`c3def87`](https://github.com/marco-lepore/yage/commit/c3def870a6be3e5f913eec8f8b5168dbd7809008), [`8d6aaf4`](https://github.com/marco-lepore/yage/commit/8d6aaf48d1729efb4a196aaa65063f9686c128f0), [`50b2571`](https://github.com/marco-lepore/yage/commit/50b257162a4455b7ad3c27385c613b9fa649f7e3), [`dc3a4e8`](https://github.com/marco-lepore/yage/commit/dc3a4e8b5e8575f401272f4a8eaeea8fc3480a08), [`04603a7`](https://github.com/marco-lepore/yage/commit/04603a7a620a14876336c6054471f6dbd2d8a117), [`3ad2ead`](https://github.com/marco-lepore/yage/commit/3ad2eadc2426245c50422328e1ec02472d827dbd), [`462d172`](https://github.com/marco-lepore/yage/commit/462d172b1b52b0ca9d50cd07607dd020be3f3079), [`8b3b135`](https://github.com/marco-lepore/yage/commit/8b3b1358e8592d82447927fecf9b842520f90007), [`c3569e2`](https://github.com/marco-lepore/yage/commit/c3569e248607d88c82a6307b6594629e6e3dbf3c), [`8b972f0`](https://github.com/marco-lepore/yage/commit/8b972f07b27d476de6b1c617fd1adc001dfb5e8e), [`d9f1119`](https://github.com/marco-lepore/yage/commit/d9f1119186459f25786af0e78509f9fb4b21bdc3), [`ba82273`](https://github.com/marco-lepore/yage/commit/ba822735627cf5350a844c7052e7c184bba0ac62), [`6dc14e6`](https://github.com/marco-lepore/yage/commit/6dc14e6aeea0b8d3e8fb17677017b44985971206), [`b804d22`](https://github.com/marco-lepore/yage/commit/b804d226cd8be730c6a2519d92789e929f7dc526), [`3efa6db`](https://github.com/marco-lepore/yage/commit/3efa6db3b9ed7deb90d777f91be89a39df2e0303), [`f3f2d71`](https://github.com/marco-lepore/yage/commit/f3f2d7163c1d8f3f67c402771a8ad297f64a0a83), [`f3f2d71`](https://github.com/marco-lepore/yage/commit/f3f2d7163c1d8f3f67c402771a8ad297f64a0a83), [`73d6c1c`](https://github.com/marco-lepore/yage/commit/73d6c1c0104a8feec4dc4609ba444e8e3dd0863a), [`54dda37`](https://github.com/marco-lepore/yage/commit/54dda3729915eceed989fa031a19a55190aa5afb), [`5ffc62f`](https://github.com/marco-lepore/yage/commit/5ffc62f0cb8a73c92880a09c2101d52cedfdaf03), [`5ffc62f`](https://github.com/marco-lepore/yage/commit/5ffc62f0cb8a73c92880a09c2101d52cedfdaf03), [`590c7d2`](https://github.com/marco-lepore/yage/commit/590c7d2f0a024c27dc3c37e2272c90a59c8e1b0f), [`590c7d2`](https://github.com/marco-lepore/yage/commit/590c7d2f0a024c27dc3c37e2272c90a59c8e1b0f), [`590c7d2`](https://github.com/marco-lepore/yage/commit/590c7d2f0a024c27dc3c37e2272c90a59c8e1b0f), [`590c7d2`](https://github.com/marco-lepore/yage/commit/590c7d2f0a024c27dc3c37e2272c90a59c8e1b0f), [`733bcda`](https://github.com/marco-lepore/yage/commit/733bcdabafcd32c2fd56cb48de884475df201282), [`cfff617`](https://github.com/marco-lepore/yage/commit/cfff617cf45d1e0219188d5114f1a557d5db753c), [`8d7bbc4`](https://github.com/marco-lepore/yage/commit/8d7bbc4312ce3c73cf14b8d0b894846d8e745623), [`f6e53fc`](https://github.com/marco-lepore/yage/commit/f6e53fc9d973de25778701f3a524417dd6f03663), [`1aba5d8`](https://github.com/marco-lepore/yage/commit/1aba5d885ef7c53d8c2d21c70e6aa4e79a2ecafa), [`4c83be6`](https://github.com/marco-lepore/yage/commit/4c83be6e5e2bd9a4abce0df331996f4abcc920c3), [`5b4ecaf`](https://github.com/marco-lepore/yage/commit/5b4ecaf3c19098e2f9d9e85c1246a3769994de7f), [`2b20ff6`](https://github.com/marco-lepore/yage/commit/2b20ff64d381f0194835c17ec89275a6825333d3), [`3aae2f1`](https://github.com/marco-lepore/yage/commit/3aae2f10761263a32d2790b86665941335566239), [`8ad84c6`](https://github.com/marco-lepore/yage/commit/8ad84c6b8a52acd3921bff3edd82866b43dc1903), [`207d373`](https://github.com/marco-lepore/yage/commit/207d373f73e3b6aff8a1cbe36b5ae4097a2ff5d1), [`20fb06e`](https://github.com/marco-lepore/yage/commit/20fb06e5c808da0c1ef42e45526432ed675765f2), [`bea7218`](https://github.com/marco-lepore/yage/commit/bea7218cd64809a68f77d9ac6dddb6e9ae059326), [`dd25e67`](https://github.com/marco-lepore/yage/commit/dd25e671e45e45efa25dd0d3d1d14724fb5474cf), [`56285cd`](https://github.com/marco-lepore/yage/commit/56285cd0cdd59e95c8bde39128f180a281adf08d), [`baf2d43`](https://github.com/marco-lepore/yage/commit/baf2d4317e36f284787de78422ecf20b9bdb3d75), [`1bdcdc6`](https://github.com/marco-lepore/yage/commit/1bdcdc629ca5d6219baa95c4cc75e217f377fa07), [`285deae`](https://github.com/marco-lepore/yage/commit/285deaef0802d99db4344212becb5159cf953330), [`cd014b8`](https://github.com/marco-lepore/yage/commit/cd014b818f2f97c10825552d6e4feccca77fb640), [`fdda394`](https://github.com/marco-lepore/yage/commit/fdda394efd47114e097a569e28b3952cd0b5305a), [`162ce3f`](https://github.com/marco-lepore/yage/commit/162ce3fe615dcb03e64a5dc6a050d32e734249ad), [`b4b7da5`](https://github.com/marco-lepore/yage/commit/b4b7da5aacb69e700f56efd7383fc6a2ed9caf41), [`0bb4f74`](https://github.com/marco-lepore/yage/commit/0bb4f74b1dd5fddb8fee69ddaed2b7bbb1256023), [`5b4ecaf`](https://github.com/marco-lepore/yage/commit/5b4ecaf3c19098e2f9d9e85c1246a3769994de7f), [`837fe35`](https://github.com/marco-lepore/yage/commit/837fe3579c5268ab591b380fcea23257ec919f68), [`1f0f90f`](https://github.com/marco-lepore/yage/commit/1f0f90f442a66fd6ebaf7e36e75a3ebc830e104d), [`28532d4`](https://github.com/marco-lepore/yage/commit/28532d4fe5c8d853d465c7e8f373783d4ab83bd6), [`9d3957b`](https://github.com/marco-lepore/yage/commit/9d3957b163d5b468a412436fb3e6216918bde9be)]:
+  - @yagejs/renderer@0.13.0
+  - @yagejs/input@0.13.0
+  - @yagejs/core@0.13.0
+
 ## 0.7.0
 
 ### Minor Changes
