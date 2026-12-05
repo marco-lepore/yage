@@ -76,8 +76,10 @@ test.describe("baseline fixture", () => {
     }
 
     async function measured(page: Page) {
-      const reading = await readCase(page, "world-scope");
+      const reading = await readCase(page, "world-scope", { worldBlur: "1" });
       expect(reading["measured"]).toBe(true);
+      expect(reading["worldBlur"]).not.toBeNull();
+      expect(reading["layerBlur"]).not.toBeNull();
       return reading as unknown as Record<
         "plain" | "worldGrade" | "sceneGrade" | "worldBlur" | "layerBlur",
         Pixels
@@ -155,11 +157,7 @@ test.describe("baseline fixture", () => {
   });
 
   test("audio: offline renders apply the configured mix", async ({ page }) => {
-    await openBaseline(page, "?case=audio&audioMix=1");
-    await waitForSettled(page);
-    const baseline = await read(page);
-    expect(baseline.errors.callbackErrors).toEqual([]);
-    const reading = baseline.readings["audio"]!;
+    const reading = await readCase(page, "audio", { audioMix: "1" });
     expect(reading["mixFailure"]).toBeNull();
     const mix = reading["mix"] as Record<string, MixMeasurement>;
     // A 500 Hz low-pass removes most of the noise's high-band energy.

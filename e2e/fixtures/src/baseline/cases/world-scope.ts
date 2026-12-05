@@ -15,6 +15,7 @@ import { colorGrade } from "@yagejs/effects";
 import { CaseProbe } from "../probe.js";
 import type { CaseReading } from "../probe.js";
 import type { BaselinePixel } from "../types.js";
+import type { BaselineScene } from "../cases.js";
 
 // Two world layers above the lighting overlay, so their pixels are unlit, and
 // a HUD layer above everything. The rects sit in the bottom strip, away from
@@ -52,10 +53,10 @@ interface WorldScopeMeasurements {
   worldGrade: Pixels;
   /** With a scene-scope negative grade. */
   sceneGrade: Pixels;
-  /** With one world-scope blur. */
-  worldBlur: Pixels;
-  /** With the same blur on each of the two world layers. */
-  layerBlur: Pixels;
+  /** With one world-scope blur; `null` unless the page asked (`worldBlur=1`). */
+  worldBlur: Pixels | null;
+  /** With the same blur on each of the two world layers; `null` likewise. */
+  layerBlur: Pixels | null;
   /**
    * Filter pushes a world-scope effect adds to one frame: the filtered
    * containers Pixi draws through filters. A blur runs several GPU passes
@@ -126,10 +127,21 @@ export class WorldScopeProbe extends CaseProbe {
       plain: this.read(),
       worldGrade: this.readWith([this.tree.world.fx], negative),
       sceneGrade: this.readWith([this.tree.fx], negative),
-      worldBlur: this.readWith([this.tree.world.fx], blur),
-      layerBlur: this.readWith(layers, blur),
+      // The blurs run several full-canvas passes each, which takes seconds
+      // on a slow machine at a high device scale factor, so only the page
+      // that reads them asks for them.
+      ...(this.measuresBlur()
+        ? {
+            worldBlur: this.readWith([this.tree.world.fx], blur),
+            layerBlur: this.readWith(layers, blur),
+          }
+        : { worldBlur: null, layerBlur: null }),
       worldPushes: pushesWith - pushesWithout,
     };
+  }
+
+  private measuresBlur(): boolean {
+    return (this.scene as BaselineScene).measurements.worldBlur;
   }
 
   /** Read the canvas with one effect from `make` on each of `hosts`. */
