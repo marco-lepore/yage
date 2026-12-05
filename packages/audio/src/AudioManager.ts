@@ -17,6 +17,7 @@ import {
 } from "./internal/Automation.js";
 import {
   createDuckState,
+  duckLoop,
   duckTimeline,
   pruneEnded,
   validateDucks,
@@ -445,15 +446,19 @@ export class AudioManager {
       throw new Error(
         `AudioManager.createChannel: unknown parent "${config.parent}".`,
       );
+    // A channel created under a parent must not close a duck loop: a target
+    // under its rule's source, or a source under one of its rule's targets.
+    const parentOf = (channel: string): string | undefined =>
+      channel === name ? config.parent : this._channels.get(channel)?.parent;
     for (const rule of this.duckRules.values())
-      if (
-        rule.targets.includes(name) &&
-        config.parent !== undefined &&
-        this.belongsTo(config.parent, rule.source)
-      )
-        throw new Error(
-          `AudioManager.createChannel: duck "${rule.id}" targets "${name}", which would play through its source "${rule.source}" and duck its own trigger.`,
-        );
+      for (const target of rule.targets) {
+        if (target !== name && rule.source !== name) continue;
+        const trigger = duckLoop(rule.source, target, parentOf);
+        if (trigger)
+          throw new Error(
+            `AudioManager.createChannel: duck "${rule.id}": ${trigger}`,
+          );
+      }
     const node = this.context.createGain();
     const mute = this.context.createGain();
     node.gain.value = volume;
@@ -905,10 +910,6 @@ export class AudioManager {
     }
     return false;
   }
-  /**
-   * Create the channel's gain node between its fader and its mute, holding
-   * its gain automation. Returns the existing one.
-   */
   /** Add a gain node between the channel's last stage and its mute. */
   private appendStage(state: ChannelState): GainNode {
     const node = this.context.createGain();

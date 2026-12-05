@@ -106,7 +106,7 @@ describe("duck rules", () => {
     audio.removeChannel("music");
     const count = context.gains.length;
     expect(() => audio.createChannel("music", { parent: "voice" })).toThrow(
-      'AudioManager.createChannel: duck "voice-over" targets "music", which would play through its source "voice"',
+      'AudioManager.createChannel: duck "voice-over": target "music" plays through its source "voice", so it would duck its own trigger.',
     );
     expect(context.gains).toHaveLength(count);
     expect(audio.getChannelNames()).not.toContain("music");
@@ -245,15 +245,17 @@ describe("duck bookkeeping", () => {
     });
     context.currentTime = 2;
     expect(() => context.sources[0]!.end()).toThrow("boom");
-    expect(
-      (
-        audio as unknown as { voiceDucks: WeakMap<object, unknown> }
-      ).voiceDucks.has(line),
-    ).toBe(false);
+    expect(line.playing).toBe(false);
+    expect(audio.getDiagnostics().activeVoices).toBe(0);
     expect(duckAt(2.1)).toBeCloseTo(FLOOR);
     expect(duckAt(2.8)).toBe(1);
+    // A later sound ducks and releases on its own span only.
+    audio.play("line", { channel: "voice", at: 10 });
+    expect(duckAt(9.5)).toBe(1);
+    expect(duckAt(11)).toBeCloseTo(FLOOR);
+    expect(duckAt(12.8)).toBe(1);
   });
-  it("keeps one ended piece and reschedules nothing for per-frame speed changes", () => {
+  it("reschedules nothing for per-frame speed changes on a loop", () => {
     const line = audio.play("line", { channel: "voice", loop: true });
     const duck = context.gains[5]!;
     const events = duck.gain.events.length;
@@ -261,14 +263,30 @@ describe("duck bookkeeping", () => {
       context.currentTime = i / 60;
       line.speed = 1 + (i % 5) * 0.01;
     }
-    const state = (
-      audio as unknown as {
-        duckRules: Map<string, { ended: unknown[] }>;
-      }
-    ).duckRules.get("voice-over")!;
-    expect(state.ended).toHaveLength(1);
     expect(duck.gain.events).toHaveLength(events);
     expect(duckAt(10)).toBeCloseTo(FLOOR);
+  });
+  it("reschedules nothing when a one-shot's unchanged speed is set every frame", () => {
+    // 2 s of recording at 0.7x ends at about 2.857 s.
+    const line = audio.play("line", { channel: "voice", speed: 0.7 });
+    const duck = context.gains[5]!;
+    const events = duck.gain.events.length;
+    for (let i = 1; i <= 120; i++) {
+      context.currentTime = i / 60 + i * 1e-7;
+      line.speed = 0.7;
+    }
+    expect(duck.gain.events).toHaveLength(events);
+    expect(duckAt(2.95)).toBeCloseTo(FLOOR);
+    expect(duckAt(3.6)).toBe(1);
+  });
+  it("rejects re-creating a source under its rule's target", () => {
+    audio.removeChannel("voice");
+    const count = context.gains.length;
+    expect(() => audio.createChannel("voice", { parent: "music" })).toThrow(
+      'AudioManager.createChannel: duck "voice-over": source "voice" plays through its target "music", so it would duck its own trigger.',
+    );
+    expect(context.gains).toHaveLength(count);
+    expect(audio.getChannelNames()).not.toContain("voice");
   });
 });
 
@@ -320,6 +338,18 @@ describe("duck rule validation", () => {
     [{ source: "nope" }, 'duck "voice-over": unknown source channel "nope"'],
     [{ target: ["music", "nope"] }, 'unknown target channel "nope"'],
     [{ target: [] }, "needs a target channel"],
+    [
+      { target: undefined as unknown as string },
+      'duck "voice-over": target must be a channel name or a list of channel names, got undefined.',
+    ],
+    [
+      { target: [3] as unknown as string[] },
+      "target must be a channel name or a list of channel names",
+    ],
+    [
+      { source: "voice/npc", target: "voice" },
+      'source "voice/npc" plays through its target "voice"',
+    ],
     [{ target: "toString" }, 'unknown target channel "toString"'],
     [{ target: "voice/npc" }, "would duck its own trigger"],
     [

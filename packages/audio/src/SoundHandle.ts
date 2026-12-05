@@ -395,6 +395,7 @@ export class SoundHandle {
     this.gain.disconnect();
     this.panner.disconnect();
     this.muteGain.disconnect();
+    this.timingListeners.length = 0;
     for (const callback of this.listeners) callback(natural);
     this.listeners.length = 0;
   }

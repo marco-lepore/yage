@@ -549,8 +549,9 @@ releaseDuck();
 
 `duck` takes `attack` (default 0.05 s) and `release` (default 0.3 s) too, and
 `at` to start later. A later `duck` on the same channel replaces the rest of an
-earlier one. A rule with an unknown channel, a target that plays through its
-own source, or a value out of range throws when the plugin is created.
+earlier one. A rule throws when the engine starts if it names an unknown
+channel, has a value out of range, or would duck its own trigger: a target
+that plays through the source, or a source that plays through a target.
 `audio.getDiagnostics()` lists each target's ducks with their current gain.
 
 ## Global Mute
