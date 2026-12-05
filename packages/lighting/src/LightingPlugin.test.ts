@@ -28,7 +28,12 @@ import { LightingWorldKey, LightingWorldManagerKey } from "./types.js";
 function stubRenderTree(): SceneRenderTree {
   const container = new Container();
   return {
-    ensureLayer: () => ({ name: "lighting", space: "screen", container }),
+    ensureLayer: () => ({
+      name: "lighting",
+      space: "screen",
+      group: "world",
+      container,
+    }),
   } as unknown as SceneRenderTree;
 }
 
@@ -46,7 +51,7 @@ function stubRenderTarget(): RenderTargetHandle {
 describe("LightingPlugin", () => {
   it("registers a scoped query-only world for a scene that declares lighting", async () => {
     const { scene, context } = createMockScene();
-    Object.assign(scene, { lighting: {} });
+    Object.assign(scene, { lighting: true });
     const hooks = new SceneHookRegistry();
     context.register(SceneHookRegistryKey, hooks);
     context.register(RendererKey, {} as RendererPlugin);
@@ -107,35 +112,41 @@ describe("LightingPlugin", () => {
     plugin.onDestroy();
   });
 
-  it("lights a scene class that declares `lighting = {}` without this package's types", async () => {
-    // The editor's Play and preview scenes and the lab's scenario scene opt
-    // in exactly like this, from packages that do not import
-    // @yagejs/lighting. The assignment below stops compiling if the field the
-    // plugin reads is ever renamed.
-    class ToolScene extends Scene {
-      readonly name = "tool";
-      readonly lighting = {};
-    }
-    const contract: Pick<Scene, "lighting"> = new ToolScene();
-    const { context } = createMockScene();
-    const scene = new ToolScene();
-    scene._setContext(context);
-    const hooks = new SceneHookRegistry();
-    context.register(SceneHookRegistryKey, hooks);
-    context.register(RendererKey, {} as RendererPlugin);
-    const plugin = new LightingPlugin({
-      renderers: { none: null },
-      defaultRenderer: "none",
-    });
+  it.each([
+    ["true", true],
+    ["an options object", { renderer: "none" }],
+  ] as const)(
+    "lights a scene class whose `lighting` is %s, declared without this package's types",
+    async (_shape, declared) => {
+      // The editor's Play and preview scenes and the lab's scenario scene opt
+      // in with `readonly lighting = true`, from packages that do not import
+      // @yagejs/lighting. The assignment below stops compiling if the field
+      // the plugin reads is renamed or stops accepting either shape.
+      class ToolScene extends Scene {
+        readonly name = "tool";
+        readonly lighting = declared;
+      }
+      const contract: Pick<Scene, "lighting"> = new ToolScene();
+      const { context } = createMockScene();
+      const scene = new ToolScene();
+      scene._setContext(context);
+      const hooks = new SceneHookRegistry();
+      context.register(SceneHookRegistryKey, hooks);
+      context.register(RendererKey, {} as RendererPlugin);
+      const plugin = new LightingPlugin({
+        renderers: { none: null },
+        defaultRenderer: "none",
+      });
 
-    plugin.install(context);
-    await hooks.runBeforeEnter(scene);
+      plugin.install(context);
+      await hooks.runBeforeEnter(scene);
 
-    expect(contract.lighting).toEqual({});
-    expect(scene.tryResolveScoped(LightingWorldKey)).toBeDefined();
-    hooks.runAfterExit(scene);
-    plugin.onDestroy();
-  });
+      expect(contract.lighting).toEqual(declared);
+      expect(scene.tryResolveScoped(LightingWorldKey)).toBeDefined();
+      hooks.runAfterExit(scene);
+      plugin.onDestroy();
+    },
+  );
 
   it("reads the bounce blend again once a lost graphics context is back", () => {
     const { context } = createMockScene();
@@ -163,7 +174,7 @@ describe("LightingPlugin", () => {
 
   it("creates and destroys one custom renderer per lit scene", async () => {
     const { scene, context } = createMockScene();
-    Object.assign(scene, { lighting: {} });
+    Object.assign(scene, { lighting: true });
     const hooks = new SceneHookRegistry();
     const destroy = vi.fn();
     const backend: LightingRenderer = {
@@ -285,7 +296,7 @@ describe("LightingPlugin", () => {
 
   it("reports what drew each live scene through the Inspector", async () => {
     const { scene, context } = createMockScene("lit");
-    Object.assign(scene, { lighting: {} });
+    Object.assign(scene, { lighting: true });
     const { scene: queries } = createMockScene("queries");
     Object.assign(queries, { lighting: { renderer: "none" } });
     const hooks = new SceneHookRegistry();

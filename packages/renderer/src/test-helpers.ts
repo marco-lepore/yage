@@ -24,10 +24,7 @@ import {
   SceneRenderTreeKey,
   SceneRenderTreeProviderKey,
 } from "./SceneRenderTree.js";
-import type { EffectFactory } from "./effects/Effect.js";
-import type { EffectHandle } from "./effects/EffectHandle.js";
 import { EffectsHost } from "./effects/EffectsHost.js";
-import { fanOutHandle } from "./effects/fanOutHandle.js";
 import { attachMask } from "./masks/attachMask.js";
 import type { MaskFactory } from "./masks/MaskFactory.js";
 import type { MaskHandle } from "./masks/MaskHandle.js";
@@ -185,6 +182,12 @@ export class MockSceneRenderTreeProvider implements SceneRenderTreeProvider {
 
     const sceneFx = new EffectsHost(() => root as never, "scene", queueFactory);
     let sceneMask: MaskHandle | undefined;
+    const worldFx = new EffectsHost(
+      () => manager.worldGroup,
+      "world",
+      queueFactory,
+    );
+    let worldMask: MaskHandle | undefined;
     // Stand-in for the production Pixi `RenderLayer`: the mock containers
     // have no renderer, so membership is all a test can observe.
     const aboveNodes = new Set<MockContainer>();
@@ -220,13 +223,20 @@ export class MockSceneRenderTreeProvider implements SceneRenderTreeProvider {
       ensureLayer: (def, opts) =>
         manager.tryGet(def.name) ?? manager.createFromDef(def, opts),
       fx: sceneFx,
-      addLayerEffect<H extends EffectHandle>(
-        factory: EffectFactory<H>,
-        layers: readonly string[],
-      ): H {
-        return fanOutHandle(
-          layers.map((name) => manager.get(name).fx.addEffect(factory)),
-        );
+      world: {
+        fx: worldFx,
+        setMask(factory: MaskFactory): MaskHandle {
+          worldMask?.remove();
+          worldMask = attachMask(manager.worldGroup, factory);
+          return worldMask;
+        },
+        clearMask(): void {
+          worldMask?.remove();
+          worldMask = undefined;
+        },
+        get layers() {
+          return manager.worldLayers();
+        },
       },
       setMask(factory: MaskFactory): MaskHandle {
         sceneMask?.remove();
@@ -255,12 +265,15 @@ export class MockSceneRenderTreeProvider implements SceneRenderTreeProvider {
 
     const destroyEffects = (): void => {
       sceneFx.destroy();
+      worldFx.destroy();
       manager.destroyEffects();
     };
 
     const destroyMasks = (): void => {
       sceneMask?.remove();
+      worldMask?.remove();
       sceneMask = undefined;
+      worldMask = undefined;
       manager.destroyMasks();
     };
 

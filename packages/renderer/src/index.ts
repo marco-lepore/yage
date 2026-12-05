@@ -227,6 +227,7 @@ export type {
   OnScreenLayerDef,
   RenderTargetLayerDef,
   RenderLayerSpace,
+  LayerGroup,
   SortItem,
 } from "./LayerDef.js";
 export { ySort } from "./ySort.js";
@@ -234,6 +235,7 @@ export type {
   EnsureLayerOptions,
   SceneRenderTree,
   SceneRenderTreeProvider,
+  SceneWorldLayers,
 } from "./SceneRenderTree.js";
 export {
   SceneRenderTreeKey,

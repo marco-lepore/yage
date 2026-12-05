@@ -16,6 +16,8 @@ const { MockContainer } = vi.hoisted(() => {
     eventMode = "passive";
 
     addChild(child: MockContainer): MockContainer {
+      // As Pixi does, adding a child takes it from its previous parent.
+      child.parent?.removeChild(child);
       this.children.push(child);
       child.parent = this;
       return child;
@@ -144,16 +146,22 @@ describe("RenderLayerManager", () => {
     ).toBe(true);
   });
 
-  it("default layer container is added to root", () => {
-    expect(root.children).toHaveLength(1);
-    expect(root.children[0]).toBe(manager.defaultLayer.container);
+  it("holds the world and UI group containers under the root", () => {
+    expect(root.children).toEqual([manager.worldGroup, manager.uiGroup]);
+  });
+
+  it("puts the default layer in the world group", () => {
+    expect(manager.worldGroup.children).toEqual([
+      manager.defaultLayer.container,
+    ]);
+    expect(manager.defaultLayer.group).toBe("world");
   });
 
   it("creates named layers", () => {
-    const ui = manager.create("ui", 100);
+    const ui = manager.create("ui", 100, { space: "screen" });
     expect(ui.name).toBe("ui");
     expect(ui.order).toBe(100);
-    expect(root.children).toContain(ui.container);
+    expect(manager.uiGroup.children).toContain(ui.container);
   });
 
   it("get() returns existing layer", () => {
@@ -288,5 +296,216 @@ describe("RenderLayerManager", () => {
           .isRenderGroup,
       ).toBe(true);
     });
+  });
+});
+
+describe("RenderLayerManager groups", () => {
+  type Mock = InstanceType<typeof MockContainer>;
+
+  function setup() {
+    const root = new MockContainer();
+    root.label = "scene:test";
+    const canvasRoot = new MockContainer();
+    const manager = new RenderLayerManager(
+      root as never,
+      undefined,
+      undefined,
+      undefined,
+      canvasRoot as never,
+    );
+    return { root, manager };
+  }
+
+  function names(group: unknown): string[] {
+    return (group as Mock).children.map((child) => child.label);
+  }
+
+  /** The on-screen layers in the order the renderer draws them. */
+  function drawOrder(root: Mock): string[] {
+    return root.children.flatMap((group) =>
+      group.children.map((child) => child.label),
+    );
+  }
+
+  it("leaves a screen HUD above the world in the UI group", () => {
+    const { manager } = setup();
+    manager.createDeclared([
+      { name: "world", order: 10 },
+      { name: "hud", order: 100, space: "screen" },
+    ]);
+    expect(names(manager.worldGroup)).toEqual(["default", "world"]);
+    expect(names(manager.uiGroup)).toEqual(["hud"]);
+    expect(manager.get("hud").group).toBe("ui");
+    expect(manager.get("world").group).toBe("world");
+  });
+
+  it("puts a screen backdrop below the world into the world group without a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { manager } = setup();
+      manager.createDeclared([
+        { name: "backdrop", order: -100, space: "screen" },
+        { name: "world", order: 10 },
+      ]);
+      expect(names(manager.worldGroup)).toEqual([
+        "backdrop",
+        "default",
+        "world",
+      ]);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("makes a screen layer with group world part of the world, below a HUD above it", () => {
+    const { manager } = setup();
+    manager.createDeclared([
+      { name: "lighting", order: 900, space: "screen", group: "world" },
+      { name: "hud", order: 1000, space: "screen" },
+    ]);
+    expect(manager.get("lighting").group).toBe("world");
+    expect(manager.get("hud").group).toBe("ui");
+  });
+
+  it("keeps a world-space layer with group ui out of the world group", () => {
+    const { manager } = setup();
+    manager.createDeclared([
+      { name: "world", order: 10 },
+      { name: "damage", order: 50, group: "ui" },
+    ]);
+    expect(manager.get("damage").group).toBe("ui");
+    expect(manager.get("damage").space).toBe("world");
+    expect(names(manager.uiGroup)).toEqual(["damage"]);
+  });
+
+  it("moves a HUD into the world group when a world layer is created above it, warning once", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { manager } = setup();
+      manager.createDeclared([{ name: "hud", order: 100, space: "screen" }]);
+      expect(manager.get("hud").group).toBe("ui");
+
+      manager.create("sky", 200);
+      manager.create("clouds", 300);
+
+      expect(manager.get("hud").group).toBe("world");
+      expect(names(manager.worldGroup)).toEqual([
+        "default",
+        "hud",
+        "sky",
+        "clouds",
+      ]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(
+        /RenderLayer "hud" \(order 100, space "screen"\) draws between world layers "default" \(order 0\) and "sky" \(order 200\)/,
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("warns once for a declared screen layer between world layers", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { manager } = setup();
+      manager.createDeclared([
+        { name: "hud", order: 100, space: "screen" },
+        { name: "sky", order: 200 },
+        { name: "clouds", order: 300 },
+      ]);
+      expect(manager.get("hud").group).toBe("world");
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(/RenderLayer "hud"/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("does not warn for a screen layer with group world between world layers", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { manager } = setup();
+      manager.createDeclared([
+        { name: "fog", order: 50, space: "screen", group: "world" },
+        { name: "sky", order: 200 },
+      ]);
+      expect(manager.get("fog").group).toBe("world");
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("throws when a ui layer is declared at or below a world layer, naming both", () => {
+    const { manager } = setup();
+    expect(() =>
+      manager.createDeclared([
+        { name: "labels", order: 5, group: "ui" },
+        { name: "world", order: 10 },
+      ]),
+    ).toThrow(
+      'layer "labels" (order 5) has group "ui", but world layer "world" (order 10)',
+    );
+    // Nothing of the declaration was created.
+    expect(manager.tryGet("labels")).toBeUndefined();
+  });
+
+  it("throws when a world layer is created later above a ui layer", () => {
+    const { manager } = setup();
+    manager.create("labels", 50, { group: "ui" });
+    expect(() => manager.create("sky", 60)).toThrow(
+      'RenderLayer "sky": layer "labels" (order 50) has group "ui", but world layer "sky" (order 60)',
+    );
+    expect(manager.tryGet("sky")).toBeUndefined();
+    expect(manager.get("labels").group).toBe("ui");
+  });
+
+  it("throws for a group on a canvas or render-target layer, or an unknown group", () => {
+    const { manager } = setup();
+    expect(() =>
+      manager.create("bars", 0, { space: "canvas", group: "ui" }),
+    ).toThrow('RenderLayer "bars": a "canvas" layer draws outside');
+    expect(() =>
+      manager.create("radar", 0, {
+        group: "world",
+        renderTarget: { width: 8, height: 8 },
+      }),
+    ).toThrow('RenderLayer "radar": a render-target layer');
+    expect(() => manager.create("odd", 0, { group: "hud" as never })).toThrow(
+      'RenderLayer "odd": group must be "world" or "ui", got "hud".',
+    );
+  });
+
+  it("leaves canvas layers in neither group", () => {
+    const { manager } = setup();
+    const bars = manager.create("bars", 0, { space: "canvas" });
+    expect(bars.group).toBeUndefined();
+  });
+
+  it("draws the on-screen layers in getAll() order across both groups", () => {
+    const { root, manager } = setup();
+    manager.createDeclared([
+      { name: "hud", order: 100, space: "screen" },
+      { name: "backdrop", order: -100, space: "screen" },
+      { name: "fg", order: 20 },
+      { name: "pause", order: 200, space: "screen" },
+      { name: "bg", order: -10 },
+    ]);
+    expect(drawOrder(root)).toEqual(
+      manager.getAll().map((layer) => layer.name),
+    );
+  });
+
+  it("lists the world group's layers in draw order", () => {
+    const { manager } = setup();
+    manager.createDeclared([
+      { name: "hud", order: 100, space: "screen" },
+      { name: "bg", order: -10 },
+    ]);
+    expect(manager.worldLayers().map((layer) => layer.name)).toEqual([
+      "bg",
+      "default",
+    ]);
   });
 });

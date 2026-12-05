@@ -20,23 +20,28 @@ engine.use(
 );
 ```
 
-Lighting is opt-in per scene. A scene is lit only when it declares `lighting`;
-`{}` lights it with the plugin's `defaultRenderer`:
+Lighting is opt-in per scene. A scene is lit only when it declares `lighting`:
+`true` lights it with the plugin's `defaultRenderer` and `bounce`, and a
+`SceneLightingOptions` object (`{ renderer?, bounce? }`, below) overrides
+either:
 
 ```ts
 import { Scene } from "@yagejs/core";
 
 class CaveScene extends Scene {
   readonly name = "cave";
-  readonly lighting = {};
+  readonly lighting = true;
 }
 ```
+
+Any other value (`false`, `null`, a string) throws when the scene enters:
+`Scene "<name>" lighting: expected true or an options object, got false.`
 
 A scene without `lighting` (a HUD, a pause menu, the `DebugPlugin` overlay) gets
 no lighting world and no renderer, so a `transparentBelow` scene drawn over a
 lit one never darkens it. Lights, occluders and queries are unavailable there:
 adding a `LightSource` or `LightOccluder`, or resolving `LightingWorldKey`,
-throws a "not registered" error whose hint says to declare `lighting`.
+throws a "not registered" error whose hint says to declare `readonly lighting = true`.
 `LightingWorldManager.getWorld(scene)` and `getOrCreateWorld(scene)` return `undefined` for such a scene.
 
 The default `OverlayLightingRenderer` draws a half-resolution light buffer on
@@ -44,7 +49,10 @@ a screen-space `"lighting"` layer at order `900`. It multiplies ambient colour
 and soft radial lights over the scene. A light is drawn only where no occluder
 stands between it and the surface. A light with a cone is drawn as a pie
 slice. Coloured lights tint the surfaces they reach. UI on the conventional
-order `1000` remains above the lighting layer.
+order `1000` remains above the lighting layer. The layer is created with
+`group: "world"`, so `tree.world.fx` / `tree.world.setMask` cover the light;
+a scene that declares the lighting layer itself must declare it
+`group: "world"`, or the renderer throws naming the layer.
 
 The overlay draws hard shadow edges whatever a light's `size` says, and a hard
 cone edge whatever its `softness` says. With neither set, the drawn picture is
@@ -577,7 +585,13 @@ const composited: LightingRendererFactory = ({
   const lightContainer = new Container();
   const layer = scene
     .use(SceneRenderTreeKey)
-    .ensureLayer({ name: "lighting", order: 900, space: "screen" });
+    // group "world": world-scope effects cover the light, not the HUD above it.
+    .ensureLayer({
+      name: "lighting",
+      order: 900,
+      space: "screen",
+      group: "world",
+    });
 
   const composite = new LightingComposite(renderer, {
     world, // reports the drawn bounce blend to the diagnostics

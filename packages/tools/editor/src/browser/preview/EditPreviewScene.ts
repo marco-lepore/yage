@@ -58,7 +58,7 @@ export class EditPreviewScene extends Scene {
    * installed, so placements whose sprites use lit materials can be drawn.
    * Ignored without the plugin.
    */
-  readonly lighting = {};
+  readonly lighting = true;
   private editorCamera: CameraEntity | undefined;
 
   onEnter(): void {

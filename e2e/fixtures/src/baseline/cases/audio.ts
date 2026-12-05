@@ -12,6 +12,7 @@ import type {
   AudioManager,
   OfflineAudioOptions,
 } from "@yagejs/audio";
+import type { BaselineScene } from "../cases.js";
 import { CaseProbe } from "../probe.js";
 import type { CaseReading } from "../probe.js";
 
@@ -240,6 +241,12 @@ export class AudioProbe extends CaseProbe {
       this.refusal = (error as Error).message;
     }
     this.done = true;
+    // The offline renders take a few seconds on a slow machine, so only a
+    // page that reads them asks for them (the `audioMix` launch flag).
+    if (!(this.scene as BaselineScene).audioMix) {
+      this.mixDone = true;
+      return;
+    }
     measureMixFeatures().then(
       (mix) => {
         this.mix = mix;

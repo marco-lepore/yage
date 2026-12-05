@@ -27,7 +27,7 @@ export class PlayScene extends Scene {
    * installed, so the level's lights draw and answer queries. Ignored without
    * the plugin.
    */
-  readonly lighting = {};
+  readonly lighting = true;
   /** The layers the level is authored against, from the editor's config. */
   readonly layers: readonly LayerDef[];
 

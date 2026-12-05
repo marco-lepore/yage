@@ -25,9 +25,9 @@ query)`). `query.toArray()` allocates a fresh array snapshot on every call —
 Screen-space filters from `@yagejs/effects` run every frame on the GPU. Attach an
 effect at the narrowest scope that covers what you need — a content layer such as
 `tree.get("world").fx`, not the whole scene — so you neither pay for pixels you
-don't want processed nor post-process the HUD. `tree.addLayerEffect(factory, layers)`
-covers several layers with one handle but still runs one filter pass per listed
-layer. See the effects doc for scope options.
+don't want processed nor post-process the HUD. For a look over every world layer
+but not the HUD, `tree.world.fx` puts one filter on the scene's world group: one
+pass however many layers it holds. See the effects doc for scope options.
 
 ## Debug tooling cost
 
