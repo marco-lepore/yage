@@ -1,6 +1,6 @@
 # @yagejs/effects
 
-Depends on `@yagejs/core` (peer), `@yagejs/renderer` (peer), `pixi.js` (peer), `pixi-filters`. Built-in visual-effect presets added via `.fx.addEffect` at any of the four scopes (component / layer / scene / screen). Each preset uses `defineEffect` to provide a named factory with typed options.
+Depends on `@yagejs/core` (peer), `@yagejs/renderer` (peer), `pixi.js` (peer), `pixi-filters`. Built-in visual-effect presets added via `.fx.addEffect` at any of the five scopes (component / layer / world / scene / screen). Each preset uses `defineEffect` to provide a named factory with typed options.
 
 ## Setup
 
@@ -89,8 +89,8 @@ The public handle controls an effect's strength three ways. `setIntensity(value)
 Four presets work best at scene scope (or higher) rather than on a single component:
 
 - `godRay` — its alpha-aware fragment shader treats fully transparent host pixels as black, so on a per-component sprite the rays render against a black box. At scene scope, the layer rasterizes alpha=1 across the visible area, and the rays blend into the world as intended.
-- `bulgePinch` — distortion samples outside the host's bounding rect, so a sprite-scoped bulge clips at the sprite edges. Apply at scene/layer scope so the lens has room to bend pixels around its `radius`.
-- `shockwave` — the ring travels between `center` and the host's bounds and is naturally clipped there, so a component-scoped shockwave on a small sprite looks like a tiny "bump" rather than a ring. Scene scope makes `trigger(heroX, heroY)` line up with the entity's transform.
+- `bulgePinch` — distortion samples outside the host's bounding rect, so a sprite-scoped bulge clips at the sprite edges. Apply at world, scene or layer scope so the lens has room to bend pixels around its `radius`.
+- `shockwave` — the ring travels between `center` and the host's bounds and is naturally clipped there, so a component-scoped shockwave on a small sprite looks like a tiny "bump" rather than a ring. World or scene scope makes `trigger(heroX, heroY)` line up with the entity's transform; world scope keeps the HUD out of the ring.
 - `implosion` — inward displacement samples beyond the output pixel. A small component host clips the warped image at its own bounds, while a layer or scene gives the distortion room around its center.
 
 The `examples/src/effects-showcase/controls.ts` demo sets up `godRay`, `bulgePinch`, and `shockwave` at scene scope — copy that as the worked-out reference.
@@ -103,22 +103,18 @@ import { SceneRenderTreeKey, SpriteComponent } from "@yagejs/renderer";
 
 const tree = this.use(SceneRenderTreeKey);
 
-// 1. Name the layers it covers. One handle, one filter pass per listed
-//    layer — three layers cost three fullscreen passes per frame.
-const grade = tree.addLayerEffect(colorGrade({ preset: "night" }), [
-  "background",
-  "world",
-  "props",
-]);
-grade.fadeOut(1); // fans out to all three
+// 1. World scope: every layer of the scene's world group, never the UI
+//    group above it. One filter on one container, so one pass.
+const grade = tree.world.fx.addEffect(colorGrade({ preset: "night" }));
+grade.fadeOut(1);
 
-// 2. Lift one visual out of every layer- and scene-scope effect.
+// 2. Lift one visual out of every layer-, world- and scene-scope effect.
 entity.add(
   new SpriteComponent({ texture: "cursor", renderAboveEffects: true }),
 );
 ```
 
-`renderAboveEffects` draws the visual after the scene's layers while its logical parent still drives position, alpha, visibility, and camera. It escapes layer and scene filters, `layer.setMask`, `tree.setMask`, and the `irisReveal` / `chessboard` transition masks — during those reveals the visual shows at once. A screen-scope effect still covers it. Hit testing follows the logical tree, so a UI element drawn under it still receives the pointer first. Toggle it at runtime with `sprite.renderAboveEffects = false`. On a `SortGroupComponent` the flag applies to the component's own render object; the group's container is not lifted. A layer declared with `isRenderGroup: true` is unsupported for lifted visuals (a Pixi restriction).
+`renderAboveEffects` draws the visual after the scene's layers while its logical parent still drives position, alpha, visibility, and camera. It escapes layer, world and scene filters, `layer.setMask`, `tree.world.setMask`, `tree.setMask`, and the `irisReveal` / `chessboard` transition masks — during those reveals the visual shows at once. A screen-scope effect still covers it. Hit testing follows the logical tree, so a UI element drawn under it still receives the pointer first. Toggle it at runtime with `sprite.renderAboveEffects = false`. On a `SortGroupComponent` the flag applies to the component's own render object; the group's container is not lifted. A layer declared with `isRenderGroup: true` is unsupported for lifted visuals (a Pixi restriction).
 
 ### What a layer-scope filter's input frame covers
 

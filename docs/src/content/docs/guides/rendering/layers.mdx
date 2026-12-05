@@ -90,6 +90,25 @@ guide](/guides/ui/#layer-space-and-positioning) for how
 `UISurface`/`UIRoot` pick between viewport-anchored and Transform-pinned
 positioning.
 
+## World and UI groups
+
+Each scene splits its on-screen layers into two groups: the world picture
+and the UI drawn over it. `tree.world.fx` and `tree.world.setMask` cover
+the world group and leave the UI group alone, so a night grade or a blur
+keeps the HUD sharp.
+
+Every layer at or below the topmost world layer is in the world group,
+and every layer above it is in the UI group. A world layer is one with
+`space: "world"`, or one declared with `group: "world"`. With no `group`
+set, a screen-space backdrop below the world joins the world group and a
+screen-space HUD above it is UI. Set `group: "world"` on a screen-space
+layer that belongs to the picture, such as fog, and `group: "ui"` on a
+world-space layer that must stay crisp, such as floating damage numbers.
+A `"ui"` layer must draw above every world layer, or creating it throws.
+`layer.group` reports where a layer ended up. The full rules and an
+example are in [Effects on the world, not the
+HUD](/guides/rendering/effects/#effects-on-the-world-not-the-hud).
+
 ## Automatically created layers
 
 Plugins and addon presenters can create missing layers with

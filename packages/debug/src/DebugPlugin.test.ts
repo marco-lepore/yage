@@ -272,7 +272,12 @@ function createContext() {
         addEffect: vi.fn(() => ({}) as never),
         findEffect: vi.fn(() => null),
       } as never,
-      addLayerEffect: vi.fn(() => ({}) as never),
+      world: {
+        fx: {} as never,
+        setMask: vi.fn(() => ({}) as never),
+        clearMask: vi.fn(),
+        layers: [],
+      },
       setMask: vi.fn(() => ({}) as never),
       clearMask: vi.fn(),
       setTransitionMask: vi.fn(() => ({}) as never),

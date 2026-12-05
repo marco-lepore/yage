@@ -699,7 +699,9 @@ export declare function setupGameContainer(
    for static instructions and controls only. **Game state and gameplay feedback
    (score, win/lose banners, toasts) render in-canvas**, not in DOM overlays. Use
    a screen-space layer (`{ name: "hud", order: 1000, space: "screen" }`) plus
-   `TextComponent`s, as `src/platformer/hud.ts` does.
+   `TextComponent`s, as `src/platformer/hud.ts` does. Keep the HUD in the
+   same scene: a HUD layer above the world layers lands in the scene's UI
+   group, so `tree.world.fx` grades or blurs the world without touching it.
 3. Add an entry to `examples/src/catalog.ts`: title, one-line summary,
    section, the packages it uses beyond `core` and `renderer`, any addons, and
    the yage.dev guide it matches. The index (`examples/index.html`) builds its

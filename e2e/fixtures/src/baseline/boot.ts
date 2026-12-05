@@ -91,6 +91,19 @@ function activeWhenUnfocused(search: string): boolean {
   );
 }
 
+/**
+ * Whether an `audioMix` launch flag asks the audio case to measure the mix
+ * features with offline renders.
+ */
+function audioMixOption(search: string): boolean {
+  const requested = new URLSearchParams(search).get("audioMix");
+  if (requested === null || requested === "") return false;
+  if (requested === "1") return true;
+  throw new Error(
+    `Baseline: unknown audioMix ${JSON.stringify(requested)}. Known values: 1.`,
+  );
+}
+
 /** The bounce a `bounce` launch flag asks for, or `undefined` for none. */
 function bounceOption(search: string): BounceLightOptions | undefined {
   const requested = new URLSearchParams(search).get("bounce");
@@ -131,6 +144,7 @@ export async function bootBaseline(
   const bounce = bounceOption(search);
   const lock = orientationLock(search);
   const unfocused = activeWhenUnfocused(search);
+  const audioMix = audioMixOption(search);
 
   let testProfile: TestProfile | undefined;
   if (import.meta.env.MODE !== "release") {
@@ -175,7 +189,7 @@ export async function bootBaseline(
   if (unfocused) engine.host.activeWhenUnfocused = true;
 
   await engine.start();
-  const scene = new BaselineScene(cases);
+  const scene = new BaselineScene(cases, audioMix);
   // The extension is published before the scene enters, so a case that
   // throws in its setup still leaves a driver a reading to pull.
   const startReporting = testProfile?.installTestProfile(

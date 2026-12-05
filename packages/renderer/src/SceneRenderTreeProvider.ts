@@ -5,14 +5,12 @@ import type { LayerDef } from "./LayerDef.js";
 import type {
   SceneRenderTree,
   SceneRenderTreeProvider,
+  SceneWorldLayers,
   EnsureLayerOptions,
 } from "./SceneRenderTree.js";
 import { RenderLayerManager, layerDefToOptions } from "./RenderLayer.js";
 import type { EffectQueueFactory, RenderLayer } from "./RenderLayer.js";
-import type { EffectFactory } from "./effects/Effect.js";
-import type { EffectHandle } from "./effects/EffectHandle.js";
 import { EffectsHost } from "./effects/EffectsHost.js";
-import { fanOutHandle } from "./effects/fanOutHandle.js";
 import { attachMask, createMask } from "./masks/attachMask.js";
 import type { SuspendableMask } from "./masks/attachMask.js";
 import type { MaskFactory } from "./masks/MaskFactory.js";
@@ -38,13 +36,48 @@ interface SceneEntry {
   tree: SceneRenderTreeImpl;
 }
 
+/** The world group of one scene: its effects host, mask and layers. */
+class SceneWorldLayersImpl implements SceneWorldLayers {
+  readonly fx: EffectsHost;
+  private _mask: MaskHandle | undefined;
+
+  constructor(
+    private readonly manager: RenderLayerManager,
+    queueFactory?: EffectQueueFactory,
+  ) {
+    this.fx = new EffectsHost(
+      () => this.manager.worldGroup,
+      "world",
+      queueFactory,
+    );
+  }
+
+  get layers(): readonly RenderLayer[] {
+    return this.manager.worldLayers();
+  }
+
+  setMask(factory: MaskFactory): MaskHandle {
+    this._mask?.remove();
+    this._mask = attachMask(this.manager.worldGroup, factory);
+    return this._mask;
+  }
+
+  clearMask(): void {
+    this._mask?.remove();
+    this._mask = undefined;
+  }
+}
+
 class SceneRenderTreeImpl implements SceneRenderTree {
   readonly fx: EffectsHost;
+  readonly world: SceneWorldLayersImpl;
   private _mask: SuspendableMask | undefined;
   /** The transition mask that has set `_mask` aside, if any. */
   private _transitionMask: MaskHandle | undefined;
   private readonly _offset = { x: 0, y: 0 };
   private readonly warnedOrders = new Map<string, Set<number>>();
+  /** Layer name and requested group pairs `ensureLayer` already warned about. */
+  private readonly warnedGroups = new Set<string>();
   /**
    * Pixi render layer holding the nodes drawn after this scene's layers.
    * Built on the first `renderAboveEffects` call.
@@ -76,6 +109,7 @@ class SceneRenderTreeImpl implements SceneRenderTree {
     private readonly bakeTexture?: TextureBaker,
   ) {
     this.fx = new EffectsHost(() => this.root, "scene", queueFactory);
+    this.world = new SceneWorldLayersImpl(manager, queueFactory);
   }
 
   /** Textures baked through {@link createTexture} and not yet destroyed. */
@@ -184,42 +218,20 @@ class SceneRenderTreeImpl implements SceneRenderTree {
         );
       }
     }
+    const group = def.group ?? opts?.group;
+    if (isDev() && group !== undefined && existing.group !== group) {
+      const key = `${def.name}\u0000${group}`;
+      if (!this.warnedGroups.has(key)) {
+        this.warnedGroups.add(key);
+        devWarn(
+          `SceneRenderTree.ensureLayer: layer "${def.name}" is in group ` +
+            `"${existing.group ?? "none"}"; requested "${group}". The ` +
+            `existing layer is kept as it is: declare it with group: ` +
+            `"${group}" if it belongs there.`,
+        );
+      }
+    }
     return existing;
-  }
-
-  addLayerEffect<H extends EffectHandle>(
-    factory: EffectFactory<H>,
-    layers: readonly string[],
-  ): H {
-    if (layers.length === 0) {
-      throw new Error(
-        "SceneRenderTree.addLayerEffect: layers must name at least one layer, got [].",
-      );
-    }
-    // Resolve every name before attaching anything, so an unknown name
-    // leaves no half-applied effect behind.
-    const targets: RenderLayer[] = [];
-    for (const name of layers) {
-      if (targets.some((t) => t.name === name)) {
-        throw new Error(
-          `SceneRenderTree.addLayerEffect: layer "${name}" is listed twice; ` +
-            `each layer gets one filter pass.`,
-        );
-      }
-      const layer = this.manager.tryGet(name);
-      if (!layer) {
-        const declared = this.manager
-          .getAll()
-          .map((l) => l.name)
-          .join(", ");
-        throw new Error(
-          `SceneRenderTree.addLayerEffect: unknown layer "${name}". ` +
-            `Declared layers: ${declared}.`,
-        );
-      }
-      targets.push(layer);
-    }
-    return fanOutHandle(targets.map((layer) => layer.fx.addEffect(factory)));
   }
 
   setMask(factory: MaskFactory): MaskHandle {
@@ -370,10 +382,12 @@ function isUnder(node: DisplayContainer, ancestor: DisplayContainer): boolean {
  * ```
  * app.stage                  // identity
  *  ├── _worldRoot           // fit transform lives here
- *  │    ├── scene A root
- *  │    │    ├── layer "bg" (order -10)
- *  │    │    ├── layer "world" (order 0)
- *  │    │    └── layer "hud" (order 100)
+ *  │    ├── scene A root    // tree.fx, tree.setMask
+ *  │    │    ├── world group  // tree.world.fx, tree.world.setMask
+ *  │    │    │    ├── layer "bg" (order -10)
+ *  │    │    │    └── layer "world" (order 0)
+ *  │    │    └── ui group
+ *  │    │         └── layer "hud" (order 100, space "screen")
  *  │    └── scene B root
  *  │         └── ...
  *  └── _canvasRoot          // canvas pixels, no fit, no letterbox clip
@@ -447,14 +461,9 @@ export class SceneRenderTreeProviderImpl implements SceneRenderTreeProvider {
       this.renderTargets,
     );
 
-    // Check every declaration before any layer allocates a texture or
+    // Checks every declaration before any layer allocates a texture or
     // registers a key, and before the roots join the stage.
-    manager.assertCanCreate(layers);
-    for (const def of layers) {
-      if (manager.tryGet(def.name)) continue;
-      warnUiLayerShadow(def);
-      manager.createFromDef(def);
-    }
+    manager.createDeclared(layers, warnUiLayerShadow);
     this.stage.addChild(root);
     if (canvasRoot) this.canvasStage?.addChild(canvasRoot);
 
@@ -478,6 +487,8 @@ export class SceneRenderTreeProviderImpl implements SceneRenderTreeProvider {
     // via root.destroy({ children: true })).
     entry.tree.fx.destroy();
     entry.tree._destroyMask();
+    entry.tree.world.fx.destroy();
+    entry.tree.world.clearMask();
     entry.manager.destroyEffects();
     entry.manager.destroyMasks();
     const released = entry.manager.destroyRenderTargets();

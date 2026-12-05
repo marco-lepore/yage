@@ -134,10 +134,15 @@ export function createParticlesTestContext(): ParticlesTestContext {
       },
       findEffect: () => null,
     } as never,
-    addLayerEffect: () => {
-      throw new Error(
-        "Particles test-helpers tree does not support addLayerEffect.",
-      );
+    world: {
+      get fx(): never {
+        throw new Error("This test tree does not support world effects.");
+      },
+      setMask: () => {
+        throw new Error("This test tree does not support world masks.");
+      },
+      clearMask: () => {},
+      layers: [],
     },
     setMask: () => {
       throw new Error("Particles test-helpers tree does not support setMask.");
