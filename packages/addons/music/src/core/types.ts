@@ -36,8 +36,11 @@ export interface MusicVoicing {
    */
   humanize?: number;
 }
-/** One layer of a pattern song: a source played at the track's notes. */
-export interface MusicTrack extends MusicVoicing {
+/**
+ * One layer of a pattern song: a source played at the track's notes. Its
+ * gain, parameter and fade fields work as a `MusicLayer`'s.
+ */
+export interface MusicTrack extends MusicVoicing, MusicLayer {
   /** Recorded or registered sound the notes play. */
   source: SoundRef;
   /** Notes inside one pattern; the pattern repeats. */
@@ -48,12 +51,6 @@ export interface MusicTrack extends MusicVoicing {
    * else 60.
    */
   rootNote?: number;
-  /** Linear gain of the track's layer, 0..1. Default 1. */
-  gain?: number;
-  /** Named 0..1 gameplay parameter controlling this layer. Defaults to 0. */
-  parameter?: string;
-  /** Parameter endpoints for silent and full gain. Default [0, 1]. */
-  parameterRange?: readonly [number, number];
 }
 /** One recording of an instrument. */
 export interface MusicSample {
@@ -90,6 +87,24 @@ export interface MusicLayer {
   parameter?: string;
   /** Parameter endpoints for silent and full gain. Default [0, 1]. */
   parameterRange?: readonly [number, number];
+  /**
+   * Parameter value, 0..1, at which a silent layer comes in. Requires `off`.
+   * With `on` and `off` the layer plays at full `gain` (or along
+   * `parameterRange`, when set) until the parameter falls below `off`.
+   */
+  on?: number;
+  /** Parameter value below which a playing layer leaves, 0..`on`. Requires `on`. */
+  off?: number;
+  /** Quarter-note beats a layer takes to come in, 0–64. Default 1. */
+  fadeIn?: number;
+  /** Quarter-note beats a layer takes to leave, 0–64. Default two bars. */
+  fadeOut?: number;
+  /**
+   * How a playing layer moves to another audible gain: `"beat"` over one beat,
+   * `"fade"` like coming in (a rise, over `fadeIn`) or leaving (a fall, over
+   * `fadeOut`). Default `"fade"`.
+   */
+  move?: "beat" | "fade";
 }
 /** A chord that holds from `beat` until the next chord. */
 export interface MusicHarmony {
@@ -100,6 +115,22 @@ export interface MusicHarmony {
   beat: number;
   /** MIDI pitches. Cues can choose the nearest chord tone. */
   chord: readonly number[];
+  /** Pitch class of the chord's root, 0–11 (C = 0). Default: the lowest chord tone's. */
+  root?: number;
+  /**
+   * Pitch class of the key from this chord on, 0–11 (C = 0). It holds until a
+   * later entry sets another; `MusicPlayer.keyAt` reports it.
+   */
+  key?: number;
+}
+/** The harmony at one time, as `phrase` passes it to a note function. */
+export interface MusicChordState {
+  /** MIDI pitches; empty without harmony. */
+  chord: readonly number[];
+  /** Pitch class of the root, or null without harmony. */
+  root: number | null;
+  /** Pitch class of the key, or null when no harmony entry has set one. */
+  key: number | null;
 }
 /** One note of an arranged bar. */
 export interface MusicBarNote extends MusicNote {
@@ -277,6 +308,62 @@ export interface MusicPlan {
   notes: readonly MusicPlannedNote[];
   /** Seconds from the song start to the end of the last bar. */
   duration: number;
+}
+/** A phrase's notes: beats count from the phrase start. */
+export type MusicPhraseNotes =
+  | readonly MusicBarNote[]
+  | ((
+      harmony: MusicChordState,
+      secondsPerBeat: number,
+    ) => readonly MusicBarNote[]);
+/** Options for `MusicPlayer.phrase`. */
+export interface MusicPhraseOptions {
+  /** Quarter-note grid of the song the phrase starts on. Default 1. */
+  grid?: number;
+  /** Channel the notes play through. Default: the player's channel. */
+  channel?: string;
+  /**
+   * Instruments the notes name. Default: the playing song's instruments (a
+   * pattern song's tracks).
+   */
+  instruments?: Readonly<Record<string, MusicInstrument>>;
+  /** Tempo with no song playing, 20–400. Default 120. */
+  bpm?: number;
+  /** Harmony with no song playing: chord, and optional root and key pitch classes. */
+  harmony?: Omit<MusicHarmony, "beat">;
+  /**
+   * Lower the playing song while the phrase sounds: `audio.duck` on the
+   * song's channel, or on `target`, held for the phrase's length.
+   */
+  duck?: {
+    /** How far to lower, −60 to 0 dB. */
+    amountDb: number;
+    /** Seconds to reach the level. Default 0.05. */
+    attack?: number;
+    /** Seconds to recover. Default 0.3. */
+    release?: number;
+    /** Channel to duck. Default: the playing song's channel. */
+    target?: string;
+  };
+}
+/** A phrase booked by `MusicPlayer.phrase`. */
+export interface MusicPhrase {
+  /** Absolute audio time the phrase starts. */
+  at: number;
+  /** Seconds from `at` to the end of the last note's release. */
+  duration: number;
+  /** Stop the phrase's notes. */
+  stop(): void;
+}
+/** Options for `MusicPlayer.position`. */
+export interface MusicPositionOptions {
+  /** Audio time to read. Default now. */
+  time?: number;
+  /**
+   * Report what the player hears: the position `audio.outputLatency` seconds
+   * earlier. Use it to line visuals up with the beat. Default false.
+   */
+  audible?: boolean;
 }
 /** Options for `MusicPlayer.play`. */
 export interface MusicPlayOptions {

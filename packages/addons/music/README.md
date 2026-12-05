@@ -2,7 +2,8 @@
 
 Adaptive music through YAGE audio: repeating patterns or songs arranged bar by
 bar, multi-sample instruments, arbitrary meter, swing, parameter-controlled
-layers, quantized transitions and harmony-following cues.
+layers that come in on the beat, quantized transitions, phrases and
+harmony-following cues.
 Recorded and synthesized samples share the same playback path.
 
 ```sh

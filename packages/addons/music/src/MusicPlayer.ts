@@ -2,16 +2,29 @@ import { AudioTimeline } from "@yagejs/audio";
 import type { AudioManager, SoundHandle, SoundRef } from "@yagejs/audio";
 import { ErrorBoundary, Logger } from "@yagejs/core";
 import {
+  compileInstrument,
   compileSong,
   finite,
+  musicLayerActive,
   musicLayerGain,
+  musicLayerLevel,
+  musicLayerQuantized,
+  validateHarmony,
   validateMusicOptions,
+  validateNote,
+  type CompiledInstrument,
   type CompiledSong,
   type ValidBar,
 } from "./core/score.js";
-import { MusicPlanner } from "./core/plan.js";
+import { MusicPlanner, MusicVoicer, musicChordState } from "./core/plan.js";
 import type {
+  MusicBarNote,
+  MusicChordState,
   MusicCueOptions,
+  MusicPhrase,
+  MusicPhraseNotes,
+  MusicPhraseOptions,
+  MusicPositionOptions,
   MusicDiagnostics,
   MusicLayer,
   MusicOptions,
@@ -33,6 +46,10 @@ interface Session {
   booked: Set<number>;
   /** Bars whose sends are applied. */
   sent: number;
+  /** Beat-quantized layers: whether each plays and the gain it moves to. */
+  quantized: Record<string, { active: boolean; level: number }>;
+  /** The next beat line, from the song start, the quantized layers read. */
+  layerBeat: number;
   end: number;
   removeAt: number;
 }
@@ -56,6 +73,8 @@ export class MusicPlayer {
   private scheduled = 0;
   private dropped = 0;
   private transitionCount = 0;
+  /** Phrases that may still sound; `dispose` stops them. */
+  private readonly phrases = new Set<{ end: number; handles: SoundHandle[] }>();
   constructor(
     private readonly audio: AudioManager,
     private readonly options: MusicOptions = {},
@@ -181,7 +200,8 @@ export class MusicPlayer {
     for (const session of this.sessions)
       for (const [id, layer] of Object.entries(session.score.layers))
         if (layer.parameter === name)
-          this.applyParameter(session.layers[id]!, layer);
+          if (!musicLayerQuantized(layer))
+            this.applyParameter(session.layers[id]!, layer);
   }
   private get controlTime(): number {
     return this.pauseTime ?? this.audio.currentTime;
@@ -295,8 +315,18 @@ export class MusicPlayer {
       return session.start + planner.timeOfBeat(line);
     });
   }
-  /** Musical position at `time`, or null before a song starts. Frozen while paused. */
-  position(time = this.audio.currentTime): MusicPosition | null {
+  /**
+   * Musical position at `time` (default now), or null before a song starts.
+   * Frozen while paused. With `{ audible: true }` it is the position the
+   * player hears: `audio.outputLatency` seconds earlier.
+   */
+  position(time?: number): MusicPosition | null;
+  position(options: MusicPositionOptions): MusicPosition | null;
+  position(input?: number | MusicPositionOptions): MusicPosition | null {
+    const options = typeof input === "number" ? { time: input } : (input ?? {});
+    const time =
+      (options.time ?? this.audio.currentTime) -
+      (options.audible ? this.audio.outputLatency : 0);
     const t = this.pauseTime ?? time;
     const session = this.current(t);
     if (!session) return null;
@@ -315,13 +345,164 @@ export class MusicPlayer {
   }
   /** The chord at `time`, as MIDI pitches. Empty without harmony. */
   harmonyAt(time = this.audio.currentTime): readonly number[] {
+    return [...this.chordAt(time).chord];
+  }
+  /**
+   * The key at `time` (default now) as a pitch class, 0–11 (C = 0): the
+   * `key` of the latest harmony entry that set one. Null without a song or
+   * before any entry sets a key.
+   */
+  keyAt(time = this.audio.currentTime): number | null {
+    return this.chordAt(time).key;
+  }
+  private chordAt(time: number): MusicChordState {
     const session = this.current(time) ?? this.sessions[0];
-    if (!session) return [];
-    return [
-      ...this.planned(session, (planner) =>
-        planner.harmonyAt(time - session.start),
-      ),
-    ];
+    if (!session) return { chord: [], root: null, key: null };
+    return this.planned(session, (planner) =>
+      planner.harmonyAt(time - session.start),
+    );
+  }
+  /**
+   * Play a short phrase, such as a stinger, on the next `grid` line of the
+   * playing song (default every beat), at the song's tempo. `notes` is a list
+   * or a function of the harmony and seconds per beat at the phrase start;
+   * beats count from the phrase start. With no song playing it starts after
+   * the lookahead, at `options.bpm` over `options.harmony`. `duck` lowers the
+   * song while the phrase sounds. Throws for invalid notes or options, an
+   * unknown instrument, or while paused, before booking anything.
+   */
+  phrase(
+    notes: MusicPhraseNotes,
+    options: MusicPhraseOptions = {},
+  ): MusicPhrase {
+    this.assertActive();
+    if (this.pauseTime !== undefined)
+      throw new Error("MusicPlayer.phrase: resume music before a phrase.");
+    const method = "MusicPlayer.phrase";
+    finite(`${method}.grid`, options.grid ?? 1, 1 / 128, 1024);
+    finite(`${method}.bpm`, options.bpm ?? 120, 20, 400);
+    const fallback = options.harmony
+      ? validateHarmony(
+          `${method}.harmony`,
+          [{ ...options.harmony, beat: 0 }],
+          1,
+          "phrase",
+        )[0]
+      : undefined;
+    if (options.duck) {
+      finite(`${method}.duck.amountDb`, options.duck.amountDb, -60, 0);
+      finite(`${method}.duck.attack`, options.duck.attack ?? 0.05, 0, 30);
+      finite(`${method}.duck.release`, options.duck.release ?? 0.3, 0, 30);
+      const target = options.duck.target;
+      if (
+        target !== undefined &&
+        !this.audio.getChannelNames().includes(target)
+      )
+        throw new Error(`${method}.duck: unknown channel "${target}".`);
+    }
+    let instruments: CompiledSong["instruments"];
+    if (options.instruments) {
+      const compiled: Record<string, CompiledInstrument> = {};
+      for (const [name, instrument] of Object.entries(options.instruments)) {
+        compiled[name] = compileInstrument(`${method} ${name}`, instrument);
+        for (const { source } of instrument.samples)
+          if (!this.audio.hasSound(source))
+            throw new Error(
+              `${method} ${name}: missing sound "${typeof source === "string" ? source : source.path}".`,
+            );
+      }
+      instruments = compiled;
+    } else {
+      const song = this.sessions.at(-1);
+      if (!song)
+        throw new Error(
+          `${method}: pass instruments, or play a song whose instruments it uses.`,
+        );
+      instruments = song.score.instruments;
+    }
+    let at = this.audio.currentTime + this.audio.lookahead;
+    let owner: Session | undefined;
+    let secondsPerBeat = 60 / (options.bpm ?? 120);
+    let harmony = musicChordState(fallback, null);
+    if (this.sessions.length) {
+      at = this.quantize(options.grid ?? 1, at);
+      const session = this.current(at) ?? this.sessions.at(-1)!;
+      const bar = this.planned(session, (p) => p.barAt(at - session.start));
+      secondsPerBeat = 60 / bar.bpm;
+      harmony = this.chordAt(at);
+      owner = session;
+    }
+    const list =
+      typeof notes === "function" ? notes(harmony, secondsPerBeat) : notes;
+    if (!Array.isArray(list))
+      throw new Error(`${method}: notes must be an array.`);
+    list.forEach((note: MusicBarNote, i) => {
+      const label = `${method}.notes[${i}]`;
+      finite(`${label}.beat`, note.beat, 0, 1024);
+      if (!Object.hasOwn(instruments, note.instrument))
+        throw new Error(`${label}: unknown instrument "${note.instrument}".`);
+      validateNote(label, note);
+    });
+    const voicer = new MusicVoicer(
+      instruments,
+      (source) => this.audio.getSoundMetadata(source)?.rootNote,
+    );
+    const channel = options.channel ?? this.options.channel ?? "music";
+    const handles: SoundHandle[] = [];
+    let end = at;
+    for (const note of [...list].sort((a, b) => a.beat - b.beat)) {
+      const voiced = voicer.voice(
+        note,
+        at + note.beat * secondsPerBeat,
+        secondsPerBeat,
+        note.velocity ?? 1,
+      );
+      const handle = this.audio.play(voiced.source, {
+        channel,
+        at: voiced.time,
+        volume: voiced.volume,
+        pan: voiced.pan,
+        speed: voiced.speed,
+        loop: voiced.loop,
+      });
+      if (voiced.bend)
+        handle.setSpeed(voiced.bend.speed, {
+          at: voiced.bend.at,
+          duration: voiced.bend.duration,
+        });
+      handle.release({ at: voiced.releaseAt, duration: voiced.release });
+      handles.push(handle);
+      end = Math.max(end, voiced.releaseAt + voiced.release);
+    }
+    if (options.duck) {
+      const targets = options.duck.target
+        ? [options.duck.target]
+        : owner
+          ? [owner.channel]
+          : [];
+      const attack = options.duck.attack ?? 0.05;
+      for (const target of targets)
+        this.audio.duck(target, {
+          amountDb: options.duck.amountDb,
+          at,
+          attack,
+          hold: Math.max(0, end - at - attack),
+          release: options.duck.release ?? 0.3,
+        });
+    }
+    const now = this.audio.currentTime;
+    for (const phrase of this.phrases)
+      if (phrase.end < now) this.phrases.delete(phrase);
+    const entry = { end, handles };
+    this.phrases.add(entry);
+    return {
+      at,
+      duration: end - at,
+      stop: () => {
+        for (const handle of handles) handle.stop();
+        this.phrases.delete(entry);
+      },
+    };
   }
   /** Stop the sounding and booked notes and hold the beat until `resume()`. */
   pause(): void {
@@ -374,6 +555,9 @@ export class MusicPlayer {
   dispose(): void {
     if (this.disposed) return;
     this.stop();
+    for (const phrase of this.phrases)
+      for (const handle of phrase.handles) handle.stop();
+    this.phrases.clear();
     this.unsubscribe();
     this.unsubscribePause();
     this.disposed = true;
@@ -447,14 +631,20 @@ export class MusicPlayer {
         duration: fade,
       });
     const layers: Record<string, string> = {};
+    const quantized: Session["quantized"] = {};
+    const values = this.parameterValues();
     for (const [name, layer] of Object.entries(score.layers)) {
       const id = `${channel}/${name}`;
       layers[name] = id;
-      this.audio.createChannel(id, {
-        parent: channel,
-        volume: musicLayerGain(layer, this.parameterValues()),
-      });
-      this.applyParameter(id, layer);
+      let volume = musicLayerGain(layer, values);
+      if (musicLayerQuantized(layer)) {
+        const value = values[layer.parameter ?? ""] ?? 0;
+        const active = musicLayerActive(layer, value, false);
+        volume = active ? musicLayerLevel(layer, value) : 0;
+        quantized[name] = { active, level: volume };
+      }
+      this.audio.createChannel(id, { parent: channel, volume });
+      if (!quantized[name]) this.applyParameter(id, layer);
     }
     const session: Session = {
       score,
@@ -465,6 +655,8 @@ export class MusicPlayer {
       cursor: 0,
       booked: new Set(),
       sent: 0,
+      quantized,
+      layerBeat: 0,
       end: Infinity,
       removeAt: Infinity,
     };
@@ -548,6 +740,7 @@ export class MusicPlayer {
       planner.ensureTime(limit + jitter - session.start);
     });
     this.applySends(session, now);
+    this.updateLayers(session, now, limit);
     // Humanize moves each note by up to `jitter`, so a note can start
     // before the one listed ahead of it. Every note whose earliest start
     // falls before the horizon is checked, not only the notes up to the
@@ -592,6 +785,47 @@ export class MusicPlayer {
     while (session.booked.delete(session.cursor)) session.cursor++;
     // Keep booked notes that have not started: resume books them again.
     planner.prune(past);
+  }
+  /**
+   * Move beat-quantized layers. Each beat line before `limit` reads the
+   * parameter at that beat: a layer comes in over `fadeIn` beats, leaves over
+   * `fadeOut`, and moves between audible gains over one beat (`"beat"`) or
+   * like a fade (`"fade"`).
+   */
+  private updateLayers(session: Session, now: number, limit: number): void {
+    const names = Object.keys(session.quantized);
+    if (!names.length) return;
+    this.planned(session, (planner) => {
+      for (let guard = 0; guard < 100000; guard++) {
+        const offset = planner.timeOfBeat(session.layerBeat);
+        const time = session.start + offset;
+        if (time >= limit) return;
+        const bar = planner.barAt(offset);
+        const secondsPerBeat = 60 / bar.bpm;
+        for (const name of names) {
+          const layer = session.score.layers[name]!;
+          const state = session.quantized[name]!;
+          const value =
+            this.parameters.get(layer.parameter ?? "")?.valueAt(time) ?? 0;
+          const active = musicLayerActive(layer, value, state.active);
+          const level = active ? musicLayerLevel(layer, value) : 0;
+          state.active = active;
+          if (Math.abs(level - state.level) < 1e-6) continue;
+          const beats =
+            layer.move === "beat" && level > 0 && state.level > 0
+              ? 1
+              : level > state.level
+                ? (layer.fadeIn ?? 1)
+                : (layer.fadeOut ?? 2 * bar.beatsPerBar);
+          this.audio.setChannelVolume(session.layers[name]!, level, {
+            at: Math.max(now, time),
+            duration: beats * secondsPerBeat,
+          });
+          state.level = level;
+        }
+        session.layerBeat++;
+      }
+    });
   }
   /** Set each newly arranged bar's send levels at the bar start. */
   private applySends(session: Session, now: number): void {

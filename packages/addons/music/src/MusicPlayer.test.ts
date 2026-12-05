@@ -12,10 +12,22 @@ import { MusicPlayer } from "./MusicPlayer.js";
 import { ErrorBoundary, Logger, LogLevel } from "@yagejs/core";
 import { compileSong, musicSwingBeat, musicBeatsPerBar } from "./core/score.js";
 import { planMusic } from "./core/plan.js";
-import type { MusicArrangedSong, MusicSong } from "./core/types.js";
+import type {
+  MusicArrangedSong,
+  MusicChordState,
+  MusicSong,
+} from "./core/types.js";
 class AudioPort {
   currentTime = 0;
   lookahead = 0.12;
+  outputLatency = 0;
+  duck = vi.fn();
+  volumeCalls: Array<{
+    name: string;
+    value: number;
+    at: number | undefined;
+    duration: number | undefined;
+  }> = [];
   unlocked = true;
   channels = new Map<string, number>([["music", 0.7]]);
   notes: Array<{
@@ -69,6 +81,12 @@ class AudioPort {
     options: AudioAutomationOptions = {},
   ): void {
     this.channels.set(name, value);
+    this.volumeCalls.push({
+      name,
+      value,
+      at: options.at,
+      duration: options.duration,
+    });
     this.timelines
       .get(name)
       ?.set(value, options.at ?? this.currentTime, options.duration ?? 0);
@@ -655,4 +673,192 @@ it("plays a pattern song through the same planner", () => {
   expect(planMusic({ ...song, bars: 2 }, { bars: 2 }).bars[1]!.harmony).toEqual(
     [],
   );
+});
+// ---------------------------------------------------------------------------
+// Layers, phrases, key and audible position
+// ---------------------------------------------------------------------------
+/** A pad and a strings layer; bar n plays at bpms[n % length]. */
+function layered(
+  layer: MusicArrangedSong["layers"],
+  bpms: readonly number[] = [120],
+): MusicArrangedSong {
+  return {
+    id: "layered",
+    instruments: { pad: { samples: [{ source: "keys", rootNote: 60 }] } },
+    layers: layer ?? { strings: {} },
+    arrange: (bar) => ({
+      bpm: bpms[bar % bpms.length]!,
+      harmony: [
+        bar % 2
+          ? { beat: 0, chord: [62, 65, 69], key: 2 }
+          : { beat: 0, chord: [60, 64, 67] },
+      ],
+      notes: [
+        { beat: 0, instrument: "pad", note: 60, layer: "strings" },
+        { beat: 2, instrument: "pad", note: 64 },
+      ],
+    }),
+  };
+}
+it("brings a layer in and out at its thresholds without flickering", () => {
+  const p = new MusicPlayer(audio.asManager(), {
+    parameters: { danger: 0 },
+  });
+  p.play(
+    layered({
+      strings: { parameter: "danger", on: 0.6, off: 0.4, fadeOut: 2 },
+    }),
+    { at: 0 },
+  );
+  const strings = [...audio.channels.keys()].find((n) =>
+    n.endsWith("/strings"),
+  )!;
+  expect(audio.channels.get(strings)).toBe(0);
+  const values = [0.55, 0.45, 0.62, 0.5, 0.45, 0.41, 0.35, 0.5, 0.59];
+  values.forEach((value, i) => {
+    const beat = (i + 1) * 0.5;
+    audio.currentTime = beat - 0.3;
+    p.setParameter("danger", value, { duration: 0 });
+    audio.tick(beat - 0.1);
+  });
+  // In on the beat 0.62 is read, over one beat; out on the beat 0.35 is
+  // read, over two beats. Values between the thresholds change nothing.
+  expect(
+    audio.volumeCalls
+      .filter((c) => c.name === strings)
+      .map((c) => [c.value, c.at, c.duration]),
+  ).toEqual([
+    [1, 1.5, 0.5],
+    [0, 3.5, 1],
+  ]);
+});
+it("moves an audible layer over one beat with move: beat", () => {
+  const p = new MusicPlayer(audio.asManager(), {
+    parameters: { danger: 1 },
+  });
+  p.play(
+    layered({
+      strings: { parameter: "danger", parameterRange: [0, 1], move: "beat" },
+    }),
+    { at: 0 },
+  );
+  const strings = [...audio.channels.keys()].find((n) =>
+    n.endsWith("/strings"),
+  )!;
+  audio.currentTime = 0.2;
+  p.setParameter("danger", 0.5, { duration: 0 });
+  audio.tick(0.4);
+  audio.currentTime = 0.7;
+  p.setParameter("danger", 0, { duration: 0 });
+  for (let t = 0.8; t < 3; t += 0.1) audio.tick(t);
+  expect(
+    audio.volumeCalls
+      .filter((c) => c.name === strings)
+      .map((c) => [c.value, c.at, c.duration]),
+  ).toEqual([
+    [0.5, 0.5, 0.5],
+    // Silence is a fade out: two bars of 4/4 at 120 bpm.
+    [0, 1, 4],
+  ]);
+});
+it("lands phrases on the song's grid over the chord and tempo there", () => {
+  const p = new MusicPlayer(audio.asManager());
+  p.play(layered(undefined, [120, 90]), { at: 0 });
+  audio.tick(0, 1.9);
+  audio.currentTime = 1.7;
+  const seen: Array<[MusicChordState, number]> = [];
+  const phrase = p.phrase(
+    (harmony, secondsPerBeat) => {
+      seen.push([harmony, secondsPerBeat]);
+      return harmony.chord.map((note, i) => ({
+        beat: i / 2,
+        instrument: "pad",
+        note: note + 12,
+        duration: 0.5,
+      }));
+    },
+    { grid: 4, duck: { amountDb: -6 } },
+  );
+  // Bar 1 starts at 2 s, in D minor at 90 bpm, with key D.
+  expect(phrase.at).toBe(2);
+  expect(seen).toEqual([[{ chord: [62, 65, 69], root: 2, key: 2 }, 60 / 90]]);
+  const notes = audio.notes.slice(-3);
+  expect(notes.map((n) => n.options.at)).toEqual([2, 2 + 1 / 3, 2 + 2 / 3]);
+  expect(notes[0]!.options.speed).toBeCloseTo(2 ** (14 / 12));
+  expect(notes[0]!.options.channel).toBe("music");
+  expect(phrase.duration).toBeCloseTo(2 / 3 + 1 / 3 + 0.05);
+  expect(audio.duck).toHaveBeenCalledWith(
+    expect.stringMatching(/^music-player-\d+-\d+$/) as unknown,
+    {
+      amountDb: -6,
+      at: 2,
+      attack: 0.05,
+      hold: phrase.duration - 0.05,
+      release: 0.3,
+    },
+  );
+  expect(p.keyAt(2.5)).toBe(2);
+  expect(p.keyAt(1)).toBeNull();
+  // The key holds into bar 2, whose chord sets none.
+  expect(p.keyAt(2 + 8 / 3 + 0.1)).toBe(2);
+});
+it("plays a phrase with no song at its own tempo and harmony", () => {
+  const p = new MusicPlayer(audio.asManager());
+  audio.currentTime = 5;
+  const phrase = p.phrase(
+    (harmony) =>
+      harmony.chord.map((note, beat) => ({ beat, instrument: "bell", note })),
+    {
+      bpm: 60,
+      harmony: { chord: [62, 66, 69], key: 2 },
+      instruments: { bell: { samples: [{ source: "keys", rootNote: 62 }] } },
+      duck: { amountDb: -6 },
+    },
+  );
+  expect(phrase.at).toBeCloseTo(5.12);
+  expect(audio.notes.map((n) => n.options.at)).toEqual([5.12, 6.12, 7.12]);
+  expect(audio.notes[1]!.options.speed).toBeCloseTo(2 ** (4 / 12));
+  // Nothing to duck without a song or a target.
+  expect(audio.duck).not.toHaveBeenCalled();
+  expect(() =>
+    p.phrase([{ beat: 0, instrument: "piano" }], {
+      instruments: { bell: { samples: [{ source: "keys" }] } },
+    }),
+  ).toThrow('unknown instrument "piano"');
+  expect(() => p.phrase([{ beat: 0, instrument: "bell" }])).toThrow(
+    "pass instruments",
+  );
+  expect(() => p.phrase([], { harmony: { chord: [60], key: 12 } })).toThrow(
+    "pitch class",
+  );
+  expect(audio.notes).toHaveLength(3);
+});
+it("holds the beat across a pause and transitions on bars of changing tempo", () => {
+  const p = new MusicPlayer(audio.asManager());
+  // Bar 0 at 120 bpm lasts 2 s; bar 1 at 60 bpm lasts 4 s.
+  p.play(layered(undefined, [120, 60]), { at: 0 });
+  for (let t = 0; t < 2.9; t += 0.025) audio.tick(t);
+  audio.currentTime = 3;
+  p.pause();
+  expect(p.position()).toMatchObject({ bar: 1, beat: 5, bpm: 60 });
+  audio.currentTime = 10;
+  expect(p.position()).toMatchObject({ bar: 1, beat: 5 });
+  p.resume();
+  // The note at beat 2 of bar 1 (4 s) now plays 7 s later.
+  for (let t = 10; t < 11.5; t += 0.025) audio.tick(t);
+  expect(audio.notes.at(-1)!.options.at).toBeCloseTo(11);
+  audio.currentTime = 11.2;
+  // Bar 2 starts 4 s after bar 1, which started at 9 s after the pause.
+  expect(p.transition(layered(undefined, [100]))).toBeCloseTo(13);
+  audio.tick(13, 13.1);
+  expect(p.position(13.05)).toMatchObject({ bar: 0, bpm: 100 });
+});
+it("reports the position the player hears", () => {
+  audio.outputLatency = 0.1;
+  const p = new MusicPlayer(audio.asManager());
+  p.play(song, { at: 0 });
+  audio.currentTime = 1;
+  expect(p.position({ audible: true })).toEqual(p.position(0.9));
+  expect(p.position({ time: 0.6, audible: true })!.beat).toBeCloseTo(1);
+  expect(p.position()!.beat).toBeCloseTo(2);
 });

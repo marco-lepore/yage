@@ -195,6 +195,78 @@ keeps a percussion layer silent until intensity passes halfway. Updates affect
 notes already booked as well as new notes. Unknown names and invalid inputs
 throw before changing playback.
 
+### Layers that come in on the beat
+
+A layer that follows its parameter directly changes the moment the value
+does. For a layer that should enter and leave like a player in a band, give it
+thresholds:
+
+```ts
+import type { MusicLayer } from "@yagejs-addons/music";
+const drums: MusicLayer = {
+  parameter: "danger",
+  on: 0.6,
+  off: 0.4,
+  fadeIn: 1,
+  fadeOut: 8,
+};
+```
+
+The drums come in when danger reaches 0.6 and leave only when it drops below
+0.4, so a value that hovers around one threshold does not switch them on and
+off. Changes start on a beat: each beat reads the parameter, a layer comes in
+over `fadeIn` beats (default 1) and leaves over `fadeOut` beats (default two
+bars). The same fields work on a track. With `parameterRange` as well, the
+playing layer's gain follows the range.
+
+`move` chooses how a playing layer moves between two audible gains, such as a
+bed that steps back when danger rises. `"beat"` moves it over one beat.
+`"fade"` (the default) moves it like a fade: up over `fadeIn`, down over
+`fadeOut`. A layer with only `move`, `fadeIn` or `fadeOut` also changes on
+beats, and plays while its gain is above zero.
+
+### Phrases
+
+`phrase` plays a short run of notes, such as a stinger for a reward, on the
+song's grid and at its tempo. Pass the notes, or a function that builds them
+from the chord at the phrase start:
+
+```ts yage-context="component"
+import { MusicComponent } from "@yagejs-addons/music";
+const music = this.entity.get(MusicComponent).player;
+music.phrase(
+  (harmony) =>
+    harmony.chord.map((note, i) => ({
+      beat: i / 2,
+      instrument: "bell",
+      note: note + 12,
+      duration: 0.5,
+    })),
+  {
+    grid: 4,
+    instruments: { bell: { samples: [{ source: "bell", rootNote: 72 }] } },
+    duck: { amountDb: -6 },
+  },
+);
+```
+
+The function receives the chord's MIDI pitches, its root and the key (as pitch
+classes, C = 0), and the seconds per beat. Beats count from the phrase start.
+`grid: 4` starts it on the next bar of a 4/4 song. Without `instruments`, the
+notes name the playing song's instruments. `duck` lowers the song by that many
+decibels while the phrase sounds, through the audio mix's
+[ducking](/guides/audio/#ducking). With no song playing, the phrase starts after the
+audio lookahead, at `bpm` (default 120) over `harmony`, so a menu can play the
+same stinger. Phrases keep sounding when the song stops or changes; `stop()`
+on the returned phrase ends one early.
+
+### Key
+
+A harmony entry can carry a `key`, as a pitch class (C = 0, D = 2). It holds
+until a later entry sets another. `music.keyAt()` reports the key at a time,
+for example to transpose a sound effect into the song's key. It returns null
+when no song plays or no entry has set a key.
+
 `cue` chooses the next grid line beyond the audio lookahead window. With
 `followHarmony`, the requested pitch moves to the nearest tone of the chord
 that will be active then. Author harmony entries at quarter-note positions,
@@ -231,7 +303,9 @@ then recreate playback when loading. Audio nodes and players are transient.
 
 `position()` exposes quarter-note beat, zero-based bar, beat within the bar,
 beats per bar, phase and the current bar's BPM. A beat display or a rhythm check reads it every
-frame. `harmonyAt(time)` reads a future chord. `getDiagnostics()` adds
+frame. The speakers play a little after the audio clock. For visuals that
+pulse with what the player hears, read `position({ audible: true })`, which
+subtracts the device's reported output latency. `harmonyAt(time)` reads a future chord. `getDiagnostics()` adds
 state, song, parameter values, scheduled notes, missed notes and transitions.
 If the main thread misses a scheduling window, the player skips those notes
 and increments `droppedNotes` rather than producing a catch-up burst.
