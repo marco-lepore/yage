@@ -3,8 +3,9 @@ title: Music
 description: Adaptive layers, musical timing, transitions and harmony-following cues
 ---
 
-`@yagejs-addons/music` plays repeating patterns through YAGE's audio channels.
-A song describes notes and sources. Gameplay changes named parameters to bring
+`@yagejs-addons/music` plays songs through YAGE's audio channels. A song is a
+repeating pattern of notes, or a function that writes the song one bar at a
+time. Gameplay changes named parameters to bring
 layers in, requests transitions on bar boundaries, or schedules a cue to match
 the current harmony. Recorded samples and generated instruments use the same API.
 
@@ -60,6 +61,132 @@ the source's sustain region while held, then fades over `release` seconds
 (default 0.05). Without sustain, a short sample may end before the note duration.
 Song `gain` scales the whole song before the music channel's volume.
 
+A few fields shape how notes are played:
+
+- `velocityCurve` on a track or instrument sets how velocity becomes volume.
+  At 2, a note at velocity 0.5 plays at a quarter of full volume.
+- `maxHold` caps how long a note is held, in seconds, whatever its duration.
+- A note's `bend` glides its pitch by that many semitones after it starts,
+  over `bendTime` beats (default: the note's duration).
+- `humanize` on a track or instrument is the share of the player's `humanize`
+  it gets. A value of 0.2 keeps drums tight while the other parts move.
+- The player option `humanizeVelocity` varies each note's velocity by up to
+  that share, from the same seed.
+
+## Arrange a song bar by bar
+
+A pattern repeats the same notes. For music that changes with the game, give
+the song an `arrange` function instead of `tracks`. The player calls it once
+for every bar, in order, shortly before the bar plays. It returns the bar's
+notes and can change the tempo, swing, chords and reverb level from bar to bar.
+
+```ts yage-context="entity"
+import {
+  MusicComponent,
+  type MusicArrangedSong,
+  type MusicBarNote,
+} from "@yagejs-addons/music";
+const chords = [
+  [48, 55, 64],
+  [45, 52, 60],
+  [41, 48, 57],
+  [43, 50, 59],
+];
+const caves: MusicArrangedSong = {
+  id: "caves",
+  bpm: 96,
+  instruments: {
+    piano: {
+      samples: [
+        { source: "piano-c3", rootNote: 48 },
+        { source: "piano-c4", rootNote: 60 },
+      ],
+      sustain: true,
+      release: 0.4,
+    },
+    kit: {
+      samples: [
+        { source: "kick", rootNote: 36 },
+        { source: "snare", rootNote: 38 },
+      ],
+      pitched: false,
+      humanize: 0.2,
+    },
+  },
+  layers: { drums: { parameter: "danger", parameterRange: [0.3, 1] } },
+  arrange: (bar, parameters, random) => {
+    const chord = chords[bar % chords.length]!;
+    const notes: MusicBarNote[] = chord.map((note) => ({
+      beat: 0,
+      instrument: "piano",
+      note,
+      duration: 4,
+      velocity: random.range(0.5, 0.8),
+    }));
+    for (let beat = 0; beat < 4; beat++)
+      notes.push({ beat, instrument: "kit", note: beat % 2 ? 38 : 36, layer: "drums" });
+    return {
+      bpm: 96 + 8 * (parameters["danger"] ?? 0),
+      harmony: [{ beat: 0, chord }],
+      notes,
+    };
+  },
+};
+entity.add(new MusicComponent(caves, { seed: 42, parameters: { danger: 0 } }));
+```
+
+An arranged song plays **instruments**. An instrument has one or more samples,
+each with the MIDI pitch it sounds at. A note plays the sample nearest its
+pitch, so a few recordings can cover a wide range without stretching one too
+far. Samples with the same root note take turns, which avoids the repeated
+sound of one recording. Set `pitched: false` for a drum kit: each sample plays
+at its own rate, and the note's pitch only chooses the sample.
+
+Each instrument plays through a layer of its own name. A note can name another
+layer, and `layers` connects a layer's gain to a parameter, as a track's
+`parameter` does. `arrange` receives every parameter's value at the start of
+the bar, and a random generator seeded from the player's seed and the bar
+number. The same seed and parameters always give the same song.
+
+A bar's `harmony` lists the chords that start in it, with beats counted from
+the bar start; without one, the previous chord holds. `sends` sets the song's
+send levels from the start of the bar, such as more reverb in a cave. The
+target channel must exist in the audio mix. The meter stays the same for the
+whole song, but each bar can have its own `bpm`, and positions, transitions
+and cues follow it.
+
+The player calls `arrange` only when a bar enters the audio lookahead.
+`position`, `quantize` and `harmonyAt` for a later time do not call it: they
+continue at the last arranged bar's tempo, with its last chord holding. Treat
+an answer for a time past the next fraction of a second as an estimate when
+the tempo or chords change.
+
+If `arrange` throws, or returns a bar that is not valid, the player records
+the error in the engine's error list (kind `"Music arrange"`) and the audio
+scheduler's tick stops there. The notes already booked keep playing. On the
+next tick the player calls `arrange` for the same bar again, so an error that
+happens every time repeats on every tick until you stop the song or fix the
+cause.
+
+## Plan a song without audio
+
+`planMusic(song, { bars, parameters, seed })` returns the notes a player would
+book for the first `bars` bars, without playing anything. Use it in a unit
+test, to check a song's length, or to draw its notes. Times count seconds from
+the song start. Pass the player's `humanize` and `humanizeVelocity` too, and
+`rootNoteOf: (source) => audio.getSoundMetadata(source)?.rootNote` when the
+samples rely on registered root notes.
+
+```ts
+import { planMusic, type MusicSong } from "@yagejs-addons/music";
+const loop: MusicSong = {
+  bpm: 120,
+  tracks: { beat: { source: "kick", notes: [{ beat: 0 }, { beat: 2 }] } },
+};
+const plan = planMusic(loop, { bars: 4, seed: 42 });
+console.log(plan.duration, plan.notes.map((note) => note.time));
+```
+
 ## Respond to gameplay
 
 Call the player through your entity's `MusicComponent`:
@@ -112,7 +239,7 @@ then recreate playback when loading. Audio nodes and players are transient.
 ## Inspect and measure
 
 `position()` exposes quarter-note beat, zero-based bar, beat within the bar,
-beats per bar, phase and BPM. A beat display or a rhythm check reads it every
+beats per bar, phase and the current bar's BPM. A beat display or a rhythm check reads it every
 frame. `harmonyAt(time)` reads a future chord. `getDiagnostics()` adds
 state, song, parameter values, scheduled notes, missed notes and transitions.
 If the main thread misses a scheduling window, the player skips those notes
