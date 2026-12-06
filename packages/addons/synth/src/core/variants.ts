@@ -1,4 +1,4 @@
-import { isPatchStack, isSynthInstrument } from "./render.js";
+import { isPatchStack, isSynthInstrument, isSynthRecipe } from "./render.js";
 import type { SynthPatch, SynthSound } from "./types.js";
 
 /** Pitch spread `synthVariants` uses when the caller doesn't pick one: ±6%. */
@@ -72,6 +72,9 @@ function shiftSound(
       frequency: (sound.frequency ?? 261.625565) * factor,
       seed: ((sound.seed ?? 1) + seedOffset) >>> 0,
     };
+  // A recipe has no pitch to spread: each take is a different seed.
+  if (isSynthRecipe(sound))
+    return { ...sound, seed: ((sound.seed ?? 1) + seedOffset) >>> 0 };
   if (isPatchStack(sound)) {
     return sound.map((patch) => shiftPatch(patch, factor, seedOffset));
   }

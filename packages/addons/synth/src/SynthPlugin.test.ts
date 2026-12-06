@@ -6,7 +6,13 @@ import {
   LogLevel,
 } from "@yagejs/core";
 import { flute } from "./instruments/flute.js";
-import { harp, hat, reed } from "./test-helpers.js";
+import { blip, harp, hat, reed } from "./test-helpers.js";
+import { AudioManagerKey } from "@yagejs/audio";
+import { defineRecipe } from "./core/recipes.js";
+import { renderReverbImpulse } from "./core/reverb.js";
+import { synthAlias, synthKeymap } from "./core/keymap.js";
+import type { SynthInstrument } from "./core/instruments.js";
+import type { SynthSoundEntry } from "./SynthPlugin.js";
 const context = new EngineContext();
 const boundary = new ErrorBoundary(new Logger({ level: LogLevel.None }));
 context.register(ErrorBoundaryKey, boundary);
@@ -22,17 +28,21 @@ const audio = vi.hoisted(() => ({
   unregisterSound: vi.fn(),
 }));
 
-vi.mock("@yagejs/audio", () => ({
-  registerSound: audio.registerSound,
-  unregisterSound: audio.unregisterSound,
-}));
+vi.mock("@yagejs/audio", async () => {
+  const { ServiceKey } = await import("@yagejs/core");
+  return {
+    AudioManagerKey: new ServiceKey<{ sampleRate: number }>("audioManager"),
+    registerSound: audio.registerSound,
+    unregisterSound: audio.unregisterSound,
+  };
+});
 
 /** Enough of an AudioBuffer for `synthBuffer` to fill and for tests to read. */
 class FakeAudioBuffer {
   readonly numberOfChannels: number;
   readonly length: number;
   readonly sampleRate: number;
-  private readonly _channel: Float32Array;
+  private readonly _channels: Float32Array[];
 
   constructor(options: {
     numberOfChannels: number;
@@ -42,11 +52,14 @@ class FakeAudioBuffer {
     this.numberOfChannels = options.numberOfChannels;
     this.length = options.length;
     this.sampleRate = options.sampleRate;
-    this._channel = new Float32Array(options.length);
+    this._channels = Array.from(
+      { length: options.numberOfChannels },
+      () => new Float32Array(options.length),
+    );
   }
 
-  getChannelData(): Float32Array {
-    return this._channel;
+  getChannelData(channel: number): Float32Array {
+    return this._channels[channel]!;
   }
 }
 
@@ -116,16 +129,17 @@ describe("SynthPlugin", () => {
     );
   });
 
-  it("rejects a config whose entries collide on an alias, registering nothing", async () => {
-    const plugin = new SynthPlugin({
-      sounds: {
-        shoot: { sound: synthPresets.shoot(), variants: 2 },
-        "shoot.1": synthPresets.uiClick(),
-      },
-    });
-    await expect(plugin.install(context)).rejects.toThrowError(/shoot\.1/);
+  it("rejects a config whose entries collide on an alias at construction, registering nothing", () => {
+    expect(
+      () =>
+        new SynthPlugin({
+          sounds: {
+            shoot: { sound: synthPresets.shoot(), variants: 2 },
+            "shoot.1": synthPresets.uiClick(),
+          },
+        }),
+    ).toThrowError(/shoot\.1/);
     expect(audio.registerSound).not.toHaveBeenCalled();
-    expect(plugin.aliases).toEqual([]);
   });
 
   it("rolls back what it registered when a later registration throws", async () => {
@@ -265,5 +279,391 @@ it("attributes a throwing instrument renderer and stops rendering", async () => 
     kind: "Synth instrument renderer",
     event: "flute",
     error: "broken flute",
+  });
+});
+
+describe("SynthPlugin recipes, ladders and families", () => {
+  it("renders a recipe entry once per family, step and variant, under alias parts", async () => {
+    const seen: Array<{
+      family: string | undefined;
+      step: number;
+      seed: number;
+    }> = [];
+    const tap = defineRecipe("tap", ({ family, step, seed }) => {
+      seen.push({ family, step, seed });
+      return new Float32Array([0.1, 0.2]);
+    });
+    const plugin = new SynthPlugin({
+      recipes: { tap },
+      sounds: {
+        tap: {
+          sound: tap.sound({ seed: 5 }),
+          families: ["wood", "stone"],
+          steps: 2,
+          variants: 2,
+        },
+      },
+      sampleRate: 8000,
+    });
+    await plugin.install(context);
+    expect(plugin.aliases).toEqual([
+      "tap.wood.0.1",
+      "tap.wood.0.2",
+      "tap.wood.1.1",
+      "tap.wood.1.2",
+      "tap.stone.0.1",
+      "tap.stone.0.2",
+      "tap.stone.1.1",
+      "tap.stone.1.2",
+    ]);
+    expect(plugin.aliases[5]).toBe(
+      synthAlias("tap", { family: "stone", step: 0, variant: 2 }),
+    );
+    expect(seen.slice(0, 4)).toEqual([
+      { family: "wood", step: 0, seed: 5 },
+      { family: "wood", step: 0, seed: 6 },
+      { family: "wood", step: 1, seed: 5 },
+      { family: "wood", step: 1, seed: 6 },
+    ]);
+  });
+
+  it("registers a recipe's samples unchanged, at the entry's own sample rate", async () => {
+    const plugin = new SynthPlugin({
+      recipes: { blip },
+      sounds: {
+        coin: { sound: blip.sound({ seed: 3 }), steps: 3, sampleRate: 22050 },
+        click: blip.sound(),
+      },
+      sampleRate: 8000,
+    });
+    await plugin.install(context);
+    const step2 = audio.registered.get("coin.2")!;
+    expect(step2.sampleRate).toBe(22050);
+    expect(step2.getChannelData(0)).toEqual(
+      blip.render({ seed: 3, step: 2 }, 22050).samples,
+    );
+    expect(audio.registered.get("click")!.sampleRate).toBe(8000);
+  });
+
+  it("renders in priority order, lower first, and registers in config order", async () => {
+    const order: number[] = [];
+    const mark = defineRecipe("mark", ({ seed }) => {
+      order.push(seed);
+      return new Float32Array(1);
+    });
+    const plugin = new SynthPlugin({
+      recipes: { mark },
+      sounds: {
+        late: { sound: mark.sound({ seed: 3 }), priority: 5 },
+        first: { sound: mark.sound({ seed: 1 }), priority: -1 },
+        middle: mark.sound({ seed: 2 }),
+      },
+    });
+    await plugin.install(context);
+    expect(order).toEqual([1, 2, 3]);
+    expect(plugin.aliases).toEqual(["late", "first", "middle"]);
+  });
+
+  it.each([
+    [
+      { sound: { frequency: 440 }, steps: 2 },
+      "steps and families need a recipe sound",
+    ],
+    [
+      { sound: { frequency: 440 }, families: ["a"] },
+      "steps and families need a recipe sound",
+    ],
+    [
+      { sound: { recipe: "blip" }, steps: 0 },
+      ".steps must be an integer from 1 to 256, got 0",
+    ],
+    [
+      { sound: { recipe: "blip" }, families: [] },
+      ".families must list at least one family",
+    ],
+    [
+      { sound: { recipe: "blip" }, families: ["a", "a"] },
+      '.families lists "a" twice',
+    ],
+    [{ sound: { recipe: "blip" }, detune: 0.1 }, "detune needs variants"],
+    [
+      { sound: { recipe: "blip" }, priority: Number.NaN },
+      ".priority must be a finite number, got NaN",
+    ],
+    [
+      { sound: { recipe: "blip" }, sampleRate: 200000 },
+      ".sampleRate must be 8000..96000, got 200000",
+    ],
+  ])("rejects the entry %o at construction", (entry, message) => {
+    expect(
+      () =>
+        new SynthPlugin({
+          recipes: { blip },
+          sounds: { x: entry as SynthSoundEntry<string, "blip"> },
+        }),
+    ).toThrow(message);
+  });
+
+  it("rejects a bad plugin sample rate or startup mode at construction", () => {
+    expect(() => new SynthPlugin({ sounds: {}, sampleRate: 0 })).toThrow(
+      "SynthPlugin: sampleRate must be 8000..96000, got 0.",
+    );
+    expect(
+      () =>
+        new SynthPlugin({
+          sounds: {},
+          startup: "later" as "await",
+        }),
+    ).toThrow(
+      'SynthPlugin: startup must be "await" or "background", got later.',
+    );
+  });
+
+  it("records a throwing recipe on the error boundary and registers nothing", async () => {
+    const broken = defineRecipe("broken", () => {
+      throw new Error("recipe failed");
+    });
+    const plugin = new SynthPlugin({
+      recipes: { broken },
+      sounds: { a: broken.sound(), b: broken.sound() },
+    });
+    const ready = plugin.whenReady();
+    await expect(plugin.install(context)).rejects.toThrow("recipe failed");
+    await expect(ready).rejects.toThrow("recipe failed");
+    expect(audio.registerSound).not.toHaveBeenCalled();
+    expect(boundary.getCallbackErrors()).toContainEqual({
+      kind: "Synth recipe renderer",
+      event: "broken",
+      error: "recipe failed",
+    });
+    expect(plugin.getDiagnostics()).toMatchObject({
+      state: "failed",
+      failure: "recipe failed",
+    });
+  });
+});
+
+describe("SynthPlugin startup and readiness", () => {
+  it("resolves whenReady after an awaited install, and throws for an alias it doesn't render", async () => {
+    const plugin = new SynthPlugin({
+      sounds: { a: synthPresets.uiClick(), b: synthPresets.uiBlip() },
+    });
+    expect(() => plugin.whenReady(["a", "c"])).toThrow(
+      'SynthPlugin.whenReady: "c" is not an alias this plugin renders.',
+    );
+    let ready = false;
+    const pending = plugin.whenReady().then(() => (ready = true));
+    await Promise.resolve();
+    expect(ready).toBe(false);
+    await plugin.install(context);
+    await pending;
+    expect(ready).toBe(true);
+    await expect(plugin.whenReady(["b"])).resolves.toBeUndefined();
+  });
+
+  it("returns from a background install before rendering, then registers in priority order", async () => {
+    let renders = 0;
+    const count = defineRecipe("count", ({ seed }) => {
+      renders++;
+      return new Float32Array([seed / 10]);
+    });
+    const plugin = new SynthPlugin({
+      startup: "background",
+      recipes: { count },
+      sounds: {
+        music: { sound: count.sound({ seed: 3 }), priority: 2 },
+        ui: { sound: count.sound({ seed: 1 }), priority: 0 },
+        hits: { sound: count.sound({ seed: 2 }), priority: 1, variants: 2 },
+      },
+    });
+    const resolved: string[] = [];
+    const wait = (aliases: string[]) =>
+      plugin.whenReady(aliases).then(() => resolved.push(aliases.join()));
+    const waits = [wait(["music"]), wait(["hits.1", "hits.2"]), wait(["ui"])];
+    await plugin.install(context);
+    expect(renders).toBe(0);
+    expect(plugin.aliases).toEqual([]);
+    expect(plugin.getDiagnostics()).toMatchObject({
+      state: "rendering",
+      completed: 0,
+      total: 4,
+    });
+    await Promise.all(waits);
+    expect(resolved).toEqual(["ui", "hits.1,hits.2", "music"]);
+    expect(plugin.aliases).toEqual(["ui", "hits.1", "hits.2", "music"]);
+    await plugin.whenReady();
+    expect(plugin.getDiagnostics().state).toBe("ready");
+  });
+
+  it("reports a background failure through the error boundary and rejects whenReady", async () => {
+    const reportBoundary = new ErrorBoundary(
+      new Logger({ level: LogLevel.None }),
+    );
+    const reportContext = new EngineContext();
+    reportContext.register(ErrorBoundaryKey, reportBoundary);
+    const broken = defineRecipe("broken", () => {
+      throw new Error("late failure");
+    });
+    const plugin = new SynthPlugin({
+      startup: "background",
+      recipes: { broken, blip },
+      sounds: {
+        early: { sound: blip.sound(), priority: -1 },
+        bad: broken.sound(),
+        never: blip.sound(),
+      },
+    });
+    await plugin.install(reportContext);
+    await expect(plugin.whenReady(["early"])).resolves.toBeUndefined();
+    await expect(plugin.whenReady(["never"])).rejects.toThrow("late failure");
+    // Recorded once, against the recipe; the earlier alias stays registered.
+    expect(reportBoundary.getCallbackErrors()).toEqual([
+      { kind: "Synth recipe renderer", event: "broken", error: "late failure" },
+    ]);
+    expect(plugin.aliases).toEqual(["early"]);
+    expect(plugin.getDiagnostics().state).toBe("failed");
+  });
+
+  it("reports a background failure outside game code under the plugin", async () => {
+    const reportBoundary = new ErrorBoundary(
+      new Logger({ level: LogLevel.None }),
+    );
+    const reportContext = new EngineContext();
+    reportContext.register(ErrorBoundaryKey, reportBoundary);
+    const plugin = new SynthPlugin({
+      startup: "background",
+      sounds: { bad: { frequency: -5 } },
+    });
+    await plugin.install(reportContext);
+    await expect(plugin.whenReady()).rejects.toThrow("frequency");
+    expect(reportBoundary.getCallbackErrors()).toEqual([
+      expect.objectContaining({ kind: "SynthPlugin background render" }),
+    ]);
+  });
+
+  it("rejects pending whenReady calls when destroyed during a background install", async () => {
+    const plugin = new SynthPlugin({
+      startup: "background",
+      recipes: { blip },
+      sounds: { a: blip.sound(), b: blip.sound() },
+    });
+    const ready = plugin.whenReady();
+    await plugin.install(context);
+    plugin.onDestroy();
+    await expect(ready).rejects.toThrow("disposed");
+    await expect(plugin.whenReady()).rejects.toThrow("disposed");
+    // Give the cancelled render a chance to run: nothing registers.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(audio.registerSound).not.toHaveBeenCalled();
+  });
+});
+
+describe("SynthPlugin keymaps", () => {
+  it("registers one alias per root and variant with that root's note", async () => {
+    const plugin = new SynthPlugin({
+      instruments: { harp },
+      sounds: {
+        harp: { sound: harp.sound({ seed: 4 }), roots: [48, 60], variants: 2 },
+      },
+      sampleRate: 8000,
+    });
+    await plugin.install(context);
+    const samples = synthKeymap("harp", [48, 60], 2);
+    expect(plugin.aliases).toEqual(samples.map((sample) => sample.source));
+    for (const { source, rootNote } of samples) {
+      const [, , metadata] = audio.registerSound.mock.calls.find(
+        ([alias]) => alias === source,
+      )!;
+      expect((metadata as { rootNote: number }).rootNote).toBe(rootNote);
+    }
+    // Variants of one root differ by seed, not pitch.
+    expect(audio.registered.get("harp.60.2")?.getChannelData(0)).toEqual(
+      harp.render({ seed: 5, frequency: 261.6255653005986 }, 8000).samples,
+    );
+  });
+
+  it("rejects roots on a sound that is not a pitched instrument", () => {
+    expect(
+      () =>
+        new SynthPlugin({
+          instruments: { hat },
+          sounds: { hat: { sound: hat.sound(), roots: [60] } },
+        }),
+    ).toThrow('instrument "hat" is unpitched');
+    expect(
+      () =>
+        new SynthPlugin({
+          sounds: {
+            lead: {
+              sound: { frequency: 440 } as unknown as SynthInstrument,
+              roots: [60],
+            },
+          },
+        }),
+    ).toThrow("roots need an instrument sound");
+    expect(
+      () =>
+        new SynthPlugin({
+          instruments: { harp },
+          sounds: { harp: { sound: harp.sound(), roots: [60, 60] } },
+        }),
+    ).toThrow("root 60 is listed twice");
+  });
+});
+
+describe("SynthPlugin impulses", () => {
+  it("renders an impulse entry at the audio context's sample rate, in stereo", async () => {
+    const audioContext = new EngineContext();
+    audioContext.register(ErrorBoundaryKey, boundary);
+    audioContext.register(AudioManagerKey, { sampleRate: 48000 } as never);
+    const plugin = new SynthPlugin({
+      sounds: {
+        hall: { impulse: { seconds: 0.5 }, seed: 9 },
+        click: synthPresets.uiClick(),
+      },
+      sampleRate: 22050,
+    });
+    await plugin.install(audioContext);
+    const hall = audio.registered.get("hall")!;
+    expect(hall.sampleRate).toBe(48000);
+    expect(hall.numberOfChannels).toBe(2);
+    const expected = renderReverbImpulse({ seconds: 0.5 }, 48000, 9);
+    expect(hall.getChannelData(0)).toEqual(expected.channels[0]);
+    expect(hall.getChannelData(1)).toEqual(expected.channels[1]);
+    expect(audio.registered.get("click")!.sampleRate).toBe(22050);
+    expect(plugin.aliases).toEqual(["hall", "click"]);
+  });
+
+  it("registers impulses at once in a background install", async () => {
+    const audioContext = new EngineContext();
+    audioContext.register(ErrorBoundaryKey, boundary);
+    audioContext.register(AudioManagerKey, { sampleRate: 44100 } as never);
+    const plugin = new SynthPlugin({
+      startup: "background",
+      sounds: { room: { impulse: {} }, click: synthPresets.uiClick() },
+    });
+    await plugin.install(audioContext);
+    expect(plugin.aliases).toEqual(["room"]);
+    await plugin.whenReady();
+    expect(plugin.aliases).toEqual(["room", "click"]);
+  });
+
+  it("rejects a bad impulse seed at construction and a bad spec at install, before registering", async () => {
+    expect(
+      () => new SynthPlugin({ sounds: { room: { impulse: {}, seed: -1 } } }),
+    ).toThrow('SynthPlugin: sounds["room"]: seed must be uint32, got -1.');
+    const audioContext = new EngineContext();
+    audioContext.register(ErrorBoundaryKey, boundary);
+    audioContext.register(AudioManagerKey, { sampleRate: 44100 } as never);
+    const plugin = new SynthPlugin({
+      sounds: {
+        room: { impulse: { seconds: 20 } },
+        click: synthPresets.uiClick(),
+      },
+    });
+    await expect(plugin.install(audioContext)).rejects.toThrow(
+      "renderReverbImpulse: seconds must be 0.05..10, got 20.",
+    );
+    expect(audio.registerSound).not.toHaveBeenCalled();
   });
 });

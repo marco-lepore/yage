@@ -1,53 +1,148 @@
-import { registerSound, unregisterSound } from "@yagejs/audio";
+import { AudioManagerKey, registerSound, unregisterSound } from "@yagejs/audio";
 import { ErrorBoundaryKey } from "@yagejs/core";
 import type { EngineContext, Plugin } from "@yagejs/core";
 import type {
   SynthBankNames,
+  SynthInstrument,
   SynthInstrumentBank,
 } from "./core/instruments.js";
-import { sampleBuffer } from "./sample.js";
-import { RenderBank, type SynthRenderDiagnostics } from "./renderBank.js";
-import type { SynthSample } from "./core/instruments.js";
-import { SYNTH_SAMPLE_RATE } from "./core/render.js";
+import { impulseBuffer, sampleBuffer } from "./sample.js";
+import {
+  RenderBank,
+  type RenderJob,
+  type SynthRenderDiagnostics,
+} from "./renderBank.js";
+import type { SynthRecipeBank, SynthRecipeNames } from "./core/recipes.js";
+import {
+  isSynthInstrument,
+  isSynthRecipe,
+  SYNTH_SAMPLE_RATE,
+} from "./core/render.js";
+import { renderReverbImpulse, type SynthReverbSpec } from "./core/reverb.js";
+import { checkSeed } from "./core/result.js";
+import { checkKeymap, midiFrequency, synthAlias } from "./core/keymap.js";
 import { synthVariants } from "./core/variants.js";
 import type { SynthSound } from "./core/types.js";
 
-/** A sound registered as several detuned takes instead of one buffer. */
-export interface SynthVariantEntry<Name extends string = string> {
-  sound: SynthSound<Name>;
-  /** How many takes to render, under `alias.1` … `alias.n`. */
-  variants: number;
-  /** Pitch spread across the takes, as a fraction. Default 0.06 (±6%). */
+/**
+ * A sound with render options: several takes, a ladder or families of a
+ * recipe, its own sample rate, and its place in the render order.
+ */
+export interface SynthVariantEntry<
+  Name extends string = string,
+  Recipe extends string = string,
+> {
+  sound: SynthSound<Name, Recipe>;
+  /**
+   * How many takes to render, under `alias.1` … `alias.n` (after any family
+   * and step parts). Default: one take under the alias itself.
+   */
+  variants?: number;
+  /** Pitch spread across the takes, as a fraction. Needs `variants`. Default 0.06 (±6%). */
   detune?: number;
+  /**
+   * Render a recipe once per ladder step, 1–256, under `alias.0` …
+   * `alias.(steps-1)`. The recipe receives the step. Recipes only.
+   */
+  steps?: number;
+  /**
+   * Render a recipe once per family, under `alias.<family>`. The recipe
+   * receives the family. Recipes only.
+   */
+  families?: readonly string[];
+  /** Sample rate for this entry's buffers, 8000–96000. Default: the plugin's. */
+  sampleRate?: number;
+  /** Render order: lower renders first; equal priorities keep config order. Default 0. */
+  priority?: number;
 }
 
-export type SynthSoundEntry<Name extends string = string> =
-  | SynthSound<Name>
-  | SynthVariantEntry<Name>;
+/**
+ * A pitched instrument rendered at several roots, so a music player can pick
+ * the nearest sample instead of stretching one far. Registers one alias per
+ * root and variant: `alias.<root>` or `alias.<root>.<variant>`.
+ * `synthKeymap(alias, roots, variants)` lists them as music samples.
+ */
+export interface SynthKeymapEntry<Name extends string = string> {
+  sound: SynthInstrument<Name>;
+  /** Distinct MIDI notes, integers 0–127, each within the instrument's frequency range. */
+  roots: readonly number[];
+  /** Takes per root, each with its own seed at the same pitch. Default: one, with no variant part. */
+  variants?: number;
+  /** Sample rate for this entry's buffers, 8000–96000. Default: the plugin's. */
+  sampleRate?: number;
+  /** Render order: lower renders first. Default 0. */
+  priority?: number;
+}
 
 /**
- * `SynthPlugin` configuration. Passing `instruments` as a literal checks every
- * instrument descriptor in `sounds` against it at compile time.
+ * A stereo reverb impulse response rendered at the audio context's sample
+ * rate, for a `convolver` insert of `@yagejs/audio`.
+ */
+export interface SynthImpulseEntry {
+  impulse: SynthReverbSpec;
+  /** uint32 seed of the impulse's noise. Default 1. */
+  seed?: number;
+}
+
+export type SynthSoundEntry<
+  Name extends string = string,
+  Recipe extends string = string,
+> =
+  | SynthSound<Name, Recipe>
+  | SynthVariantEntry<Name, Recipe>
+  | SynthKeymapEntry<Name>
+  | SynthImpulseEntry;
+
+/**
+ * `SynthPlugin` configuration. Passing `instruments` and `recipes` as
+ * literals checks every descriptor in `sounds` against them at compile time.
  */
 export interface SynthPluginConfig<
   Bank extends SynthInstrumentBank = SynthInstrumentBank,
+  Recipes extends SynthRecipeBank = SynthRecipeBank,
 > {
   /** Instrument definitions the sounds may name. Default: none. */
   instruments?: Bank;
+  /** Recipe definitions the sounds may name. Default: none. */
+  recipes?: Recipes;
   /** Alias → the sound to render under it. */
-  sounds: Record<string, SynthSoundEntry<SynthBankNames<Bank>>>;
-  /** Sample rate for the rendered buffers. Default 44100. */
+  sounds: Record<
+    string,
+    SynthSoundEntry<SynthBankNames<Bank>, SynthRecipeNames<Recipes>>
+  >;
+  /** Sample rate for the rendered buffers, 8000–96000. Default 44100. Impulses ignore it. */
   sampleRate?: number;
+  /**
+   * `"await"` (default): engine startup waits for every sound. `"background"`:
+   * startup continues while sounds render in priority order, each alias
+   * registering as it finishes; `whenReady` says when.
+   */
+  startup?: "await" | "background";
   /** Optional dedicated module worker; the plugin owns and terminates it. */
   worker?: Worker;
   /** Worker inactivity timeout in milliseconds. Default 5000. */
   workerTimeout?: number;
 }
 
+interface Take extends RenderJob {
+  readonly alias: string;
+  readonly priority: number;
+}
+interface Impulse {
+  readonly alias: string;
+  readonly spec: SynthReverbSpec;
+  readonly seed: number;
+}
+interface Waiter {
+  readonly remaining: Set<string>;
+  readonly resolve: () => void;
+  readonly reject: (error: Error) => void;
+}
+
 /**
- * Renders every configured sound at install time and registers the buffers
- * with `@yagejs/audio`, so the aliases play through `AudioManager` like
- * preloaded files — same channels, volumes, mute, and automatic pause.
+ * Renders every configured sound and registers the buffers with
+ * `@yagejs/audio`, so the aliases play through `AudioManager` like preloaded
+ * files — same channels, volumes, mute, and automatic pause.
  *
  * ```ts
  * engine.use(new AudioPlugin());
@@ -66,111 +161,308 @@ export interface SynthPluginConfig<
  * audio.playRandom(synthVariantAliases("shoot", 4));
  * ```
  *
- * Installation awaits rendering, which needs no `AudioContext` and can finish
- * before the browser's first-gesture unlock. Nothing is saved: the plugin re-registers
- * from its config on every boot, so a snapshot only ever holds the alias.
+ * By default installation awaits rendering, which needs no running
+ * `AudioContext` and can finish before the browser's first-gesture unlock.
+ * With `startup: "background"` it returns at once and `whenReady` resolves
+ * as aliases register. Nothing is saved: the plugin re-registers from its
+ * config on every boot, so a snapshot only ever holds the alias.
  */
 export class SynthPlugin<
   Bank extends SynthInstrumentBank = SynthInstrumentBank,
+  Recipes extends SynthRecipeBank = SynthRecipeBank,
 > implements Plugin {
   readonly name = "synth";
   readonly version = "0.1.0";
   readonly dependencies = ["audio"] as const;
 
-  private readonly _config: SynthPluginConfig<Bank>;
+  private readonly startup: "await" | "background";
   private readonly _aliases: string[] = [];
+  private readonly ready = new Set<string>();
   private readonly bank: RenderBank;
+  /** Every alias in config order, and the takes in render order. */
+  private readonly planned: readonly string[];
+  private readonly plannedSet: ReadonlySet<string>;
+  private readonly takes: readonly Take[];
+  private readonly impulses: readonly Impulse[];
+  private waiters: Waiter[] = [];
+  private failure: Error | undefined;
+  private installed = false;
   private disposed = false;
 
   getDiagnostics(): Readonly<SynthRenderDiagnostics> {
     return { ...this.bank.diagnostics };
   }
 
-  constructor(config: SynthPluginConfig<Bank>) {
+  constructor(config: SynthPluginConfig<Bank, Recipes>) {
     const timeout = config.workerTimeout ?? 5000;
     if (!Number.isFinite(timeout) || timeout <= 0)
       throw new Error(
         `SynthPlugin: workerTimeout must be finite and > 0, got ${timeout}.`,
       );
-    this._config = config;
-    this.bank = new RenderBank(config.worker, timeout, {
-      ...config.instruments,
-    });
+    const startup = config.startup ?? "await";
+    if (startup !== "await" && startup !== "background")
+      throw new Error(
+        `SynthPlugin: startup must be "await" or "background", got ${String(startup)}.`,
+      );
+    this.startup = startup;
+    const sampleRate = config.sampleRate ?? SYNTH_SAMPLE_RATE;
+    checkRate("SynthPlugin: sampleRate", sampleRate);
+
+    // Expand every entry to its final aliases before rendering anything: a
+    // collision (a variants entry "shoot" next to an explicit "shoot.1")
+    // fails here with nothing rendered or registered.
+    const owners = new Map<string, string>();
+    const planned: string[] = [];
+    const takes: Take[] = [];
+    const impulses: Impulse[] = [];
+    const claim = (alias: string, owner: string): void => {
+      const other = owners.get(alias);
+      if (other !== undefined)
+        throw new Error(
+          `SynthPlugin: config entries "${other}" and "${owner}" both ` +
+            `produce the alias "${alias}" — rename one.`,
+        );
+      owners.set(alias, owner);
+      planned.push(alias);
+    };
+    const instruments: SynthInstrumentBank = config.instruments ?? {};
+    for (const [alias, entry] of Object.entries(config.sounds)) {
+      if (isImpulseEntry(entry)) {
+        const seed = entry.seed ?? 1;
+        checkSeed(`SynthPlugin: sounds["${alias}"]`, seed);
+        claim(alias, alias);
+        impulses.push({ alias, spec: entry.impulse, seed });
+        continue;
+      }
+      const options: { sampleRate?: number; priority?: number } =
+        isKeymapEntry(entry) || isVariantEntry(entry) ? entry : {};
+      const rate = options.sampleRate ?? sampleRate;
+      checkRate(`SynthPlugin: sounds["${alias}"].sampleRate`, rate);
+      const priority = options.priority ?? 0;
+      if (!Number.isFinite(priority))
+        throw new Error(
+          `SynthPlugin: sounds["${alias}"].priority must be a finite number, got ${priority}.`,
+        );
+      const add = (takeAlias: string, sound: SynthSound): void => {
+        claim(takeAlias, alias);
+        takes.push({ alias: takeAlias, sound, sampleRate: rate, priority });
+      };
+      if (isKeymapEntry(entry)) {
+        const where = `SynthPlugin: sounds["${alias}"]`;
+        checkKeymap(where, entry.roots, entry.variants);
+        if (!isSynthInstrument(entry.sound))
+          throw new Error(
+            `${where}: roots need an instrument sound, such as flute.sound().`,
+          );
+        const name = entry.sound.instrument;
+        const definition = Object.values(instruments).find(
+          (candidate) => candidate.name === name,
+        );
+        if (definition && !definition.pitched)
+          throw new Error(
+            `${where}: instrument "${name}" is unpitched; roots need a pitched instrument.`,
+          );
+        for (const root of entry.roots) {
+          const sound = { ...entry.sound, frequency: midiFrequency(root) };
+          if (entry.variants === undefined)
+            add(synthAlias(alias, { root }), sound);
+          else
+            for (let variant = 1; variant <= entry.variants; variant++)
+              add(synthAlias(alias, { root, variant }), {
+                ...sound,
+                seed: ((sound.seed ?? 1) + variant - 1) >>> 0,
+              });
+        }
+        continue;
+      }
+      if (!isVariantEntry(entry)) {
+        add(alias, entry);
+        continue;
+      }
+      const where = `SynthPlugin: sounds["${alias}"]`;
+      const { steps, families } = entry;
+      if (
+        (steps !== undefined || families !== undefined) &&
+        !isSynthRecipe(entry.sound)
+      )
+        throw new Error(
+          `${where}: steps and families need a recipe sound, such as coin.sound().`,
+        );
+      if (
+        steps !== undefined &&
+        (!Number.isInteger(steps) || steps < 1 || steps > 256)
+      )
+        throw new Error(
+          `${where}.steps must be an integer from 1 to 256, got ${steps}.`,
+        );
+      if (families !== undefined) {
+        if (!Array.isArray(families) || families.length === 0)
+          throw new Error(`${where}.families must list at least one family.`);
+        const seen = new Set<string>();
+        for (const family of families) {
+          if (typeof family !== "string" || family.length === 0)
+            throw new Error(
+              `${where}.families must hold non-empty strings, got ${String(family)}.`,
+            );
+          if (seen.has(family))
+            throw new Error(`${where}.families lists "${family}" twice.`);
+          seen.add(family);
+        }
+      }
+      if (entry.detune !== undefined && entry.variants === undefined)
+        throw new Error(`${where}: detune needs variants.`);
+      for (const family of families ?? [undefined]) {
+        const stepList =
+          steps === undefined
+            ? [undefined]
+            : Array.from({ length: steps }, (_, step) => step);
+        for (const step of stepList) {
+          const takeAlias = synthAlias(alias, {
+            ...(family === undefined ? {} : { family }),
+            ...(step === undefined ? {} : { step }),
+          });
+          const sound: SynthSound = isSynthRecipe(entry.sound)
+            ? {
+                ...entry.sound,
+                ...(family === undefined ? {} : { family }),
+                ...(step === undefined ? {} : { step }),
+              }
+            : entry.sound;
+          if (entry.variants === undefined) add(takeAlias, sound);
+          else
+            for (const take of synthVariants(
+              takeAlias,
+              sound,
+              entry.variants,
+              entry.detune,
+            ))
+              add(take.alias, take.sound);
+        }
+      }
+    }
+    this.planned = planned;
+    this.plannedSet = new Set(planned);
+    // Array sort is stable: equal priorities keep config order.
+    this.takes = takes.sort((a, b) => a.priority - b.priority);
+    this.impulses = impulses;
+    this.bank = new RenderBank(
+      config.worker,
+      timeout,
+      { ...config.instruments },
+      { ...config.recipes },
+    );
   }
 
-  /** Every alias this plugin registered, variant suffixes included. */
+  /** Every alias this plugin registered so far, variant suffixes included. */
   get aliases(): readonly string[] {
     return this._aliases;
   }
 
+  /**
+   * Resolves once every alias in `aliases` (default: every alias this plugin
+   * renders) is registered and playable. Rejects if rendering fails before
+   * they register, or the plugin is destroyed first. Throws at once for an
+   * alias the config doesn't produce.
+   */
+  whenReady(aliases?: readonly string[]): Promise<void> {
+    const names = aliases ?? this.planned;
+    for (const name of names)
+      if (!this.plannedSet.has(name))
+        throw new Error(
+          `SynthPlugin.whenReady: "${name}" is not an alias this plugin renders.`,
+        );
+    if (this.disposed)
+      return Promise.reject(new Error("SynthPlugin: plugin is disposed."));
+    const remaining = new Set(names.filter((name) => !this.ready.has(name)));
+    if (remaining.size === 0) return Promise.resolve();
+    if (this.failure) return Promise.reject(this.failure);
+    return new Promise((resolve, reject) =>
+      this.waiters.push({ remaining, resolve, reject }),
+    );
+  }
+
   async install(context: EngineContext): Promise<void> {
     if (this.disposed) throw new Error("SynthPlugin: plugin is disposed.");
-    if (this._aliases.length > 0) {
+    if (this.installed)
       throw new Error(
         "SynthPlugin: install() called while its aliases are still registered.",
       );
-    }
-    const sampleRate = this._config.sampleRate ?? SYNTH_SAMPLE_RATE;
-
-    // Expand every entry to its final aliases and render every buffer BEFORE
-    // registering anything: a collision (a variants entry "shoot" next to an
-    // explicit "shoot.1") or a bad patch then fails with nothing registered.
-    const owners = new Map<string, string>();
-    const prepared: Array<{ alias: string; sound: SynthSound }> = [];
-    for (const [alias, entry] of Object.entries(this._config.sounds)) {
-      const takes = isVariantEntry(entry)
-        ? synthVariants(alias, entry.sound, entry.variants, entry.detune)
-        : [{ alias, sound: entry }];
-      for (const take of takes) {
-        const owner = owners.get(take.alias);
-        if (owner !== undefined) {
-          throw new Error(
-            `SynthPlugin: config entries "${owner}" and "${alias}" both ` +
-              `produce the alias "${take.alias}" — rename one.`,
-          );
-        }
-        owners.set(take.alias, alias);
-        prepared.push({
-          alias: take.alias,
-          sound: take.sound,
-        });
-      }
+    const boundary = context.resolve(ErrorBoundaryKey);
+    this.bank.check(this.takes.map((take) => take.sound));
+    // Impulses are a few milliseconds each and run no game code: render them
+    // now, at the rate a convolver on this context needs.
+    let impulses: Array<{ alias: string; buffer: AudioBuffer }> = [];
+    if (this.impulses.length > 0) {
+      const rate = context.resolve(AudioManagerKey).sampleRate;
+      impulses = this.impulses.map(({ alias, spec, seed }) => ({
+        alias,
+        buffer: impulseBuffer(renderReverbImpulse(spec, rate, seed)),
+      }));
     }
 
-    let samples: SynthSample[];
+    this.installed = true;
+
+    if (this.startup === "background") {
+      this.registerAll(impulses);
+      this.notify();
+      void this.bank
+        .render(this.takes, {
+          boundary,
+          background: true,
+          onSample: (index, sample) => {
+            const alias = this.takes[index]!.alias;
+            // registerSound keeps only the loop points and rootNote.
+            registerSound(alias, sampleBuffer(sample), sample);
+            this._aliases.push(alias);
+            this.ready.add(alias);
+            this.notify();
+          },
+        })
+        .then(
+          () => {
+            if (!this.disposed) this.bank.diagnostics.state = "ready";
+          },
+          (error: unknown) => {
+            if (this.disposed) return;
+            const failure = this.recordFailure(error);
+            // Startup has already finished, so the failure is reported here;
+            // an instrument or recipe that threw is already recorded.
+            boundary.reportLifecycleError(failure, {
+              kind: "SynthPlugin background render",
+            });
+            this.fail(failure);
+          },
+        );
+      return;
+    }
+
+    let samples;
     try {
-      samples = await this.bank.render(
-        prepared.map((take) => take.sound),
-        sampleRate,
-        context.resolve(ErrorBoundaryKey),
-      );
+      samples = await this.bank.render(this.takes, { boundary });
     } catch (error) {
-      this.bank.diagnostics.state = this.disposed ? "disposed" : "failed";
-      this.bank.diagnostics.failure =
-        error instanceof Error ? error.message : String(error);
+      this.fail(this.recordFailure(error));
       throw error;
     }
     if (this.disposed)
       throw new Error("SynthPlugin: disposed during rendering.");
-
-    // Register as one unit: if the audio package rejects an alias (already
-    // used by a loaded file asset), roll the earlier ones back.
-    try {
-      for (const [i, { alias }] of prepared.entries()) {
-        const sample = samples[i]!;
-        // registerSound keeps only the loop points and rootNote.
-        registerSound(alias, sampleBuffer(sample), sample);
-        this._aliases.push(alias);
-      }
-      this.bank.diagnostics.state = "ready";
-    } catch (error) {
-      this.bank.diagnostics.state = "failed";
-      this.bank.diagnostics.failure =
-        error instanceof Error ? error.message : String(error);
-      for (const alias of this._aliases) unregisterSound(alias);
-      this._aliases.length = 0;
-      throw error;
+    const buffers = new Map<
+      string,
+      { buffer: AudioBuffer; metadata?: object }
+    >();
+    for (const { alias, buffer } of impulses) buffers.set(alias, { buffer });
+    for (const [i, take] of this.takes.entries()) {
+      const sample = samples[i]!;
+      buffers.set(take.alias, {
+        buffer: sampleBuffer(sample),
+        metadata: sample,
+      });
     }
+    // Register in config order, as one unit.
+    this.registerAll(
+      this.planned.map((alias) => ({ alias, ...buffers.get(alias)! })),
+    );
+    this.bank.diagnostics.state = "ready";
+    this.notify();
   }
 
   onDestroy(): void {
@@ -178,7 +470,77 @@ export class SynthPlugin<
     this.bank.dispose();
     for (const alias of this._aliases) unregisterSound(alias);
     this._aliases.length = 0;
+    this.ready.clear();
+    this.fail(new Error("SynthPlugin: plugin is disposed."));
   }
+
+  /**
+   * Register buffers as one unit: if the audio package rejects an alias
+   * (already used by a loaded file asset), roll the earlier ones back.
+   */
+  private registerAll(
+    entries: ReadonlyArray<{
+      alias: string;
+      buffer: AudioBuffer;
+      metadata?: object;
+    }>,
+  ): void {
+    const added: string[] = [];
+    try {
+      for (const { alias, buffer, metadata } of entries) {
+        // registerSound keeps only the loop points and rootNote.
+        registerSound(alias, buffer, metadata);
+        added.push(alias);
+      }
+    } catch (error) {
+      for (const alias of added) unregisterSound(alias);
+      this.fail(this.recordFailure(error));
+      throw error;
+    }
+    for (const alias of added) {
+      this._aliases.push(alias);
+      this.ready.add(alias);
+    }
+  }
+
+  private recordFailure(error: unknown): Error {
+    const failure = error instanceof Error ? error : new Error(String(error));
+    this.bank.diagnostics.state = this.disposed ? "disposed" : "failed";
+    this.bank.diagnostics.failure = failure.message;
+    return failure;
+  }
+
+  /** Resolve every waiter whose aliases have all registered, in call order. */
+  private notify(): void {
+    const waiting: Waiter[] = [];
+    for (const waiter of this.waiters) {
+      for (const alias of waiter.remaining)
+        if (this.ready.has(alias)) waiter.remaining.delete(alias);
+      if (waiter.remaining.size === 0) waiter.resolve();
+      else waiting.push(waiter);
+    }
+    this.waiters = waiting;
+  }
+
+  private fail(error: Error): void {
+    this.failure ??= error;
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const waiter of waiters) waiter.reject(error);
+  }
+}
+
+function checkRate(where: string, rate: number): void {
+  if (!Number.isFinite(rate) || rate < 8000 || rate > 96000)
+    throw new Error(`${where} must be 8000..96000, got ${rate}.`);
+}
+
+function isImpulseEntry(entry: SynthSoundEntry): entry is SynthImpulseEntry {
+  return !Array.isArray(entry) && "impulse" in entry;
+}
+
+function isKeymapEntry(entry: SynthSoundEntry): entry is SynthKeymapEntry {
+  return !Array.isArray(entry) && "roots" in entry;
 }
 
 function isVariantEntry(entry: SynthSoundEntry): entry is SynthVariantEntry {

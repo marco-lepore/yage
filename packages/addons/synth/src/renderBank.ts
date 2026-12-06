@@ -1,12 +1,13 @@
-import type { ErrorBoundary } from "@yagejs/core";
-/* Worker readiness uses wall time because no scene clock runs during plugin installation. */
+import type { CallbackErrorInfo, ErrorBoundary } from "@yagejs/core";
+/* Worker readiness and background yields use wall time because no scene clock runs during plugin installation. */
 /* eslint-disable no-restricted-globals */
 import { resolveSynthInstrument } from "./core/instruments.js";
 import type { SynthInstrumentBank } from "./core/instruments.js";
 import type { SynthSample } from "./core/instruments.js";
+import { resolveSynthRecipe, type SynthRecipeBank } from "./core/recipes.js";
 import type { SynthSound } from "./core/types.js";
 import { renderSynthSample } from "./core/sample.js";
-import { isSynthInstrument } from "./core/render.js";
+import { isSynthInstrument, isSynthRecipe } from "./core/render.js";
 import type { SynthWorkerResponse } from "./worker.js";
 
 export interface SynthRenderDiagnostics {
@@ -17,8 +18,34 @@ export interface SynthRenderDiagnostics {
   fallbackReason: string | null;
   failure: string | null;
 }
-/** How a game instrument's renderer appears in the error boundary's records. */
-const RENDERER = "Synth instrument renderer";
+
+/** @internal One sample to render. */
+export interface RenderJob {
+  readonly sound: SynthSound;
+  readonly sampleRate: number;
+}
+
+/** @internal How `RenderBank.render` runs. */
+export interface RenderOptions {
+  readonly boundary?: ErrorBoundary | undefined;
+  /** Called with each sample as it finishes. A throw stops rendering. */
+  readonly onSample?: (index: number, sample: SynthSample) => void;
+  /** Yield to the event loop before each main-thread render. */
+  readonly background?: boolean;
+}
+
+/** How a game renderer appears in the error boundary's records, or undefined for built-in sounds. */
+function gameCode(sound: SynthSound): CallbackErrorInfo | undefined {
+  if (isSynthInstrument(sound))
+    return { kind: "Synth instrument renderer", event: sound.instrument };
+  if (isSynthRecipe(sound))
+    return { kind: "Synth recipe renderer", event: sound.recipe };
+  return undefined;
+}
+
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 /** @internal Worker ownership and readiness for one plugin install. */
 export class RenderBank {
@@ -31,52 +58,78 @@ export class RenderBank {
     failure: null,
   };
   private cancel: (() => void) | undefined;
+  private disposed = false;
   constructor(
     private readonly worker: Worker | undefined,
     private readonly timeout: number,
     private readonly instruments: SynthInstrumentBank = {},
+    private readonly recipes: SynthRecipeBank = {},
   ) {}
-  async render(
-    sounds: readonly SynthSound[],
-    sampleRate: number,
-    boundary?: ErrorBoundary,
-  ): Promise<SynthSample[]> {
+
+  /** Throw for a descriptor naming an instrument or recipe that isn't supplied. */
+  check(sounds: readonly SynthSound[]): void {
     for (const sound of sounds)
       if (isSynthInstrument(sound))
         resolveSynthInstrument(sound, this.instruments);
+      else if (isSynthRecipe(sound)) resolveSynthRecipe(sound, this.recipes);
+  }
+
+  /**
+   * Render every job, in order, and return the samples in job order. A
+   * worker renders them when there is one; anything it doesn't finish
+   * renders on the main thread.
+   */
+  async render(
+    jobs: readonly RenderJob[],
+    options: RenderOptions = {},
+  ): Promise<SynthSample[]> {
+    this.check(jobs.map((job) => job.sound));
     this.diagnostics.state = "rendering";
-    this.diagnostics.total = sounds.length;
-    if (this.worker && sounds.length) {
+    this.diagnostics.total = jobs.length;
+    const done = new Map<number, SynthSample>();
+    if (this.worker && jobs.length) {
       this.diagnostics.mode = "worker";
-      const result = await this.inWorker(sounds, sampleRate, boundary);
-      if (result) return result;
+      await this.inWorker(jobs, options, done);
     }
-    this.diagnostics.mode = "main";
-    const result: SynthSample[] = [];
-    for (const sound of sounds) {
+    if (done.size < jobs.length) this.diagnostics.mode = "main";
+    for (const [index, job] of jobs.entries()) {
+      if (done.has(index)) continue;
+      if (options.background) {
+        await nextTask();
+        if (this.disposed)
+          throw new Error("SynthPlugin: disposed during rendering.");
+      }
       let sample: SynthSample | undefined;
       const render = (): void => {
-        sample = renderSynthSample(sound, sampleRate, this.instruments);
+        sample = renderSynthSample(
+          job.sound,
+          job.sampleRate,
+          this.instruments,
+          this.recipes,
+        );
       };
-      if (boundary && isSynthInstrument(sound))
-        boundary.wrapCallback(render, {
-          kind: RENDERER,
-          event: sound.instrument,
-        });
+      const info = gameCode(job.sound);
+      if (options.boundary && info) options.boundary.wrapCallback(render, info);
       else render();
-      result.push(sample!);
-      this.diagnostics.completed = result.length;
+      done.set(index, sample!);
+      this.diagnostics.completed = done.size;
+      options.onSample?.(index, sample!);
     }
-    return result;
+    return jobs.map((_, index) => done.get(index)!);
   }
+
+  /**
+   * Send every job to the worker and collect what it returns into `done`.
+   * Resolves when all are back, or early, leaving the rest to the main
+   * thread, when the worker fails or stalls.
+   */
   private inWorker(
-    sounds: readonly SynthSound[],
-    sampleRate: number,
-    boundary: ErrorBoundary | undefined,
-  ): Promise<SynthSample[] | undefined> {
+    jobs: readonly RenderJob[],
+    options: RenderOptions,
+    done: Map<number, SynthSample>,
+  ): Promise<void> {
     const worker = this.worker!;
     return new Promise((resolve, reject) => {
-      const result = new Map<number, SynthSample>();
       let timer: ReturnType<typeof setTimeout>;
       const cleanup = (): void => {
         clearTimeout(timer);
@@ -89,8 +142,7 @@ export class RenderBank {
       const fallback = (reason: string): void => {
         cleanup();
         this.diagnostics.fallbackReason = reason;
-        this.diagnostics.completed = 0;
-        resolve(undefined);
+        resolve();
       };
       const failure = (event: Event): void =>
         fallback(
@@ -101,44 +153,47 @@ export class RenderBank {
         if (
           !Number.isInteger(data.id) ||
           data.id < 0 ||
-          data.id >= sounds.length ||
-          result.has(data.id)
+          data.id >= jobs.length ||
+          done.has(data.id)
         ) {
           fallback("Worker sent an invalid or duplicate result id.");
           return;
         }
         if ("error" in data) {
           cleanup();
-          const sound = sounds[data.id]!;
+          const info = gameCode(jobs[data.id]!.sound);
           // The renderer threw inside the worker. Raise its error here as the
-          // main-thread path does, so the boundary records the instrument.
+          // main-thread path does, so the boundary records the game code.
           const raise = (): never => {
             throw new Error(`SynthPlugin: render ${data.id}: ${data.error}`);
           };
           try {
-            if (boundary && isSynthInstrument(sound))
-              boundary.wrapCallback(raise, {
-                kind: RENDERER,
-                event: sound.instrument,
-              });
+            if (options.boundary && info)
+              options.boundary.wrapCallback(raise, info);
             else raise();
           } catch (error) {
             reject(error);
           }
           return;
         }
-        result.set(data.id, data.sample);
-        this.diagnostics.completed = result.size;
-        if (result.size === sounds.length) {
+        done.set(data.id, data.sample);
+        this.diagnostics.completed = done.size;
+        try {
+          options.onSample?.(data.id, data.sample);
+        } catch (error) {
           cleanup();
-          resolve(sounds.map((_, id) => result.get(id)!));
-        } else {
-          clearTimeout(timer);
+          reject(error);
+          return;
+        }
+        clearTimeout(timer);
+        if (done.size === jobs.length) {
+          cleanup();
+          resolve();
+        } else
           timer = setTimeout(
             () => fallback("Worker render timed out."),
             this.timeout,
           );
-        }
       };
       timer = setTimeout(
         () => fallback("Worker render timed out."),
@@ -152,7 +207,7 @@ export class RenderBank {
       worker.addEventListener("error", failure);
       worker.addEventListener("messageerror", failure);
       try {
-        sounds.forEach((sound, id) =>
+        jobs.forEach(({ sound, sampleRate }, id) =>
           worker.postMessage({ id, sound, sampleRate }),
         );
       } catch (error) {
@@ -161,6 +216,7 @@ export class RenderBank {
     });
   }
   dispose(): void {
+    this.disposed = true;
     this.cancel?.();
     this.worker?.terminate();
     this.diagnostics.state = "disposed";

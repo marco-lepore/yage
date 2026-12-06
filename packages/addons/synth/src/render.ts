@@ -7,6 +7,19 @@ export {
 } from "./core/render.js";
 export { renderSynthSample } from "./core/sample.js";
 export { renderSynthInstrument } from "./core/instruments.js";
+export { defineRecipe, renderSynthRecipe } from "./core/recipes.js";
+export type {
+  SynthRecipeBank,
+  SynthRecipeContext,
+  SynthRecipeDefinition,
+  SynthRecipeNames,
+  SynthRecipeOptions,
+  SynthRecipeSound,
+} from "./core/recipes.js";
+export { renderReverbImpulse } from "./core/reverb.js";
+export type { SynthImpulse, SynthReverbSpec } from "./core/reverb.js";
+export { synthAlias, synthKeymap } from "./core/keymap.js";
+export type { SynthAliasParts, SynthKeymapSample } from "./core/keymap.js";
 export type {
   SynthBankNames,
   SynthInstrument,

@@ -45,26 +45,41 @@ export type SynthInstrumentBank = Readonly<
 export type SynthBankNames<Bank extends SynthInstrumentBank> =
   Bank[keyof Bank]["name"];
 
+/**
+ * Find the one definition in `bank` whose `name` is `name`. Instruments and
+ * recipes resolve through here.
+ * @internal
+ */
+export function resolveSynthDefinition<Definition extends { name: string }>(
+  method: string,
+  kind: string,
+  name: string,
+  bank: Readonly<Record<string, Definition>>,
+): Definition {
+  const matches = new Set(
+    Object.values(bank).filter((definition) => definition.name === name),
+  );
+  if (matches.size > 1)
+    throw new Error(
+      `${method}: the ${kind} set has two definitions named "${name}".`,
+    );
+  const [definition] = matches;
+  if (!definition)
+    throw new Error(`${method}: ${kind} "${String(name)}" is not registered.`);
+  return definition;
+}
+
 /** Resolve a descriptor using the caller's instrument set. */
 export function resolveSynthInstrument(
   sound: SynthInstrument,
   instruments: SynthInstrumentBank,
 ): SynthInstrumentDefinition {
-  const matches = new Set(
-    Object.values(instruments).filter(
-      (definition) => definition.name === sound.instrument,
-    ),
+  return resolveSynthDefinition(
+    "renderSynthInstrument",
+    "instrument",
+    sound.instrument,
+    instruments,
   );
-  if (matches.size > 1)
-    throw new Error(
-      `renderSynthInstrument: the instrument set has two definitions named "${sound.instrument}".`,
-    );
-  const [definition] = matches;
-  if (!definition)
-    throw new Error(
-      `renderSynthInstrument: instrument "${String(sound.instrument)}" is not registered.`,
-    );
-  return definition;
 }
 /**
  * Render an instrument descriptor with a definition from `instruments`.
