@@ -210,18 +210,20 @@ it("registers only supplied instruments with their sustain and pitch metadata", 
   );
 });
 it("registers custom instruments with their pitch, and leaves unpitched ones without one", async () => {
-  const plugin = new SynthPlugin({
-    instruments: { harp, hat },
-    sounds: {
-      pluck: harp.sound({ frequency: 220 }),
-      tick: hat.sound(),
-      // @ts-expect-error not an instrument of this literal bank
-      typo: { instrument: "harpp" },
-    },
-    sampleRate: 8000,
-  });
-  // The typo above also fails at install, before anything is registered.
-  await expect(plugin.install(context)).rejects.toThrow('"harpp"');
+  // The typo also fails at construction, before anything is registered.
+  expect(
+    () =>
+      new SynthPlugin({
+        instruments: { harp, hat },
+        sounds: {
+          pluck: harp.sound({ frequency: 220 }),
+          tick: hat.sound(),
+          // @ts-expect-error not an instrument of this literal bank
+          typo: { instrument: "harpp" },
+        },
+        sampleRate: 8000,
+      }),
+  ).toThrow('"harpp"');
   expect(audio.registerSound).not.toHaveBeenCalled();
 
   const valid = new SynthPlugin({
@@ -255,13 +257,13 @@ it("registers custom instruments with their pitch, and leaves unpitched ones wit
   expect((tick as { rootNote?: number }).rootNote).toBeUndefined();
   valid.onDestroy();
 });
-it("rejects a missing instrument before registering any sounds", async () => {
-  const plugin = new SynthPlugin({
-    sounds: { blip: { frequency: 440 }, lead: flute.sound() },
-  });
-  await expect(plugin.install(context)).rejects.toThrow(
-    '"flute" is not registered',
-  );
+it("rejects a missing instrument at construction, before registering any sounds", () => {
+  expect(
+    () =>
+      new SynthPlugin({
+        sounds: { blip: { frequency: 440 }, lead: flute.sound() },
+      }),
+  ).toThrow('"flute" is not registered');
   expect(audio.registerSound).not.toHaveBeenCalled();
 });
 it("attributes a throwing instrument renderer and stops rendering", async () => {
@@ -530,12 +532,15 @@ describe("SynthPlugin startup and readiness", () => {
     );
     const reportContext = new EngineContext();
     reportContext.register(ErrorBoundaryKey, reportBoundary);
+    audio.registerSound.mockImplementationOnce(() => {
+      throw new Error("alias already used by a loaded sound");
+    });
     const plugin = new SynthPlugin({
       startup: "background",
-      sounds: { bad: { frequency: -5 } },
+      sounds: { bad: { frequency: 440 } },
     });
     await plugin.install(reportContext);
-    await expect(plugin.whenReady()).rejects.toThrow("frequency");
+    await expect(plugin.whenReady()).rejects.toThrow("loaded sound");
     expect(reportBoundary.getCallbackErrors()).toEqual([
       expect.objectContaining({ kind: "SynthPlugin background render" }),
     ]);
@@ -648,7 +653,7 @@ describe("SynthPlugin impulses", () => {
     expect(plugin.aliases).toEqual(["room", "click"]);
   });
 
-  it("rejects a bad impulse seed at construction and a bad spec at install, before registering", async () => {
+  it("rejects a bad impulse seed at construction and a spec past the context's rate at install, before registering", async () => {
     expect(
       () => new SynthPlugin({ sounds: { room: { impulse: {}, seed: -1 } } }),
     ).toThrow('SynthPlugin: sounds["room"]: seed must be uint32, got -1.');
@@ -657,13 +662,137 @@ describe("SynthPlugin impulses", () => {
     audioContext.register(AudioManagerKey, { sampleRate: 44100 } as never);
     const plugin = new SynthPlugin({
       sounds: {
-        room: { impulse: { seconds: 20 } },
+        room: { impulse: { lowpass: 30000 } },
         click: synthPresets.uiClick(),
       },
     });
     await expect(plugin.install(audioContext)).rejects.toThrow(
-      "renderReverbImpulse: seconds must be 0.05..10, got 20.",
+      "renderReverbImpulse: lowpass must be greater than 0 and below half the sample rate (22050), got 30000.",
     );
     expect(audio.registerSound).not.toHaveBeenCalled();
   });
+});
+
+describe("SynthPlugin review round: validation at construction", () => {
+  it("rejects a keymap root outside the instrument's range at the entry's sample rate", () => {
+    expect(
+      () =>
+        new SynthPlugin({
+          instruments: { harp },
+          sounds: { harp: { sound: harp.sound(), roots: [60, 100] } },
+          sampleRate: 8000,
+        }),
+    ).toThrow(
+      'SynthPlugin: sounds["harp"] (alias "harp.100"): frequency must be 20..2000 Hz for instrument "harp" at 8000 Hz, got 2637.0204553029594.',
+    );
+  });
+
+  it("rejects a bad recipe seed and a bad patch number before install", () => {
+    expect(
+      () =>
+        new SynthPlugin({
+          recipes: { blip },
+          sounds: { tick: blip.sound({ seed: -1 }) },
+        }),
+    ).toThrow(
+      'SynthPlugin: sounds["tick"] (alias "tick"): parseSynthSound.seed',
+    );
+    expect(
+      () => new SynthPlugin({ sounds: { zap: { frequency: Number.NaN } } }),
+    ).toThrow(
+      'SynthPlugin: sounds["zap"] (alias "zap"): parseSynthSound.frequency',
+    );
+  });
+
+  it("rejects an instrument or recipe missing from the config's sets", () => {
+    expect(() => new SynthPlugin({ sounds: { lead: flute.sound() } })).toThrow(
+      '"flute" is not registered',
+    );
+    expect(() => new SynthPlugin({ sounds: { tick: blip.sound() } })).toThrow(
+      '"blip" is not registered',
+    );
+  });
+
+  it("rejects impulse spec fields that don't depend on the sample rate", () => {
+    expect(
+      () => new SynthPlugin({ sounds: { room: { impulse: { seconds: 20 } } } }),
+    ).toThrow(
+      'SynthPlugin: sounds["room"].impulse: renderReverbImpulse: seconds must be 0.05..10, got 20.',
+    );
+    expect(
+      () =>
+        new SynthPlugin({
+          sounds: { room: { impulse: { early: { count: -1 } } } },
+        }),
+    ).toThrow("early.count must be an integer from 0 to 64, got -1");
+  });
+
+  it.each([
+    [
+      { sound: { instrument: "harp" }, roots: [60], steps: 2 },
+      "steps, families and detune don't apply to a keymap",
+    ],
+    [
+      { sound: { instrument: "harp" }, roots: [60], detune: 0.1 },
+      "steps, families and detune don't apply to a keymap",
+    ],
+    [
+      { sound: { recipe: "blip", step: 1 }, steps: 2 },
+      "steps would replace the step 1 its sound already sets",
+    ],
+    [
+      { sound: { recipe: "blip", family: "wood" }, families: ["stone"] },
+      'families would replace the family "wood" its sound already sets',
+    ],
+    [
+      { sound: { recipe: "blip" }, families: ["a.b"] },
+      'families must not contain ".", the alias separator, got "a.b"',
+    ],
+  ])("rejects options that don't apply: %o", (entry, message) => {
+    expect(
+      () =>
+        new SynthPlugin({
+          instruments: { harp },
+          recipes: { blip },
+          sounds: { x: entry as SynthSoundEntry<"harp", "blip"> },
+        }),
+    ).toThrow(message);
+  });
+});
+
+describe("SynthPlugin review round: failed installs", () => {
+  it("rejects a whenReady made before start when install throws", async () => {
+    const audioContext = new EngineContext();
+    audioContext.register(ErrorBoundaryKey, boundary);
+    audioContext.register(AudioManagerKey, { sampleRate: 22050 } as never);
+    const plugin = new SynthPlugin({
+      sounds: { room: { impulse: { lowpass: 15000 } } },
+    });
+    const ready = plugin.whenReady();
+    await expect(plugin.install(audioContext)).rejects.toThrow(
+      "lowpass must be greater than 0 and below half the sample rate (11025)",
+    );
+    await expect(ready).rejects.toThrow("lowpass");
+  });
+
+  it("can install again after a failed install", async () => {
+    audio.registerSound.mockImplementationOnce(() => {
+      throw new Error("alias already used by a loaded sound");
+    });
+    const plugin = new SynthPlugin({ sounds: { a: synthPresets.uiClick() } });
+    await expect(plugin.install(context)).rejects.toThrow("loaded sound");
+    await plugin.install(context);
+    expect(plugin.aliases).toEqual(["a"]);
+    await expect(plugin.whenReady()).resolves.toBeUndefined();
+  });
+});
+
+it("accepts every preset in the config's construction checks", () => {
+  const sounds = Object.fromEntries(
+    Object.entries(synthPresets).map(([name, preset]) => [
+      name,
+      (preset as () => SynthSoundEntry)(),
+    ]),
+  );
+  expect(() => new SynthPlugin({ sounds })).not.toThrow();
 });

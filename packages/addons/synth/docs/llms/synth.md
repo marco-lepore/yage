@@ -548,9 +548,10 @@ interface Context extends SynthRecipeContext {
 sampleRate?)` returns a `SynthSample`.
 - The definition throws before calling the function for a sampleRate outside
   8000–96000, a seed that is not uint32, a step that is not an integer ≥ 0
-  and an empty family. It throws, naming the recipe, for a result with no
-  samples, a bad loop, or any sample that is not finite. Samples are used as
-  returned: no volume scaling, no root note.
+  and an empty family. It throws, naming the recipe, for a result that is
+  not a `Float32Array` or loop object, no samples, a bad loop, or any sample
+  that is not finite or lies outside [-1, 1]. Samples are used as returned:
+  no volume scaling, no root note.
 - Take every random choice from `random`, so a descriptor renders the same
   samples on the main thread, in a worker and in Node.
 - Recipe sets (`SynthRecipeBank`) resolve by `name` like instrument banks.
@@ -610,8 +611,9 @@ engine.use(
 );
 ```
 
-`steps` (1–256) and `families` (distinct non-empty strings) need a recipe
-sound and throw at construction otherwise. A take's alias is
+`steps` (1–256) and `families` (distinct non-empty strings without `.`)
+need a recipe sound and throw at construction otherwise, as does `steps` when
+the descriptor already sets a `step`, or `families` when it sets a `family`. A take's alias is
 `alias[.family][.step][.variant]`; `synthAlias(alias, { family?, step?,
 root?, variant? })` builds one. It is a read-only lookup: it doesn't check the
 parts against an entry.
@@ -653,8 +655,9 @@ kept and the rest render on the main thread.
 `plugin.getDiagnostics()` reports state, mode, completed/total, fallbackReason
 and failure. Worker transport errors or inactivity (default `workerTimeout:
 5000` ms) fall back to main-thread rendering with an explicit reason. Invalid
-sound data rejects installation. Destruction cancels pending work and removes
-registered aliases. A disposed plugin cannot be installed again.
+sound data throws at construction. Destruction cancels pending work and
+removes registered aliases. A disposed plugin cannot be installed again; a
+failed install can be retried.
 
 ## Render order and background startup
 
@@ -686,13 +689,16 @@ render"`, unless an instrument or recipe threw and is already recorded) and
   in `getDiagnostics().failure`.
 - `plugin.whenReady(aliases?)`: `Promise<void>` that resolves once every named
   alias (default: all of the plugin's aliases) is registered. It rejects when
-  rendering fails first or the plugin is destroyed, and throws at once for an
+  `install` or rendering fails first or the plugin is destroyed, and throws at once for an
   alias the config doesn't produce. Calls resolve in the order their aliases
   register, so they follow priority.
 - `plugin.aliases` lists what is registered so far. `getDiagnostics().total`
   counts rendered samples, not impulses.
-- Every alias, entry option and the startup mode are checked at construction;
-  missing instruments or recipes at install, before anything renders.
+- Construction checks every alias, entry option, the startup mode, the
+  instrument and recipe names, and each take's descriptor with
+  `parseSynthSound`'s limits (instrument frequencies against the entry's
+  sample rate too), so bad data never reaches a background render. Options
+  that don't apply to an entry throw instead of being ignored.
 
 ```ts yage-context="engine"
 import { AudioManagerKey, AudioPlugin } from "@yagejs/audio";
@@ -743,8 +749,9 @@ registers the root as its `rootNote`. `synthKeymap` returns them in roots
 order, variants together, which is the `samples` shape of a
 `@yagejs-addons/music` instrument: a note picks the nearest root and rotates
 its variants. The entry throws at construction for a sound that is not an
-instrument descriptor, an unpitched instrument, or a bad root. A root outside
-the instrument's frequency range throws at install.
+instrument descriptor, an unpitched instrument, a bad root, a root outside
+the instrument's frequency range (20–min(4000, sampleRate/4) Hz at the
+entry's rate), or `steps`, `families` or `detune`.
 
 ```ts yage-context="engine"
 import { AudioPlugin } from "@yagejs/audio";
@@ -782,7 +789,7 @@ declare function renderReverbImpulse(
   spec: SynthReverbSpec,
   sampleRate: number, // 8000–192000; the playing context's rate
   seed?: number, // uint32, default 1
-): SynthImpulse; // { channels: [left, right], sampleRate }, unit energy per channel
+): SynthImpulse; // { channels: [left, right], sampleRate }, each channel scaled to unit energy
 declare function impulseBuffer(impulse: SynthImpulse): AudioBuffer; // stereo
 
 interface Spec extends SynthReverbSpec {
@@ -801,10 +808,17 @@ interface Spec extends SynthReverbSpec {
 `renderReverbImpulse` is on `/render` and the root. A `ConvolverNode` needs an
 impulse at its context's sample rate, so the `SynthPlugin` entry
 `{ impulse: spec, seed? }` renders at `AudioManager.sampleRate`, ignoring the
-plugin's `sampleRate`, and registers a stereo buffer. Impulses render during
-`install` in either startup mode, before the other sounds, and take no
-`variants`, `priority` or `sampleRate`. A bad seed throws at construction; a
-bad spec at install, before anything registers.
+plugin's `sampleRate`, and registers a stereo buffer. Impulses render
+synchronously during `install` in either startup mode, before the other
+sounds: roughly 15–150 ms each, longer for a longer room. They take no
+`variants`, `priority` or `sampleRate`. A bad seed or spec field throws at
+construction; a band frequency at or above half the context's rate throws
+at install, before anything registers. A spec that renders silence (a
+pre-delay that fills the impulse with no early reflections) throws.
+
+The `@yagejs/audio` convolver insert normalises any impulse to an even level
+itself, so the room's loudness comes from the insert and the send levels;
+the unit energy of each channel matters where the samples are used directly.
 
 A convolver insert names a registered impulse when its channel is created, so
 add the impulse once the alias exists:

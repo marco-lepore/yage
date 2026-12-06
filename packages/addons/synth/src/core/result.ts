@@ -15,6 +15,10 @@ export function checkRenderResult(
   label: string,
   result: SynthRenderResult,
 ): { samples: Float32Array; loop?: { start: number; end: number } } {
+  if (result === null || typeof result !== "object")
+    throw new Error(
+      `${label}: render returned ${String(result)}; expected a Float32Array or { samples, loopStart, loopEnd }.`,
+    );
   const samples = result instanceof Float32Array ? result : result.samples;
   if (!(samples instanceof Float32Array) || samples.length < 1)
     throw new Error(`${label}: render returned no samples.`);

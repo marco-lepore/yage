@@ -18,7 +18,12 @@ import {
   isSynthRecipe,
   SYNTH_SAMPLE_RATE,
 } from "./core/render.js";
-import { renderReverbImpulse, type SynthReverbSpec } from "./core/reverb.js";
+import {
+  checkReverbSpec,
+  renderReverbImpulse,
+  type SynthReverbSpec,
+} from "./core/reverb.js";
+import { parseSynthSound } from "./core/parse.js";
 import { checkSeed } from "./core/result.js";
 import { checkKeymap, midiFrequency, synthAlias } from "./core/keymap.js";
 import { synthVariants } from "./core/variants.js";
@@ -217,6 +222,10 @@ export class SynthPlugin<
     const impulses: Impulse[] = [];
     const claim = (alias: string, owner: string): void => {
       const other = owners.get(alias);
+      if (other === owner)
+        throw new Error(
+          `SynthPlugin: config entry "${owner}" produces the alias "${alias}" twice.`,
+        );
       if (other !== undefined)
         throw new Error(
           `SynthPlugin: config entries "${other}" and "${owner}" both ` +
@@ -230,6 +239,9 @@ export class SynthPlugin<
       if (isImpulseEntry(entry)) {
         const seed = entry.seed ?? 1;
         checkSeed(`SynthPlugin: sounds["${alias}"]`, seed);
+        prefixed(`SynthPlugin: sounds["${alias}"].impulse`, () =>
+          checkReverbSpec(entry.impulse),
+        );
         claim(alias, alias);
         impulses.push({ alias, spec: entry.impulse, seed });
         continue;
@@ -249,6 +261,10 @@ export class SynthPlugin<
       };
       if (isKeymapEntry(entry)) {
         const where = `SynthPlugin: sounds["${alias}"]`;
+        if (["steps", "families", "detune"].some((key) => key in entry))
+          throw new Error(
+            `${where}: steps, families and detune don't apply to a keymap; its takes differ by root and seed.`,
+          );
         checkKeymap(where, entry.roots, entry.variants);
         if (!isSynthInstrument(entry.sound))
           throw new Error(
@@ -304,10 +320,25 @@ export class SynthPlugin<
             throw new Error(
               `${where}.families must hold non-empty strings, got ${String(family)}.`,
             );
+          if (family.includes("."))
+            throw new Error(
+              `${where}.families must not contain ".", the alias separator, got "${family}".`,
+            );
           if (seen.has(family))
             throw new Error(`${where}.families lists "${family}" twice.`);
           seen.add(family);
         }
+      }
+      const descriptor = entry.sound;
+      if (isSynthRecipe(descriptor)) {
+        if (steps !== undefined && descriptor.step !== undefined)
+          throw new Error(
+            `${where}: steps would replace the step ${descriptor.step} its sound already sets; remove one.`,
+          );
+        if (families !== undefined && descriptor.family !== undefined)
+          throw new Error(
+            `${where}: families would replace the family "${descriptor.family}" its sound already sets; remove one.`,
+          );
       }
       if (entry.detune !== undefined && entry.variants === undefined)
         throw new Error(`${where}: detune needs variants.`);
@@ -340,17 +371,36 @@ export class SynthPlugin<
         }
       }
     }
+    // Check every take's data now, so a bad descriptor fails here rather
+    // than at render, where a background install would report it late.
+    const recipes: SynthRecipeBank = config.recipes ?? {};
+    const bank = new RenderBank(
+      config.worker,
+      timeout,
+      { ...instruments },
+      { ...recipes },
+    );
+    for (const take of takes) {
+      const where = `SynthPlugin: sounds["${owners.get(take.alias)}"] (alias "${take.alias}")`;
+      prefixed(where, () => {
+        bank.check([take.sound]);
+        parseSynthSound(take.sound, instruments, recipes);
+      });
+      if (isSynthInstrument(take.sound)) {
+        const frequency = take.sound.frequency ?? 261.625565;
+        const top = Math.min(4000, take.sampleRate / 4);
+        if (frequency > top)
+          throw new Error(
+            `${where}: frequency must be 20..${top} Hz for instrument "${take.sound.instrument}" at ${take.sampleRate} Hz, got ${frequency}.`,
+          );
+      }
+    }
+    this.bank = bank;
     this.planned = planned;
     this.plannedSet = new Set(planned);
     // Array sort is stable: equal priorities keep config order.
     this.takes = takes.sort((a, b) => a.priority - b.priority);
     this.impulses = impulses;
-    this.bank = new RenderBank(
-      config.worker,
-      timeout,
-      { ...config.instruments },
-      { ...config.recipes },
-    );
   }
 
   /** Every alias this plugin registered so far, variant suffixes included. */
@@ -387,10 +437,22 @@ export class SynthPlugin<
       throw new Error(
         "SynthPlugin: install() called while its aliases are still registered.",
       );
+    this.installed = true;
+    this.failure = undefined;
+    try {
+      await this.installSounds(context);
+    } catch (error) {
+      // Nothing stays registered after a failed install, so it may run again.
+      this.installed = this._aliases.length > 0;
+      this.fail(this.recordFailure(error));
+      throw error;
+    }
+  }
+
+  private async installSounds(context: EngineContext): Promise<void> {
     const boundary = context.resolve(ErrorBoundaryKey);
-    this.bank.check(this.takes.map((take) => take.sound));
-    // Impulses are a few milliseconds each and run no game code: render them
-    // now, at the rate a convolver on this context needs.
+    // Impulses run no game code: render them now, synchronously, at the rate
+    // a convolver on this context needs.
     let impulses: Array<{ alias: string; buffer: AudioBuffer }> = [];
     if (this.impulses.length > 0) {
       const rate = context.resolve(AudioManagerKey).sampleRate;
@@ -399,8 +461,6 @@ export class SynthPlugin<
         buffer: impulseBuffer(renderReverbImpulse(spec, rate, seed)),
       }));
     }
-
-    this.installed = true;
 
     if (this.startup === "background") {
       this.registerAll(impulses);
@@ -436,13 +496,7 @@ export class SynthPlugin<
       return;
     }
 
-    let samples;
-    try {
-      samples = await this.bank.render(this.takes, { boundary });
-    } catch (error) {
-      this.fail(this.recordFailure(error));
-      throw error;
-    }
+    const samples = await this.bank.render(this.takes, { boundary });
     if (this.disposed)
       throw new Error("SynthPlugin: disposed during rendering.");
     const buffers = new Map<
@@ -494,7 +548,6 @@ export class SynthPlugin<
       }
     } catch (error) {
       for (const alias of added) unregisterSound(alias);
-      this.fail(this.recordFailure(error));
       throw error;
     }
     for (const alias of added) {
@@ -527,6 +580,18 @@ export class SynthPlugin<
     const waiters = this.waiters;
     this.waiters = [];
     for (const waiter of waiters) waiter.reject(error);
+  }
+}
+
+/** Run `check`, prefixing any error it throws with `where`. */
+function prefixed(where: string, check: () => void): void {
+  try {
+    check();
+  } catch (error) {
+    throw new Error(
+      `${where}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
   }
 }
 

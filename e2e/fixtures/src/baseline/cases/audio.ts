@@ -1,5 +1,5 @@
 import { Entity, Transform, Vec2, createRandomService } from "@yagejs/core";
-import type { AssetHandle } from "@yagejs/core";
+import type { AssetHandle, EngineContext } from "@yagejs/core";
 import {
   AudioManagerKey,
   measureAudio,
@@ -12,7 +12,7 @@ import type {
   AudioManager,
   OfflineAudioOptions,
 } from "@yagejs/audio";
-import { impulseBuffer } from "@yagejs-addons/synth";
+import { SynthPlugin, impulseBuffer } from "@yagejs-addons/synth";
 import { renderReverbImpulse } from "@yagejs-addons/synth/render";
 import type { BaselineScene } from "../cases.js";
 import { CaseProbe } from "../probe.js";
@@ -233,6 +233,48 @@ async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
 }
 
 /**
+ * The documented reverb path: a `SynthPlugin` impulse entry rendered at the
+ * audio context's rate, loaded into a convolver insert with `setInsert`, and
+ * a burst sent to it. The fixture's engine is already running, so the
+ * plugin installs into its context directly.
+ */
+async function measurePluginRoom(
+  context: EngineContext,
+  audio: AudioManager,
+): Promise<MixMeasurement> {
+  const synth = new SynthPlugin({
+    sounds: {
+      "baseline/plugin-room": { impulse: { seconds: 0.5 }, seed: 7 },
+    },
+  });
+  await synth.install(context);
+  const rate = audio.sampleRate;
+  const buffer = await renderAudio(
+    {
+      duration: 0.4,
+      sampleRate: rate,
+      channels: 1,
+      mix: {
+        channels: {
+          sfx: { sends: { reverb: 1 } },
+          reverb: { inserts: [{ id: "room", type: "convolver" }] },
+        },
+      },
+    },
+    (offline) => {
+      offline.setInsert("reverb", "room", {
+        impulse: "baseline/plugin-room",
+      });
+      offline.play("baseline/noise", { channel: "sfx", stopAt: 0.05 });
+    },
+  );
+  synth.onDestroy();
+  const samples = buffer.getChannelData(0).subarray(Math.round(0.15 * rate));
+  const level = measureAudio([samples], rate);
+  return { peak: level.samplePeak, rms: level.rms, edgeRms: 0 };
+}
+
+/**
  * Plays one sound at boot and reports whether the host let it through. A host
  * that holds audio until a gesture reads `unlocked` false, which is an
  * observation about the host rather than a failure.
@@ -260,16 +302,21 @@ export class AudioProbe extends CaseProbe {
       this.mixDone = true;
       return;
     }
-    measureMixFeatures().then(
-      (mix) => {
-        this.mix = mix;
-        this.mixDone = true;
-      },
-      (error: unknown) => {
-        this.mixFailure = (error as Error).message;
-        this.mixDone = true;
-      },
-    );
+    measureMixFeatures()
+      .then(async (mix) => ({
+        ...mix,
+        pluginRoom: await measurePluginRoom(this.scene.context, this.audio),
+      }))
+      .then(
+        (mix) => {
+          this.mix = mix;
+          this.mixDone = true;
+        },
+        (error: unknown) => {
+          this.mixFailure = (error as Error).message;
+          this.mixDone = true;
+        },
+      );
   }
 
   get settled(): boolean {
