@@ -185,3 +185,11 @@ describe("renderPiano band limits (review round)", () => {
     );
   });
 });
+
+describe("renderPiano duration (review round 2)", () => {
+  it("honours a maxDuration below 50 ms", () => {
+    const out = renderPiano({ frequency: 440, maxDuration: 0.02 }, 44100);
+    expect(out.length).toBe(882);
+    expect(allFinite(out)).toBe(true);
+  });
+});

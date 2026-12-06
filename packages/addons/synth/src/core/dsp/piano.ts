@@ -117,13 +117,10 @@ export function renderPiano(
 
   const t60 = pianoDecay(midi) * sustain;
   const natural = Math.min(12, t60 * 0.9 + 0.2);
-  const duration = Math.max(
-    0.05,
-    Math.min(
-      o.maxDuration ?? Infinity,
-      natural,
-      o.damper !== undefined ? o.damper + 0.6 : Infinity,
-    ),
+  const duration = Math.min(
+    o.maxDuration ?? Infinity,
+    natural,
+    o.damper !== undefined ? o.damper + 0.6 : Infinity,
   );
   const n = samples(duration, sampleRate);
   const out = new Float32Array(n);
