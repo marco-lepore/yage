@@ -1,4 +1,4 @@
-import { Component } from "@yagejs/core";
+import { Component, ErrorBoundaryKey } from "@yagejs/core";
 import { AudioManagerKey } from "@yagejs/audio";
 import { MusicPlayer } from "./MusicPlayer.js";
 import type { MusicOptions, MusicSong } from "./core/types.js";
@@ -18,7 +18,12 @@ export class MusicComponent extends Component {
     return this.transport;
   }
   onAdd(): void {
-    this.transport = new MusicPlayer(this.use(AudioManagerKey), this.options);
+    const errorBoundary =
+      this.options.errorBoundary ?? this.context.tryResolve(ErrorBoundaryKey);
+    this.transport = new MusicPlayer(this.use(AudioManagerKey), {
+      ...this.options,
+      ...(errorBoundary ? { errorBoundary } : {}),
+    });
   }
   onEnable(): void {
     this.player.play(this.song);

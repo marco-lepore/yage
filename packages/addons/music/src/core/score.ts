@@ -1,8 +1,16 @@
 import type {
-  MusicSong,
-  MusicTrack,
+  MusicArranger,
+  MusicBar,
+  MusicBarNote,
+  MusicHarmony,
+  MusicInstrument,
+  MusicLayer,
   MusicNote,
   MusicOptions,
+  MusicSample,
+  MusicSong,
+  MusicSwing,
+  MusicVoicing,
 } from "./types.js";
 export function finite(
   name: string,
@@ -15,19 +23,31 @@ export function finite(
       `${name}: must be finite and from ${min} to ${max}, got ${value}.`,
     );
 }
-export interface CompiledNote {
-  beat: number;
-  track: string;
-  note: MusicNote;
-  index: number;
+/** An instrument with every default filled in. Sample roots may still be open. */
+export interface CompiledInstrument {
+  samples: readonly MusicSample[];
+  gain: number;
+  pan: number;
+  sustain: boolean;
+  release: number;
+  maxHold: number;
+  pitched: boolean;
+  velocityCurve: number;
+  humanize: number;
 }
+/** A song validated and reduced to one form: instruments, layers and an arranger. */
 export interface CompiledSong {
-  song: MusicSong;
+  id: string | undefined;
+  gain: number;
   bpm: number;
   beatsPerBar: number;
-  beats: number;
-  seconds: number;
-  notes: readonly CompiledNote[];
+  swing: MusicSwing | undefined;
+  instruments: Readonly<Record<string, CompiledInstrument>>;
+  /** Every layer a note can name, including each instrument's own. */
+  layers: Readonly<Record<string, MusicLayer>>;
+  /** A pattern song: its bars are already validated and swung. */
+  pattern: boolean;
+  arrange: MusicArranger;
 }
 /** Quarter-note beats per measure, including compound and odd meters. */
 export function musicBeatsPerBar(
@@ -36,10 +56,7 @@ export function musicBeatsPerBar(
   return (meter[0] * 4) / meter[1];
 }
 /** Swing maps continuous beat coordinates, preserving each subdivision pair's length. */
-export function musicSwingBeat(
-  beat: number,
-  swing?: MusicSong["swing"],
-): number {
+export function musicSwingBeat(beat: number, swing?: MusicSwing): number {
   if (!swing) return beat;
   const pair = swing.subdivision * 2;
   const start = Math.floor(beat / pair) * pair;
@@ -52,9 +69,106 @@ export function musicSwingBeat(
         (offset - swing.subdivision) * (1 - swing.amount))
   );
 }
-export function compileSong(input: MusicSong): CompiledSong {
-  const bpm = input.bpm ?? 120;
-  finite("MusicSong.bpm", bpm, 20, 400);
+function validateSwing(
+  name: string,
+  swing: MusicSwing | undefined,
+  beats: number,
+  what: string,
+): MusicSwing | undefined {
+  if (!swing) return undefined;
+  finite(`${name}.subdivision`, swing.subdivision, 1 / 128, beats / 2);
+  finite(`${name}.amount`, swing.amount, 0, 0.75);
+  const pairs = beats / (2 * swing.subdivision);
+  if (Math.abs(pairs - Math.round(pairs)) > 1e-8)
+    throw new Error(`${name}: ${what} must contain whole subdivision pairs.`);
+  return { subdivision: swing.subdivision, amount: swing.amount };
+}
+function validateNote(name: string, note: MusicNote): void {
+  if (note.note !== undefined) finite(`${name}.note`, note.note, 0, 127);
+  finite(`${name}.duration`, note.duration ?? 1, 1 / 128, 1024);
+  finite(`${name}.velocity`, note.velocity ?? 1, 0, 1);
+  finite(`${name}.bend`, note.bend ?? 0, -48, 48);
+  if (note.bendTime !== undefined)
+    finite(`${name}.bendTime`, note.bendTime, 1 / 128, 1024);
+}
+function validateLayer(name: string, layer: MusicLayer): MusicLayer {
+  finite(`${name}.gain`, layer.gain ?? 1, 0, 1);
+  if (layer.parameter !== undefined && !layer.parameter.trim())
+    throw new Error(`${name}: parameter name must not be empty.`);
+  if (layer.parameterRange) {
+    const [low, high] = layer.parameterRange;
+    finite(`${name}.parameterRange`, low, 0, 1);
+    finite(`${name}.parameterRange`, high, 0, 1);
+    if (high <= low || !layer.parameter)
+      throw new Error(
+        `${name}: parameterRange requires a parameter and low < high.`,
+      );
+  }
+  return {
+    ...(layer.gain === undefined ? {} : { gain: layer.gain }),
+    ...(layer.parameter === undefined ? {} : { parameter: layer.parameter }),
+    ...(layer.parameterRange
+      ? { parameterRange: [...layer.parameterRange] as [number, number] }
+      : {}),
+  };
+}
+function compileVoicing(
+  name: string,
+  voicing: MusicVoicing,
+): Omit<CompiledInstrument, "samples" | "gain" | "pitched"> {
+  finite(`${name}.pan`, voicing.pan ?? 0, -1, 1);
+  finite(`${name}.release`, voicing.release ?? 0.05, 0.001, 30);
+  if (voicing.maxHold !== undefined)
+    finite(`${name}.maxHold`, voicing.maxHold, 0.001, 3600);
+  finite(`${name}.velocityCurve`, voicing.velocityCurve ?? 1, 0.25, 4);
+  finite(`${name}.humanize`, voicing.humanize ?? 1, 0, 1);
+  return {
+    pan: voicing.pan ?? 0,
+    sustain: voicing.sustain ?? false,
+    release: voicing.release ?? 0.05,
+    maxHold: voicing.maxHold ?? Infinity,
+    velocityCurve: voicing.velocityCurve ?? 1,
+    humanize: voicing.humanize ?? 1,
+  };
+}
+function compileInstrument(
+  name: string,
+  instrument: MusicInstrument,
+): CompiledInstrument {
+  if (!instrument.samples.length)
+    throw new Error(`${name}: at least one sample is required.`);
+  const samples = instrument.samples.map((sample) => {
+    if (sample.rootNote !== undefined)
+      finite(`${name}.rootNote`, sample.rootNote, 0, 127);
+    return { ...sample };
+  });
+  finite(`${name}.gain`, instrument.gain ?? 1, 0, 1);
+  return {
+    ...compileVoicing(name, instrument),
+    samples,
+    gain: instrument.gain ?? 1,
+    pitched: instrument.pitched ?? true,
+  };
+}
+function validateHarmony(
+  name: string,
+  harmony: readonly MusicHarmony[] | undefined,
+  beats: number,
+  what: string,
+): MusicHarmony[] {
+  return (harmony ?? [])
+    .map((point) => {
+      finite(`${name}.beat`, point.beat, 0, beats);
+      if (point.beat >= beats || !point.chord.length)
+        throw new Error(
+          `${name}: chord must be non-empty and before ${what} end.`,
+        );
+      for (const note of point.chord) finite(`${name}.chord`, note, 0, 127);
+      return { beat: point.beat, chord: [...point.chord] };
+    })
+    .sort((a, b) => a.beat - b.beat);
+}
+function compileMeter(input: MusicSong): number {
   const meter = input.meter ?? [4, 4];
   if (
     !Number.isInteger(meter[0]) ||
@@ -65,110 +179,190 @@ export function compileSong(input: MusicSong): CompiledSong {
     throw new Error(
       "MusicSong.meter: expected numerator 1..32 and a power-of-two denominator 1..32.",
     );
+  return musicBeatsPerBar(meter);
+}
+/** Validate a song and reduce it to instruments, layers and an arranger. */
+export function compileSong(input: MusicSong): CompiledSong {
+  const bpm = input.bpm ?? 120;
+  finite("MusicSong.bpm", bpm, 20, 400);
+  const beatsPerBar = compileMeter(input);
+  finite("MusicSong.gain", input.gain ?? 1, 0, 1);
+  const base = { id: input.id, gain: input.gain ?? 1, bpm, beatsPerBar };
+  if (input.tracks) return compilePattern(input.tracks, input, base);
+  if (typeof input.arrange !== "function")
+    throw new Error("MusicSong: expected tracks or an arrange function.");
+  const instruments: Record<string, CompiledInstrument> = {};
+  for (const [name, instrument] of Object.entries(input.instruments)) {
+    if (!name.trim())
+      throw new Error("MusicSong: instrument names must not be empty.");
+    instruments[name] = compileInstrument(
+      `MusicInstrument ${name}`,
+      instrument,
+    );
+  }
+  if (!Object.keys(instruments).length)
+    throw new Error("MusicSong: at least one instrument is required.");
+  const layers: Record<string, MusicLayer> = {};
+  for (const name of Object.keys(instruments)) layers[name] = {};
+  for (const [name, layer] of Object.entries(input.layers ?? {})) {
+    if (!name.trim())
+      throw new Error("MusicSong: layer names must not be empty.");
+    layers[name] = validateLayer(`MusicLayer ${name}`, layer);
+  }
+  return {
+    ...base,
+    swing: validateSwing("MusicSong.swing", input.swing, beatsPerBar, "a bar"),
+    instruments,
+    layers,
+    pattern: false,
+    arrange: input.arrange,
+  };
+}
+function compilePattern(
+  tracks: NonNullable<MusicSong["tracks"]>,
+  input: MusicSong,
+  base: Pick<CompiledSong, "id" | "gain" | "bpm" | "beatsPerBar">,
+): CompiledSong {
   const bars = input.bars ?? 1;
   if (!Number.isInteger(bars) || bars < 1 || bars > 1024)
     throw new Error(`MusicSong.bars: expected integer 1..1024, got ${bars}.`);
-  finite("MusicSong.gain", input.gain ?? 1, 0, 1);
-  const beatsPerBar = musicBeatsPerBar(meter);
+  const { beatsPerBar } = base;
   const beats = beatsPerBar * bars;
-  if (input.swing) {
-    finite(
-      "MusicSong.swing.subdivision",
-      input.swing.subdivision,
-      1 / 128,
-      beats / 2,
-    );
-    finite("MusicSong.swing.amount", input.swing.amount, 0, 0.75);
-    const pairs = beats / (2 * input.swing.subdivision);
-    if (Math.abs(pairs - Math.round(pairs)) > 1e-8)
-      throw new Error(
-        "MusicSong.swing: the pattern must contain whole subdivision pairs.",
-      );
-  }
-  const tracks: Record<string, MusicTrack> = {};
-  const notes: CompiledNote[] = [];
-  for (const [name, track] of Object.entries(input.tracks)) {
+  const swing = validateSwing(
+    "MusicSong.swing",
+    input.swing,
+    beats,
+    "the pattern",
+  );
+  const instruments: Record<string, CompiledInstrument> = {};
+  const layers: Record<string, MusicLayer> = {};
+  // Notes and chords of each pattern bar, with beats from the bar start.
+  const barNotes: MusicBarNote[][] = Array.from({ length: bars }, () => []);
+  const barHarmony: MusicHarmony[][] = Array.from({ length: bars }, () => []);
+  const barOf = (beat: number): number =>
+    Math.min(bars - 1, Math.floor((beat + 1e-9) / beatsPerBar));
+  let count = 0;
+  for (const [name, track] of Object.entries(tracks)) {
     if (!name.trim())
       throw new Error("MusicSong: track names must not be empty.");
-    finite(`MusicTrack ${name}.gain`, track.gain ?? 1, 0, 1);
-    finite(`MusicTrack ${name}.pan`, track.pan ?? 0, -1, 1);
-    finite(`MusicTrack ${name}.rootNote`, track.rootNote ?? 60, 0, 127);
-    finite(`MusicTrack ${name}.release`, track.release ?? 0.05, 0.001, 30);
-    if (track.parameter !== undefined && !track.parameter.trim())
-      throw new Error(`MusicTrack ${name}: parameter name must not be empty.`);
-    if (track.parameterRange) {
-      const [low, high] = track.parameterRange;
-      finite(`MusicTrack ${name}.parameterRange`, low, 0, 1);
-      finite(`MusicTrack ${name}.parameterRange`, high, 0, 1);
-      if (high <= low || !track.parameter)
-        throw new Error(
-          `MusicTrack ${name}: parameterRange requires a parameter and low < high.`,
-        );
-    }
-    const copy = track.notes.map((note) => {
-      finite(`MusicTrack ${name}.beat`, note.beat, 0, beats);
-      if (note.beat >= beats)
-        throw new Error(
-          `MusicTrack ${name}: beat must be before pattern end ${beats}.`,
-        );
-      if (note.note !== undefined)
-        finite(`MusicTrack ${name}.note`, note.note, 0, 127);
-      finite(`MusicTrack ${name}.duration`, note.duration ?? 1, 1 / 128, 1024);
-      finite(`MusicTrack ${name}.velocity`, note.velocity ?? 1, 0, 1);
-      return { ...note };
-    });
-    tracks[name] = {
-      ...track,
-      notes: copy,
-      ...(track.parameterRange
-        ? { parameterRange: [...track.parameterRange] as [number, number] }
-        : {}),
+    const label = `MusicTrack ${name}`;
+    finite(`${label}.rootNote`, track.rootNote ?? 60, 0, 127);
+    instruments[name] = {
+      ...compileVoicing(label, track),
+      samples: [
+        {
+          source: track.source,
+          ...(track.rootNote === undefined ? {} : { rootNote: track.rootNote }),
+        },
+      ],
+      gain: 1,
+      pitched: true,
     };
-    for (const note of copy)
-      notes.push({
-        beat: musicSwingBeat(note.beat, input.swing),
-        track: name,
-        note,
-        index: notes.length,
+    layers[name] = validateLayer(label, track);
+    for (const note of track.notes) {
+      finite(`${label}.beat`, note.beat, 0, beats);
+      if (note.beat >= beats)
+        throw new Error(`${label}: beat must be before pattern end ${beats}.`);
+      validateNote(label, note);
+      const swung = musicSwingBeat(note.beat, swing);
+      const bar = barOf(swung);
+      barNotes[bar]!.push({
+        ...note,
+        beat: swung - bar * beatsPerBar,
+        instrument: name,
+        layer: name,
       });
+      count++;
+    }
   }
-  if (!notes.length)
-    throw new Error("MusicSong: at least one note is required.");
-  const harmony = input.harmony
-    ?.map((point) => {
-      finite("MusicSong.harmony.beat", point.beat, 0, beats);
-      if (point.beat >= beats || !point.chord.length)
-        throw new Error(
-          "MusicSong.harmony: chord must be non-empty and before pattern end.",
-        );
-      for (const note of point.chord)
-        finite("MusicSong.harmony.chord", note, 0, 127);
-      return { beat: point.beat, chord: [...point.chord] };
-    })
-    .sort((a, b) => a.beat - b.beat);
-  if (harmony?.length && harmony[0]!.beat !== 0)
-    throw new Error("MusicSong.harmony: first chord must start at beat 0.");
-  const song: MusicSong = {
-    ...input,
-    meter: [meter[0], meter[1]],
-    tracks,
-    ...(input.swing ? { swing: { ...input.swing } } : {}),
-    ...(harmony ? { harmony } : {}),
-  };
-  return {
-    song,
-    bpm,
-    beatsPerBar,
+  if (!count) throw new Error("MusicSong: at least one note is required.");
+  const harmony = validateHarmony(
+    "MusicSong.harmony",
+    input.harmony,
     beats,
-    seconds: (beats * 60) / bpm,
-    notes: notes.sort((a, b) => a.beat - b.beat),
+    "pattern",
+  );
+  if (harmony.length && harmony[0]!.beat !== 0)
+    throw new Error("MusicSong.harmony: first chord must start at beat 0.");
+  for (const point of harmony) {
+    const bar = barOf(point.beat);
+    barHarmony[bar]!.push({ ...point, beat: point.beat - bar * beatsPerBar });
+  }
+  return {
+    ...base,
+    swing,
+    instruments,
+    layers,
+    pattern: true,
+    // The fixed pattern is an arranger like any other: bar n plays pattern
+    // bar n mod bars.
+    arrange: (bar) => ({
+      bpm: base.bpm,
+      notes: barNotes[bar % bars]!,
+      harmony: barHarmony[bar % bars]!,
+    }),
   };
+}
+/** A bar `arrange` returned, validated, with defaults filled in. */
+export interface ValidBar {
+  bpm: number;
+  notes: readonly MusicBarNote[];
+  harmony: readonly MusicHarmony[];
+  sends: Readonly<Record<string, number>> | undefined;
+}
+/**
+ * Validate what `arrange` returned for bar `index`. Swing is applied here, so
+ * every note beat is the swung position from the bar start.
+ */
+export function validateBar(
+  score: CompiledSong,
+  index: number,
+  bar: MusicBar,
+): ValidBar {
+  if (score.pattern)
+    return {
+      bpm: bar.bpm ?? score.bpm,
+      notes: bar.notes,
+      harmony: bar.harmony ?? [],
+      sends: undefined,
+    };
+  const name = `MusicBar ${index}`;
+  if (typeof bar !== "object" || bar === null || !Array.isArray(bar.notes))
+    throw new Error(`${name}: arrange must return a bar with a notes array.`);
+  const bpm = bar.bpm ?? score.bpm;
+  finite(`${name}.bpm`, bpm, 20, 400);
+  const beats = score.beatsPerBar;
+  const swing =
+    validateSwing(`${name}.swing`, bar.swing, beats, "a bar") ?? score.swing;
+  const notes = bar.notes.map((note, i) => {
+    const label = `${name}.notes[${i}]`;
+    finite(`${label}.beat`, note.beat, 0, beats);
+    if (note.beat >= beats)
+      throw new Error(`${label}: beat must be before the bar end ${beats}.`);
+    if (!Object.hasOwn(score.instruments, note.instrument))
+      throw new Error(`${label}: unknown instrument "${note.instrument}".`);
+    if (note.layer !== undefined && !Object.hasOwn(score.layers, note.layer))
+      throw new Error(`${label}: unknown layer "${note.layer}".`);
+    validateNote(label, note);
+    return { ...note, beat: musicSwingBeat(note.beat, swing) };
+  });
+  const harmony = validateHarmony(`${name}.harmony`, bar.harmony, beats, "bar");
+  let sends: Record<string, number> | undefined;
+  if (bar.sends) {
+    sends = {};
+    for (const [target, level] of Object.entries(bar.sends)) {
+      finite(`${name}.sends ${target}`, level, 0, 4);
+      sends[target] = level;
+    }
+  }
+  return { bpm, notes, harmony, sends };
 }
 export function validateMusicOptions(options: MusicOptions): void {
   const seed = options.seed ?? 1;
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
     throw new Error(`MusicOptions.seed: expected uint32, got ${seed}.`);
   finite("MusicOptions.humanize", options.humanize ?? 0, 0, 0.02);
+  finite("MusicOptions.humanizeVelocity", options.humanizeVelocity ?? 0, 0, 1);
   for (const [name, value] of Object.entries(options.parameters ?? {}))
     finite(`Music parameter ${name}`, value, 0, 1);
 }
@@ -179,19 +373,19 @@ export function musicJitter(seed: number, index: number): number {
   return (((value ^ (value >>> 16)) >>> 0) / 0x100000000) * 2 - 1;
 }
 export function musicLayerGain(
-  track: MusicTrack,
+  layer: MusicLayer,
   parameters: Readonly<Record<string, number>>,
 ): number {
-  const [low, high] = track.parameterRange ?? [0, 1];
+  const [low, high] = layer.parameterRange ?? [0, 1];
   return (
-    (track.gain ?? 1) *
-    (track.parameter === undefined
+    (layer.gain ?? 1) *
+    (layer.parameter === undefined
       ? 1
       : Math.max(
           0,
           Math.min(
             1,
-            ((parameters[track.parameter] ?? 0) - low) / (high - low),
+            ((parameters[layer.parameter] ?? 0) - low) / (high - low),
           ),
         ))
   );

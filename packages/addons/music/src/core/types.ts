@@ -1,4 +1,5 @@
 import type { SoundRef } from "@yagejs/audio";
+import type { ErrorBoundary, RandomService } from "@yagejs/core";
 /** One note of a track. */
 export interface MusicNote {
   /** Quarter-note beats from the pattern start. Fractional beats are allowed. */
@@ -7,11 +8,36 @@ export interface MusicNote {
   note?: number;
   /** Held quarter-note beats. Default 1. */
   duration?: number;
-  /** Linear gain, 0..1. Default 1. */
+  /** Loudness, 0..1, shaped by the instrument's `velocityCurve`. Default 1. */
   velocity?: number;
+  /** Semitones the pitch glides by after the note starts, -48 to 48. Default 0. */
+  bend?: number;
+  /** Quarter-note beats the bend takes. Default: the note's duration. */
+  bendTime?: number;
 }
-/** One layer of a song: a source played at the track's notes. */
-export interface MusicTrack {
+/** How an instrument plays its notes; shared by tracks and instruments. */
+export interface MusicVoicing {
+  /** Stereo position, -1 to 1. Default 0. */
+  pan?: number;
+  /** Loop the sample's registered sustain region while the note is held. */
+  sustain?: boolean;
+  /** Seconds to fade out after the held duration. Default 0.05. */
+  release?: number;
+  /** Longest a note is held, in seconds, whatever its duration. Default: no limit. */
+  maxHold?: number;
+  /**
+   * Exponent from note velocity to volume, 0.25–4. Above 1 soft notes get
+   * quieter; below 1 they get louder. Default 1.
+   */
+  velocityCurve?: number;
+  /**
+   * Share of the player's `humanize` this instrument gets, 0–1. Use a small
+   * value for drums that must stay tight. Default 1.
+   */
+  humanize?: number;
+}
+/** One layer of a pattern song: a source played at the track's notes. */
+export interface MusicTrack extends MusicVoicing {
   /** Recorded or registered sound the notes play. */
   source: SoundRef;
   /** Notes inside one pattern; the pattern repeats. */
@@ -22,14 +48,44 @@ export interface MusicTrack {
    * else 60.
    */
   rootNote?: number;
+  /** Linear gain of the track's layer, 0..1. Default 1. */
+  gain?: number;
+  /** Named 0..1 gameplay parameter controlling this layer. Defaults to 0. */
+  parameter?: string;
+  /** Parameter endpoints for silent and full gain. Default [0, 1]. */
+  parameterRange?: readonly [number, number];
+}
+/** One recording of an instrument. */
+export interface MusicSample {
+  /** Recorded or registered sound. */
+  source: SoundRef;
+  /**
+   * MIDI pitch the sample sounds at its original rate. Default: the root note
+   * registered with the sound, else 60.
+   */
+  rootNote?: number;
+}
+/**
+ * An instrument of an arranged song: one or more samples. A note plays the
+ * sample whose root note is nearest its pitch. Samples that share a root note
+ * are variants of it and take turns, in order.
+ */
+export interface MusicInstrument extends MusicVoicing {
+  /** At least one sample. */
+  samples: readonly MusicSample[];
+  /** Linear gain of every note, 0..1. Default 1. */
+  gain?: number;
+  /**
+   * Transpose samples to the note's pitch. `false` plays every sample at its
+   * original rate and uses the pitch only to choose the sample, as in a drum
+   * kit. Default true.
+   */
+  pitched?: boolean;
+}
+/** A channel of the song whose gain follows a gameplay parameter. */
+export interface MusicLayer {
   /** Linear gain, 0..1. Default 1. */
   gain?: number;
-  /** Stereo position, -1 to 1. Default 0. */
-  pan?: number;
-  /** Loop the sample's registered sustain region while the note is held. */
-  sustain?: boolean;
-  /** Seconds to fade out after the held duration. Default 0.05. */
-  release?: number;
   /** Named 0..1 gameplay parameter controlling this layer. Defaults to 0. */
   parameter?: string;
   /** Parameter endpoints for silent and full gain. Default [0, 1]. */
@@ -37,30 +93,97 @@ export interface MusicTrack {
 }
 /** A chord that holds from `beat` until the next chord. */
 export interface MusicHarmony {
-  /** Quarter-note position in the repeating pattern. */
+  /**
+   * Quarter-note position: in the repeating pattern of a pattern song, or in
+   * the bar of an arranged song.
+   */
   beat: number;
   /** MIDI pitches. Cues can choose the nearest chord tone. */
   chord: readonly number[];
 }
-/** A repeating pattern of tracks with its tempo, meter and harmony. */
-export interface MusicSong {
+/** One note of an arranged bar. */
+export interface MusicBarNote extends MusicNote {
+  /** Quarter-note beats from the start of the bar, before the bar's end. */
+  beat: number;
+  /** Name of an instrument of the song. */
+  instrument: string;
+  /** Layer the note plays through. Default: the instrument's name. */
+  layer?: string;
+}
+/** Swing: delay alternate subdivisions by `amount * subdivision`. */
+export interface MusicSwing {
+  /** Quarter-note beats per subdivision; 0.5 swings eighth notes. */
+  subdivision: number;
+  /** 0–0.75; 1/3 gives a 2:1 ratio. */
+  amount: number;
+}
+/** The notes and settings `arrange` returns for one bar. */
+export interface MusicBar {
+  /** Quarter notes per minute for this bar, 20–400. Default: the song's bpm. */
+  bpm?: number;
+  /** Swing for this bar. Default: the song's swing. */
+  swing?: MusicSwing;
+  /** Chords that start in this bar. Without one, the previous chord holds. */
+  harmony?: readonly MusicHarmony[];
+  /** Notes that start in this bar. */
+  notes: readonly MusicBarNote[];
+  /**
+   * Send levels of the song's channel from the start of this bar: target
+   * channel → linear level, 0–4. A level holds until a later bar changes it.
+   */
+  sends?: Readonly<Record<string, number>>;
+}
+/**
+ * Returns bar `bar` (zero-based) of an arranged song. `parameters` holds every
+ * named parameter at the bar's start. `random` is a generator seeded from the
+ * player's seed and the bar index, so the same seed gives the same song.
+ */
+export type MusicArranger = (
+  bar: number,
+  parameters: Readonly<Record<string, number>>,
+  random: RandomService,
+) => MusicBar;
+interface MusicSongBase {
   /** Name reported by diagnostics. */
   id?: string;
   /** Quarter notes per minute, 20–400. Default 120. */
   bpm?: number;
   /** Numerator and denominator. Default [4, 4]. BPM always counts quarter notes. */
   meter?: readonly [number, number];
-  /** Pattern length in bars. Default 1. */
-  bars?: number;
   /** Linear gain for the whole song, 0..1. Default 1. */
   gain?: number;
   /** Delay alternate subdivisions by amount * subdivision. 1/3 gives a 2:1 ratio. */
-  swing?: { subdivision: number; amount: number };
+  swing?: MusicSwing;
+}
+/** A repeating pattern of tracks with its tempo, meter and harmony. */
+export interface MusicPatternSong extends MusicSongBase {
+  /** Pattern length in bars. Default 1. */
+  bars?: number;
   /** Track name → track. Names appear in channel names and diagnostics. */
   tracks: Readonly<Record<string, MusicTrack>>;
   /** Chords for harmony-following cues. The first starts at beat 0. */
   harmony?: readonly MusicHarmony[];
+  arrange?: never;
+  instruments?: never;
+  layers?: never;
 }
+/** A song that `arrange` writes one bar at a time, in order. */
+export interface MusicArrangedSong extends MusicSongBase {
+  /** Instrument name → instrument. Notes name these. */
+  instruments: Readonly<Record<string, MusicInstrument>>;
+  /**
+   * Layer name → layer. Every instrument also has a layer of its own name,
+   * which an entry with that name configures.
+   */
+  layers?: Readonly<Record<string, MusicLayer>>;
+  /** Called once per bar, in order, shortly before the bar plays. */
+  arrange: MusicArranger;
+  tracks?: never;
+  bars?: never;
+  harmony?: never;
+}
+/** A pattern of tracks, or a song arranged bar by bar. */
+export type MusicSong = MusicPatternSong | MusicArrangedSong;
 /** Options for `MusicPlayer` and `MusicComponent`. */
 export interface MusicOptions {
   /** Parent channel for the song's channels. Default `music`. */
@@ -69,8 +192,91 @@ export interface MusicOptions {
   seed?: number;
   /** Maximum onset jitter in seconds. Default 0, limited to 0.02. */
   humanize?: number;
+  /** Largest share a note's velocity varies by, 0–1. Default 0. */
+  humanizeVelocity?: number;
   /** Initial 0..1 values of named parameters. */
   parameters?: Readonly<Record<string, number>>;
+  /**
+   * Records a throwing `arrange`. `MusicComponent` passes the engine's.
+   * Default: a boundary of the player's own that logs to the console.
+   */
+  errorBoundary?: ErrorBoundary;
+}
+/** Options for `planMusic`. */
+export interface MusicPlanOptions {
+  /** Bars to arrange, from bar 0. An integer 1–100000. */
+  bars: number;
+  /** 0..1 values of named parameters, constant over the plan. */
+  parameters?: Readonly<Record<string, number>>;
+  /** As `MusicOptions.seed`. Default 1. */
+  seed?: number;
+  /** As `MusicOptions.humanize`. Default 0. */
+  humanize?: number;
+  /** As `MusicOptions.humanizeVelocity`. Default 0. */
+  humanizeVelocity?: number;
+  /**
+   * The registered root note of a source, for samples without `rootNote`.
+   * Pass `(source) => audio.getSoundMetadata(source)?.rootNote` to match a
+   * player. Default: none, so those samples count as MIDI 60.
+   */
+  rootNoteOf?: (source: SoundRef) => number | undefined;
+}
+/** A pitch glide on a planned note. */
+export interface MusicPlannedBend {
+  /** Playback rate at the end of the glide. */
+  speed: number;
+  /** Seconds from the song start the glide begins. */
+  at: number;
+  /** Seconds the glide takes. */
+  duration: number;
+}
+/** One note as the player books it. Times count seconds from the song start. */
+export interface MusicPlannedNote {
+  /** Zero-based bar the note starts in. */
+  bar: number;
+  /** Position among every note of the song, from 0. */
+  index: number;
+  /** Start, timing humanize included. */
+  time: number;
+  instrument: string;
+  layer: string;
+  /** The sample chosen for the note's pitch and turn. */
+  source: SoundRef;
+  /** Volume after velocity, its humanize, the curve and the instrument gain. */
+  volume: number;
+  pan: number;
+  /** Playback rate at the start. */
+  speed: number;
+  bend?: MusicPlannedBend;
+  /** When the release starts: the held duration after `time`. */
+  releaseAt: number;
+  /** Release length in seconds. */
+  release: number;
+  /** Whether the sample's sustain region loops while held. */
+  loop: boolean;
+}
+/** One bar as the player plays it. */
+export interface MusicPlannedBar {
+  /** Zero-based bar index. */
+  bar: number;
+  /** Seconds from the song start. */
+  start: number;
+  bpm: number;
+  /** Quarter-note beats from the song start to this bar. */
+  beat: number;
+  beatsPerBar: number;
+  /** Chords that start in the bar; beats count from the bar start. */
+  harmony: readonly MusicHarmony[];
+  /** Send levels set at the bar start. */
+  sends?: Readonly<Record<string, number>>;
+}
+/** What `planMusic` returns. */
+export interface MusicPlan {
+  bars: readonly MusicPlannedBar[];
+  /** Every note, in booking order. */
+  notes: readonly MusicPlannedNote[];
+  /** Seconds from the song start to the end of the last bar. */
+  duration: number;
 }
 /** Options for `MusicPlayer.play`. */
 export interface MusicPlayOptions {
@@ -111,7 +317,7 @@ export interface MusicPosition {
   beatsPerBar: number;
   /** Fraction of the current beat, 0 to 1. */
   phase: number;
-  /** Tempo of the playing song. */
+  /** Tempo of the current bar. */
   bpm: number;
 }
 /** Snapshot returned by `MusicPlayer.getDiagnostics`. */
