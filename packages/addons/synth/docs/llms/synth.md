@@ -353,7 +353,7 @@ what it registered — `plugin.aliases` lists them.
 
 Import instruments by name from `@yagejs-addons/synth/instruments`. An
 ESM bundle keeps only the instruments it imports. A `require()` of
-`@yagejs-addons/synth/instruments` loads all 25 instruments, because
+`@yagejs-addons/synth/instruments` loads all 26 instruments, because
 CommonJS cannot drop unused exports.
 Each definition provides `sound(options?)` for a portable descriptor and
 `render(options?, sampleRate?)` for samples with optional sustain points.
@@ -380,7 +380,7 @@ engine.use(
 Available names: banjo, bass, uprightBass, guzheng, marimba, kalimba,
 glassBell, vibraphone, bell, electricPiano, pad, flute, clarinet, organ,
 kick, brushTap, brushSwish, shaker, rim, clap, ride, cymbal, tom,
-pinkNoise and brownNoise. `synthInstruments` from
+pinkNoise, brownNoise and whiteNoise. `synthInstruments` from
 `@yagejs-addons/synth/instruments` contains every definition when the
 application needs the complete catalogue.
 
@@ -488,6 +488,96 @@ sampleRate)`.
 - `prepareTonalLoop(buffer, sampleRate, loopStart, approxEnd, frequency,
 crossfade): loopEnd` (all sample indices).
 - `seededRandom(seed): () => number`, in [0, 1).
+- `renderPiano({ frequency, seed?, detune? = 6 (cents), brightness? = 0.5,
+hardness? = 0.5, body? = 0.6, sustain? = 1, damper? (s), maxDuration? (s)
+}, sampleRate)`: an upright piano note from struck, detuned, slightly
+  inharmonic strings with a hammer thump; rings longer in the bass. Loudness
+  normalised (`normalizeLoudness` to 0.24, ceiling 0.95). The 0–1 options
+  throw outside 0–1; frequency must be below sampleRate/2.
+- `renderBowed({ frequency, seed?, attack?, vibratoRate?, vibratoCents?,
+vibratoDelay?, scoopCents?, scoopTime?, bowNoise?, formants?: { frequency,
+q, gain }[], dry?, dryCutoff?, loopStart?, loopEnd? }, sampleRate)`: a
+  bowed string through body resonances; defaults are a violin. Returns
+  `{ samples, loopStart, loopEnd }` (sample indices, phase-matched loop),
+  peak about 0.85, ready to return from `defineInstrument`.
+- `renderSynth({ frequency, duration, oscillators: { wave: "sawtooth" |
+"square" | "pulse", semitones?, cents?, hz?, gain?, unison? (1–16),
+spread? (cents), width?, widthModulation?: { rate, depth } }[], sub?,
+pitchEnvelope?: { semitones, time }, cutoff, envelopeOctaves,
+filterEnvelope, q, keyTrack?, amplitudeEnvelope, drive?, seed? },
+sampleRate)`: subtractive synthesis. Envelopes are `{ attack, decay,
+sustain }`: a linear attack, then an exponential fall (time constant
+  `decay`) to `sustain` (0–1). The low-pass cutoff is `cutoff ×
+(frequency/110)^keyTrack × 2^(envelopeOctaves × filter envelope)`. Not
+  normalised.
+- `timeStretch(input, sampleRate, factor, { frame? = 0.025, search? = 0.01 })`:
+  a new buffer `factor` (0.25–4) times as long at the same pitch (WSOLA),
+  for slowing a voice line without deepening it. A factor within 0.001 of 1
+  returns a copy.
+- `loudestWindowRms(buffer, sampleRate, window = 0.03)`: the RMS of the
+  loudest `window` seconds, a loudness measure for one-shots. Read-only: a
+  bad input gives an undefined result. `normalizeLoudness(buffer,
+sampleRate, targetRms, ceiling = 0.97)` scales the buffer in place to that
+  loudness, then `limit`s it to the ceiling; silence stays silent.
+- Effect blocks mix into an existing buffer from `at` seconds and return
+  it; a block running past the end is cut off. Those with noise take the
+  recipe's `random`:
+  - `addTone(out, sampleRate, { at, duration, frequency, glideTo?, wave?:
+"sine" | "triangle" | "square" | "sawtooth", gain, attack?, release?,
+t60?, vibrato?: { rate, depth (cents) } })`.
+  - `addThump(out, sampleRate, { at, frequency, glideTo, sweep?, t60, gain,
+attack? })`: a sine with a falling pitch, to the end of the buffer.
+  - `addNoise(out, sampleRate, random, { at, duration, gain, attack?, t60?,
+release?, filter?: { mode: SynthSvfMode, frequency, sweepTo?, q?, sweep?:
+(progress) => Hz }, shape?: (progress) => gain, darken? (Hz) })`.
+  - `addClick(out, sampleRate, random, { at, gain, length? = 0.0015 })`.
+  - `addPing(out, sampleRate, { at, frequency, partials, gain, duration,
+attack?, strike?, strikeFrequency?, seed })`: `renderModal` mixed in.
+    `synthMaterials.metal | glass | wood | coin` are partial lists;
+    `ringPartials(partials, factor)` scales their decay times.
+  - `addGrains(out, sampleRate, random, { at, span, count, length: [min,
+max], frequency: [min, max], q?, gain, bunch?, fade? })`: scattered noise
+    grains.
+  - `addTear(out, sampleRate, random, { at, duration, gain, frequency, rate
+})`: noise gated by random micro-rips.
+  - `addChirp(out, sampleRate, { at, duration, frequency, glideTo, gain,
+trill?: { rate, depth } })`: a sine glide under a bell-shaped envelope.
+  - Every block throws, naming the input, before it changes a sample; a
+    `shape` or `sweep` function that returns a value that is not finite
+    throws too.
+
+A recipe built from the blocks:
+
+```ts
+import {
+  addClick,
+  addGrains,
+  addThump,
+  defineRecipe,
+  normalizeLoudness,
+} from "@yagejs-addons/synth/render";
+
+export const rockfall = defineRecipe("rockfall", ({ sampleRate, random }) => {
+  const out = new Float32Array(Math.round(0.6 * sampleRate));
+  addThump(out, sampleRate, {
+    at: 0,
+    frequency: 110,
+    glideTo: 45,
+    t60: 0.3,
+    gain: 0.8,
+  });
+  addClick(out, sampleRate, random, { at: 0, gain: 0.5 });
+  addGrains(out, sampleRate, random, {
+    at: 0.02,
+    span: 0.45,
+    count: 24,
+    length: [0.003, 0.02],
+    frequency: [400, 3500],
+    gain: 0.3,
+  });
+  return normalizeLoudness(out, sampleRate, 0.25, 0.9);
+});
+```
 
 ```ts
 import {

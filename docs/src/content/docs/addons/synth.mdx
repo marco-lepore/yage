@@ -309,7 +309,7 @@ as runtime textures. `plugin.aliases` lists what it registered, and
 
 Import instruments by name from `@yagejs-addons/synth/instruments`. An
 ESM bundle keeps only the instruments it imports. A `require()` of
-`@yagejs-addons/synth/instruments` loads all 25 instruments, because
+`@yagejs-addons/synth/instruments` loads all 26 instruments, because
 CommonJS cannot drop unused exports.
 Each definition provides `sound(options?)` for a portable descriptor and
 `render(options?, sampleRate?)` for samples with optional sustain points.
@@ -334,7 +334,7 @@ engine.use(new SynthPlugin({
 Available names: banjo, bass, uprightBass, guzheng, marimba, kalimba,
 glassBell, vibraphone, bell, electricPiano, pad, flute, clarinet, organ,
 kick, brushTap, brushSwish, shaker, rim, clap, ride, cymbal, tom,
-pinkNoise and brownNoise. `synthInstruments` from
+pinkNoise, brownNoise and whiteNoise. `synthInstruments` from
 `@yagejs-addons/synth/instruments` contains every definition when the
 application needs the complete catalogue.
 
@@ -479,9 +479,15 @@ The building blocks, all exported from `@yagejs-addons/synth/render`:
 | `normalize`, `limit`, `saturate`, `dcBlock`, `fadeIn`, `fadeOut` | Level, drive and edges |
 | `prepareTonalLoop(buffer, sampleRate, loopStart, approxEnd, frequency, crossfade)` | A phase-matched sustain loop end |
 | `seededRandom(seed)` | The seeded generator every built-in uses |
+| `renderPiano(options, sampleRate)` | An upright piano note: detuned strings, a felt hammer, a damper |
+| `renderBowed(options, sampleRate)` | A bowed string through body resonances, with a sustain loop |
+| `renderSynth(options, sampleRate)` | Subtractive synthesis: oscillators, a sub, an enveloped resonant low-pass, drive |
+| `loudestWindowRms`, `normalizeLoudness` | Measure a one-shot's loudness and bring it to a target |
+| `timeStretch(input, sampleRate, factor)` | Make a sound longer or shorter without changing its pitch |
 
-The five `render…` functions allocate new samples, and `renderAdditive` returns
-them with loop points. Every building block throws, naming the input, when a
+The `render…` functions allocate new samples. `renderAdditive` and
+`renderBowed` return them with loop points, and `renderPiano` returns them
+loudness-normalised. Every building block throws, naming the input, when a
 number it receives is not finite, and an `svf` frequency function must return
 finite numbers too. The `render…` functions also throw when the sample rate,
 the duration or a top-level `frequency`, `t60` or `frequencyScale` option is
@@ -571,6 +577,55 @@ renders the same samples on the main thread, in a worker and in a test. A
 recipe that returns a sample that is not a finite number throws, naming the
 recipe. A recipe that throws while the plugin renders is recorded on the
 engine's error boundary, and rendering stops.
+
+### Effect building blocks
+
+A recipe often layers a few simple sounds: a thump, a click, some debris.
+The `add…` functions on `@yagejs-addons/synth/render` each mix one such sound
+into a buffer, starting at `at` seconds, so a recipe reads like a short
+score. A sound that runs past the end of the buffer is cut off there. The
+ones that use noise take the recipe's `random`:
+
+```ts
+import {
+  addClick,
+  addGrains,
+  addThump,
+  defineRecipe,
+  normalizeLoudness,
+} from "@yagejs-addons/synth/render";
+
+/** Falling rocks: a low thump, the crack, then debris settling. */
+export const rockfall = defineRecipe("rockfall", ({ sampleRate, random }) => {
+  const out = new Float32Array(Math.round(0.6 * sampleRate));
+  addThump(out, sampleRate, { at: 0, frequency: 110, glideTo: 45, t60: 0.3, gain: 0.8 });
+  addClick(out, sampleRate, random, { at: 0, gain: 0.5 });
+  addGrains(out, sampleRate, random, {
+    at: 0.02,
+    span: 0.45,
+    count: 24,
+    length: [0.003, 0.02],
+    frequency: [400, 3500],
+    gain: 0.3,
+  });
+  return normalizeLoudness(out, sampleRate, 0.25, 0.9);
+});
+```
+
+| Block | Adds |
+| --- | --- |
+| `addTone` | An oscillator note with a glide, an envelope and vibrato |
+| `addThump` | A sine whose pitch falls: kicks, impacts, stamps |
+| `addNoise` | A noise burst, optionally filtered, swept and shaped: hisses, whooshes |
+| `addClick` | A tiny broadband click, the start of a crack or a snap |
+| `addPing` | A struck object; `synthMaterials` holds metal, glass, wood and coin, and `ringPartials` makes them ring longer or shorter |
+| `addGrains` | Scattered short noise grains: gravel, crumbs, crackle |
+| `addTear` | Paper or metal tearing |
+| `addChirp` | A quick bird or bat chirp |
+
+`normalizeLoudness` scales the result so its loudest 30 ms reach a target
+level, which keeps a set of recipes at a similar loudness whatever their
+shape. Every block throws, naming the input, before it changes a sample.
 
 ## Rendering in the background
 

@@ -98,7 +98,13 @@ for (const name of names) {
     false,
   );
   for (const other of names) {
-    if (other === name || ["flute", "clarinet", "organ"].includes(other))
+    // The white noise generator is a building block the drums share, so
+    // only the instrument name (checked above) marks the whiteNoise
+    // instrument.
+    if (
+      other === name ||
+      ["flute", "clarinet", "organ", "whiteNoise"].includes(other)
+    )
       continue;
     const renderer =
       other === "tom"

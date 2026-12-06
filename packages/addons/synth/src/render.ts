@@ -60,8 +60,45 @@ export {
   fadeIn,
   fadeOut,
   limit,
+  loudestWindowRms,
   normalize,
+  normalizeLoudness,
   prepareTonalLoop,
   saturate,
 } from "./core/dsp/util.js";
 export { seededRandom } from "./core/random.js";
+export { renderPiano } from "./core/dsp/piano.js";
+export type { SynthPianoOptions } from "./core/dsp/piano.js";
+export { renderBowed } from "./core/dsp/bowed.js";
+export type { SynthBowedOptions, SynthFormant } from "./core/dsp/bowed.js";
+export { renderSynth } from "./core/dsp/subtractive.js";
+export type {
+  SynthEnvelope,
+  SynthOscillator,
+  SynthSubtractiveOptions,
+} from "./core/dsp/subtractive.js";
+export {
+  addChirp,
+  addClick,
+  addGrains,
+  addNoise,
+  addPing,
+  addTear,
+  addThump,
+  addTone,
+  ringPartials,
+  synthMaterials,
+} from "./core/dsp/fx.js";
+export type {
+  SynthChirpOptions,
+  SynthClickOptions,
+  SynthGrainOptions,
+  SynthNoiseBurstOptions,
+  SynthPingOptions,
+  SynthTearOptions,
+  SynthThumpOptions,
+  SynthToneOptions,
+  SynthToneWave,
+} from "./core/dsp/fx.js";
+export { timeStretch } from "./core/dsp/stretch.js";
+export type { SynthStretchOptions } from "./core/dsp/stretch.js";
