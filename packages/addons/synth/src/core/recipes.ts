@@ -54,8 +54,8 @@ export type SynthRecipeNames<Bank extends SynthRecipeBank> =
  * sample rate, a uint32 seed with a generator seeded from it, the ladder step
  * and the family, and returns mono samples in [-1, 1] at the level the sound
  * should play. Return a new buffer on every call. The definition validates
- * the options, the result and every sample: a value that is not finite
- * throws naming the recipe.
+ * the options, the result and every sample: a value that is not finite or
+ * lies outside [-1, 1] throws naming the recipe.
  *
  * A recipe is the free-form counterpart of an instrument. Its `step` and
  * `family` come from a `SynthPlugin` entry's `steps` and `families`, so one
@@ -89,9 +89,9 @@ export function defineRecipe<Name extends string>(
         render({ sampleRate, seed, step, family, random: seededRandom(seed) }),
       );
       for (let i = 0; i < samples.length; i++)
-        if (!Number.isFinite(samples[i]))
+        if (!(Math.abs(samples[i]!) <= 1))
           throw new Error(
-            `${label}: render returned ${samples[i]} at sample ${i}; every sample must be finite.`,
+            `${label}: render returned ${samples[i]} at sample ${i}; samples must be finite and within [-1, 1].`,
           );
       return {
         samples,

@@ -81,3 +81,14 @@ describe("renderReverbImpulse", () => {
     );
   });
 });
+
+describe("renderReverbImpulse review round", () => {
+  it("throws for a silent impulse", () => {
+    expect(() =>
+      renderReverbImpulse(
+        { seconds: 1, preDelay: 0.99999, early: { count: 0 } },
+        44100,
+      ),
+    ).toThrow("renderReverbImpulse: the impulse is silent");
+  });
+});

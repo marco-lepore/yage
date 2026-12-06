@@ -37,7 +37,7 @@ export interface SynthReverbSpec {
 
 /** A stereo impulse response, ready for a convolver. */
 export interface SynthImpulse {
-  /** Left and right channels; each has unit energy. */
+  /** Left and right channels, each scaled to unit energy. */
   readonly channels: readonly [Float32Array, Float32Array];
   readonly sampleRate: number;
 }
@@ -48,18 +48,37 @@ const METHOD = "renderReverbImpulse";
  * Render a stereo reverb impulse response: decorrelated noise per ear that
  * decays faster in the high band than the low band, a swell after the
  * pre-delay, sparse early reflections, and band limits. Each channel is
- * scaled to unit energy, so a send level means the same in every room.
+ * scaled to unit energy. A `ConvolverNode` with `normalize` on, which the
+ * `@yagejs/audio` convolver insert uses, equalises an impulse's level itself,
+ * so there the room's loudness comes from the node; unit energy keeps the
+ * level the same where the samples are used directly.
  *
  * Render at the sample rate of the audio context that plays it: a
  * convolver needs an impulse at its context's rate. The same spec, rate and
- * seed always give the same samples.
+ * seed always give the same samples. Throws for a spec that renders
+ * silence, such as a pre-delay that fills the impulse with no early
+ * reflections.
  */
 export function renderReverbImpulse(
   spec: SynthReverbSpec,
   sampleRate: number,
   seed = 1,
 ): SynthImpulse {
-  const room = resolveSpec(spec, sampleRate);
+  if (!Number.isFinite(sampleRate) || sampleRate < 8000 || sampleRate > 192000)
+    throw new Error(
+      `${METHOD}: sampleRate must be 8000..192000, got ${sampleRate}.`,
+    );
+  const room = checkReverbSpec(spec);
+  const nyquist = sampleRate / 2;
+  for (const [name, value] of [
+    ["crossover", room.crossover],
+    ["lowpass", room.lowpass],
+    ["highpass", room.highpass],
+  ] as const)
+    if (value >= nyquist)
+      throw new Error(
+        `${METHOD}: ${name} must be greater than 0 and below half the sample rate (${nyquist}), got ${value}.`,
+      );
   checkSeed(METHOD, seed);
   return {
     channels: [
@@ -70,16 +89,19 @@ export function renderReverbImpulse(
   };
 }
 
-type Room = Required<Omit<SynthReverbSpec, "early">> & {
+/** @internal A spec with its defaults filled in. */
+export type Room = Required<Omit<SynthReverbSpec, "early">> & {
   early: { count: number; window: number; level: number };
 };
 
-function resolveSpec(spec: SynthReverbSpec, sampleRate: number): Room {
-  if (!Number.isFinite(sampleRate) || sampleRate < 8000 || sampleRate > 192000)
-    throw new Error(
-      `${METHOD}: sampleRate must be 8000..192000, got ${sampleRate}.`,
-    );
-  const nyquist = sampleRate / 2;
+/**
+ * Check the spec fields that don't depend on the sample rate and fill in the
+ * defaults. The band frequencies are checked against the rate at render.
+ * @internal `SynthPlugin` calls it at construction.
+ */
+export function checkReverbSpec(spec: SynthReverbSpec): Room {
+  if (spec === null || typeof spec !== "object")
+    throw new Error(`${METHOD}: spec must be an object, got ${String(spec)}.`);
   const room: Room = {
     seconds: spec.seconds ?? 1.6,
     preDelay: spec.preDelay ?? 0.012,
@@ -124,9 +146,9 @@ function resolveSpec(spec: SynthReverbSpec, sampleRate: number): Room {
     ["lowpass", room.lowpass],
     ["highpass", room.highpass],
   ] as const)
-    if (!Number.isFinite(value) || value <= 0 || value >= nyquist)
+    if (!Number.isFinite(value) || value <= 0)
       throw new Error(
-        `${METHOD}: ${name} must be greater than 0 and below half the sample rate (${nyquist}), got ${value}.`,
+        `${METHOD}: ${name} must be a finite number greater than 0, got ${value}.`,
       );
   if (
     !Number.isInteger(room.early.count) ||
@@ -189,7 +211,11 @@ function impulseChannel(
   biquad(out, "highpass", room.highpass, 0.7, sampleRate);
   let energy = 0;
   for (let i = 0; i < n; i++) energy += out[i]! * out[i]!;
-  const gain = energy > 0 ? 1 / Math.sqrt(energy) : 0;
+  if (!(energy > 0))
+    throw new Error(
+      `${METHOD}: the impulse is silent; shorten preDelay or add early reflections.`,
+    );
+  const gain = 1 / Math.sqrt(energy);
   for (let i = 0; i < n; i++) out[i] = out[i]! * gain;
   return out;
 }

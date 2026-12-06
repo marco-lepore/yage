@@ -24,7 +24,13 @@ recipes)`, `renderSynthRecipe` and a new last argument of
 - `renderReverbImpulse(spec, sampleRate, seed)` and `impulseBuffer`, plus a
   plugin entry `{ impulse, seed }` rendered at the audio context's sample rate.
 
-Behaviour changes: alias collisions and invalid entry options now throw from
-the `SynthPlugin` constructor instead of from `install`. The plugin
-`sampleRate` must be 8000–96000. When a worker fails part-way, the samples it
-already returned are kept and only the rest render on the main thread.
+Behaviour changes: the `SynthPlugin` constructor now checks the whole
+config: alias collisions, entry options (options that don't apply throw
+instead of being ignored), instrument and recipe names, and every take's
+descriptor against `parseSynthSound`'s limits and, for instruments, the
+entry's sample rate. These used to fail at `install` or during rendering.
+The plugin `sampleRate` must be 8000–96000. A failed `install` rejects
+pending `whenReady` calls and can be retried. When a worker fails part-way,
+the samples it already returned are kept and only the rest render on the
+main thread. An instrument render function that returns something other
+than a `Float32Array` or loop object throws an authored error.

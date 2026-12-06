@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defineRecipe, renderSynthRecipe } from "./recipes.js";
+import { defineInstrument } from "./defineInstrument.js";
 import type { SynthRecipeContext } from "./recipes.js";
 import { renderSynthSample } from "./sample.js";
 import { renderSynthSound } from "./render.js";
@@ -110,7 +111,9 @@ describe("defineRecipe", () => {
     ).toThrow('Recipe "loop": render returned loop 2..9');
     expect(() =>
       defineRecipe("nan", () => new Float32Array([0, Number.NaN])).render(),
-    ).toThrow('Recipe "nan": render returned NaN at sample 1');
+    ).toThrow(
+      'Recipe "nan": render returned NaN at sample 1; samples must be finite and within [-1, 1]',
+    );
   });
 });
 
@@ -161,5 +164,32 @@ describe("rendering recipe descriptors", () => {
       { recipe: "chirp", seed: 11, step: 1 },
       { recipe: "chirp", seed: 12, step: 1 },
     ]);
+  });
+});
+
+describe("recipe and instrument results (review round)", () => {
+  it("rejects undefined and null results with an authored error", () => {
+    expect(() =>
+      defineRecipe("none", () => undefined as unknown as Float32Array).render(),
+    ).toThrow(
+      'Recipe "none": render returned undefined; expected a Float32Array or { samples, loopStart, loopEnd }.',
+    );
+    expect(() =>
+      defineRecipe("null", () => null as unknown as Float32Array).render(),
+    ).toThrow('Recipe "null": render returned null;');
+    expect(() =>
+      defineInstrument(
+        "broken",
+        () => null as unknown as Float32Array,
+      ).render(),
+    ).toThrow('Instrument "broken": render returned null;');
+  });
+
+  it("rejects a recipe sample outside [-1, 1]", () => {
+    expect(() =>
+      defineRecipe("loud", () => new Float32Array([0.5, -1.5])).render(),
+    ).toThrow(
+      'Recipe "loud": render returned -1.5 at sample 1; samples must be finite and within [-1, 1].',
+    );
   });
 });

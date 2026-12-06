@@ -343,7 +343,7 @@ thread using the same seeded functions.
 `plugin.getDiagnostics()` reports state, mode, completed/total, fallbackReason
 and failure. Worker transport errors or inactivity (default `workerTimeout:
 5000` ms) fall back to main-thread rendering with an explicit reason. Invalid
-sound data rejects installation. Destruction cancels pending work and removes
+sound data throws when the plugin is created. Destruction cancels pending work and removes
 registered aliases. A disposed plugin cannot be installed again.
 
 ## Portable sound data

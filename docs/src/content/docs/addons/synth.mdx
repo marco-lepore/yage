@@ -461,7 +461,7 @@ engine.use(
 `harp.sound()` returns a descriptor typed to the name `"harp"`. With
 `instruments` written inline, a sound that names an instrument outside it is a
 type error. A game that builds `sounds` from data types the set as
-`SynthInstrumentBank`, and the plugin checks the names when it installs. A
+`SynthInstrumentBank`, and the plugin checks the names when it is created. A
 worker imports the same module and calls `serveSynthWorker({ flute, harp, hat })`.
 The `pluck` alias carries its root note, so a music track plays it in tune.
 
@@ -574,8 +574,8 @@ audio.play(synthAlias("crack", { family: "crystal", variant: 2 }));
 
 Take every random choice from `random`, never `Math.random`. Then a recipe
 renders the same samples on the main thread, in a worker and in a test. A
-recipe that returns a sample that is not a finite number throws, naming the
-recipe. A recipe that throws while the plugin renders is recorded on the
+recipe that returns a sample outside -1 to 1, or one that is not a finite
+number, throws, naming the recipe. A recipe that throws while the plugin renders is recorded on the
 engine's error boundary, and rendering stops.
 
 ### Effect building blocks
@@ -662,6 +662,12 @@ engine.context
   .play("drone", { loop: true, channel: "music" });
 ```
 
+The plugin checks its whole config when you create it: every name, option
+and number, and whether each instrument note fits the sample rate. A mistake
+throws there, before the engine starts, rather than during a background
+render. An option that does not apply to an entry, such as `steps` on a
+keymap, throws too.
+
 A failure in the background cannot reject the engine's startup, which has
 already finished. The plugin reports it on the error boundary instead,
 rejects `whenReady` for the aliases that never registered, and stops
@@ -747,8 +753,10 @@ engine.context.resolve(AudioManagerKey).setInsert("reverb", "room", {
 });
 ```
 
-Impulses render while the plugin installs, in either startup mode, and take
-a few milliseconds. To render one yourself, for an offline render at another
+Impulses render synchronously while the plugin installs, in either startup
+mode, before the other sounds. Each takes roughly 15 to 150 ms, longer for a
+longer room. The convolver insert evens out an impulse's level itself, so
+the room's loudness comes from the send level, not the spec. To render one yourself, for an offline render at another
 rate, call `renderReverbImpulse(spec, sampleRate, seed)` and wrap the result
 with `impulseBuffer`.
 
@@ -774,7 +782,7 @@ thread using the same seeded functions.
 
 `plugin.getDiagnostics()` reports state, mode, completed/total, fallbackReason
 and failure. Worker transport errors or inactivity (default `workerTimeout: 5000` ms) fall back to main-thread rendering with an explicit reason. Invalid
-sound data rejects installation. Destruction cancels pending work and removes
+sound data throws when the plugin is created. Destruction cancels pending work and removes
 registered aliases. A disposed plugin cannot be installed again.
 
 ## Portable sound data
