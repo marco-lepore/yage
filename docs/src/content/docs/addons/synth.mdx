@@ -406,6 +406,101 @@ const audio = this.use(AudioManagerKey);
 audio.play("ambience", { loop: true, channel: "music" });
 ```
 
+## Loops that follow gameplay
+
+A drill that grinds harder as it speeds up, or a room that gets busier as a
+crowd gathers, needs a continuous sound whose character follows one number.
+`defineLoop` describes such a loop, and the `LoopSound` component plays it
+for an entity. The loop's value goes from 0 to 1. Changing it moves the
+loop's gain, its filters, and the volume and speed of its voices together.
+
+Register the sounds the loop uses first. A noise bed such as `roomTone`, or a
+tone rendered with `seamless: true`, loops without a click:
+
+```ts yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin, synthPresets } from "@yagejs-addons/synth";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    sounds: {
+      rumble: synthPresets.roomTone({ duration: 6 }),
+      motor: { wave: "sawtooth", frequency: 55, duration: 2, seamless: true },
+      grit: synthPresets.hit(),
+    },
+  }),
+);
+```
+
+Then define the loop, add a `LoopSound` to the entity, and set its value from
+the component that owns the gameplay:
+
+```ts
+import { Component, Entity } from "@yagejs/core";
+import { defineLoop, LoopSound } from "@yagejs-addons/synth";
+
+const drillLoop = defineLoop({
+  gain: [0.4, 1.2],
+  filters: [{ id: "tone", kind: "lowpass", frequency: [300, 4000], q: 1.5 }],
+  voices: [
+    { sound: "rumble", volume: [0.3, 1], randomStart: 5 },
+    { sound: "motor", volume: [0, 0.6], speed: [0.8, 2] },
+  ],
+  tick: ({ loop, audio }) => {
+    if (audio.random.float() < loop.value * 0.05)
+      audio.play("grit", { channel: loop.channel, volume: 0.3 });
+  },
+});
+
+class DrillControl extends Component {
+  momentum = 0;
+  dig(): void {
+    this.momentum = Math.min(1, this.momentum + 0.2);
+  }
+  update(dt: number): void {
+    this.momentum = Math.max(0, this.momentum - dt * 0.5);
+    this.entity.get(LoopSound).set(this.momentum);
+  }
+}
+
+class Drill extends Entity {
+  setup(): void {
+    this.add(new LoopSound(drillLoop, { value: 0 }));
+    this.add(new DrillControl());
+  }
+}
+```
+
+A pair like `[300, 4000]` gives the setting at value 0 and at value 1. A
+single number stays fixed. Filter frequency and voice speed move on a log
+scale, so equal steps of the value sound like equal steps of pitch or
+brightness. Gain, volume, `q` and `gainDb` move in a straight line. Each
+change ramps over `smoothing` seconds (default 0.06).
+
+`randomStart` starts a voice at a random point up to that many seconds into
+its sound, so two drills playing the same bed do not line up. Keep it shorter
+than the sound.
+
+The `tick` function runs on every audio scheduler tick, about every 25 ms,
+for random events such as the grit above. A sound it plays on `loop.channel`
+stops with the loop. If `tick` throws, the error is recorded with the
+engine's other callback errors and thrown again, and the next tick calls it
+again.
+
+`LoopSound` starts the loop when the component is enabled. It fades the loop
+out (`fadeOut`, default 0.1 s) when the component is disabled or the entity
+is destroyed, then removes the loop's channel and everything in it. The value
+is kept, so enabling the component again starts from it. Without a
+component, `new SynthLoop(audio, drillLoop)` starts a loop and `stop()` ends
+it.
+
+<Aside type="note">
+The loop plays through its own channel under `sfx`, or under the `channel`
+you name in `defineLoop`. Pausing that parent channel pauses the loop's
+voices and its fade-out, and `tick` does not run while it is paused.
+</Aside>
+
 ## Save and load
 
 Nothing to persist. The plugin re-registers every sound from its config on

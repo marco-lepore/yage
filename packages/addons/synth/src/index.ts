@@ -71,3 +71,20 @@ export type {
   SynthCueSoundPick,
 } from "./SynthCuePlayer.js";
 export type { SynthCueLadder } from "./core/cues.js";
+export { defineLoop, SynthLoop } from "./SynthLoop.js";
+export type {
+  SynthLoopDefinition,
+  SynthLoopFilter,
+  SynthLoopOptions,
+  SynthLoopSpec,
+  SynthLoopTick,
+  SynthLoopVoice,
+} from "./SynthLoop.js";
+export { mapSynthLoop } from "./core/loops.js";
+export type {
+  SynthLoopMapping,
+  SynthLoopRange,
+  SynthLoopSettings,
+} from "./core/loops.js";
+export { LoopSound } from "./LoopSound.js";
+export type { LoopSoundOptions } from "./LoopSound.js";
