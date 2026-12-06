@@ -94,15 +94,42 @@ interface CueVoice {
   handle: SoundHandle;
   /** Its booked start in the cue channel's `channelTime`. */
   start: number;
+  /** The player booked this voice's end, by a steal or `stop`. */
+  released: boolean;
 }
 
 interface CueState {
-  /** Voices of this cue that may still sound, oldest first; at most `voices`. */
+  /**
+   * Every voice of this cue that may still be alive, oldest first. Views of
+   * it, never stored: the reachable voices (still playing) for `stop`, and
+   * the counted voices (reachable and not released) for the voice limit.
+   */
   voices: CueVoice[];
-  /** The most recent play, whose start spaces the next one. */
-  last: CueVoice | undefined;
+  /** The latest start of a pruned voice that sounded, in channel time. */
+  lastSounded: number | undefined;
   /** The variant the most recent play picked, from 0. */
   variant: number | undefined;
+}
+
+/** Voices `stop` must reach: everything still alive. */
+const reachable = (voices: readonly CueVoice[]): CueVoice[] =>
+  voices.filter((voice) => voice.handle.playing);
+
+/** Voices that count toward the limit: alive, and not stolen or stopped. */
+const counted = (voices: readonly CueVoice[]): CueVoice[] =>
+  voices.filter((voice) => voice.handle.playing && !voice.released);
+
+/**
+ * The start that spaces the next play: the latest start of a voice that is
+ * alive or has sounded. A voice stopped before its start spaces nothing.
+ */
+function spacingStart(state: CueState | undefined): number | undefined {
+  if (!state) return undefined;
+  let start = state.lastSounded;
+  for (const voice of state.voices)
+    if (voice.handle.playing || voice.handle.started)
+      start = start === undefined ? voice.start : Math.max(start, voice.start);
+  return start;
 }
 
 /** @internal A cue with its defaults filled in. */
@@ -169,24 +196,24 @@ export class SynthCuePlayer {
     const cue = this.cues.get(id);
     if (!cue) throw new Error(`SynthCuePlayer.play: unknown cue "${id}".`);
     validatePlayOptions(options);
-    const state = this.stateOf(id);
-    state.voices = state.voices.filter((voice) => voice.handle.playing);
+
+    // Resolve the play, reading only: a drop or a throw changes nothing.
+    const state = this.states.get(id);
     const channel = cue.channel ?? "sfx";
     const now = this.audio.currentTime;
     const clock = this.audio.channelTime(channel);
-    const last = state.last;
-    // A voice stopped before its booked start never sounded: it spaces nothing.
-    const lastStart =
-      last && (last.handle.playing || last.start <= clock)
-        ? last.start
-        : undefined;
-    const start = cueStart(clock, lastStart, cue.stagger, cue.minInterval);
+    const start = cueStart(
+      clock,
+      spacingStart(state),
+      cue.stagger,
+      cue.minInterval,
+    );
     if (start === null) return undefined;
     const at = now + (start - clock);
     const keyShift = cue.musical ? this.readKeyShift() : 0;
     const variant =
       cue.variants > 1
-        ? pickCueVariant(cue.variants, state.variant, this.random.float())
+        ? pickCueVariant(cue.variants, state?.variant, this.random.float())
         : 0;
     const alias = this.aliasOf(id, cue, variant, options);
     const pitchJitter = cue.pitchJitter > 0 ? this.random.range(-1, 1) : 0;
@@ -209,17 +236,8 @@ export class SynthCuePlayer {
           (1 + gainJitter * cue.gainJitter),
       ),
     );
-    for (
-      let n = cueVoicesToSteal(state.voices.length, cue.voices);
-      n > 0;
-      n--
-    ) {
-      const oldest = state.voices.shift()!;
-      // Nothing is audible to fade from a paused voice or one that would
-      // only start once the new one has.
-      if (oldest.handle.paused || oldest.start >= start) oldest.handle.stop();
-      else oldest.handle.release({ at, duration: STEAL_FADE });
-    }
+
+    // Commit: play first, then steal, prune and record.
     const handle = this.audio.play(alias, {
       channel,
       volume,
@@ -227,16 +245,42 @@ export class SynthCuePlayer {
       pan: options.pan ?? 0,
       ...(at > now ? { at } : {}),
     });
-    const voice = { handle, start };
-    state.voices.push(voice);
-    state.last = voice;
-    state.variant = variant;
+    const next: CueState = state ?? {
+      voices: [],
+      lastSounded: undefined,
+      variant: undefined,
+    };
+    const live = counted(next.voices);
+    for (const oldest of live.slice(
+      0,
+      cueVoicesToSteal(live.length, cue.voices),
+    )) {
+      oldest.released = true;
+      // Nothing is audible to fade from a paused voice or one that would
+      // only start once the new one has.
+      if (oldest.handle.paused || oldest.start >= start) oldest.handle.stop();
+      else oldest.handle.release({ at, duration: STEAL_FADE });
+    }
+    next.voices = next.voices.filter((voice) => {
+      if (voice.handle.playing) return true;
+      if (voice.handle.started)
+        next.lastSounded =
+          next.lastSounded === undefined
+            ? voice.start
+            : Math.max(next.lastSounded, voice.start);
+      return false;
+    });
+    next.voices.push({ handle, start, released: false });
+    next.variant = variant;
+    this.states.set(id, next);
     return handle;
   }
 
   /**
    * Fade out every voice of cue `id` over `fade` seconds (default 0.05; 0
-   * stops at once). Throws for an unknown cue or a negative fade.
+   * stops at once), including stolen voices still fading out and booked
+   * voices yet to start. A paused voice stops at once. Throws for an unknown
+   * cue or a negative fade.
    */
   stop(id: string, fade = 0.05): void {
     if (!this.cues.has(id))
@@ -247,34 +291,28 @@ export class SynthCuePlayer {
       );
     const state = this.states.get(id);
     if (!state) return;
-    for (const { handle } of state.voices)
-      if (handle.playing) handle.release({ duration: fade });
-    state.voices = [];
+    for (const voice of reachable(state.voices)) {
+      voice.released = true;
+      if (voice.handle.paused) voice.handle.stop();
+      else voice.handle.release({ duration: fade });
+    }
   }
 
   /**
-   * The voices of cue `id` that may still sound, oldest first. An unknown id
-   * returns an empty list.
+   * The voices of cue `id` that count toward its voice limit, oldest first.
+   * Stolen and stopped voices that are still fading out are left out. An
+   * unknown id returns an empty list.
    */
   getVoices(id: string): readonly SoundHandle[] {
-    return (this.states.get(id)?.voices ?? [])
-      .map((voice) => voice.handle)
-      .filter((handle) => handle.playing);
+    return counted(this.states.get(id)?.voices ?? []).map(
+      (voice) => voice.handle,
+    );
   }
 
   /** Forget every voice. Voices already playing continue. */
   dispose(): void {
     this.disposed = true;
     this.states.clear();
-  }
-
-  private stateOf(id: string): CueState {
-    let state = this.states.get(id);
-    if (!state) {
-      state = { voices: [], last: undefined, variant: undefined };
-      this.states.set(id, state);
-    }
-    return state;
   }
 
   private readKeyShift(): number {

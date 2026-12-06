@@ -215,6 +215,83 @@ describe("SynthCuePlayer", () => {
     expect(cues.getVoices("hit")).toHaveLength(2);
   });
 
+  it("keeps the spacing of a sounding voice when a later booked one is cancelled", () => {
+    const cues = player({ coin: { stagger: 0.1, minInterval: 0.1 } });
+    cues.play("coin");
+    const second = cues.play("coin")!;
+    second.stop();
+    context.currentTime = 0.05;
+    cues.play("coin");
+    expect(context.sources.at(-1)!.startTime).toBeCloseTo(0.1, 9);
+  });
+
+  it("reaches a stolen voice that is still fading when stopped while paused", () => {
+    const cues = player({ hit: { voices: 1 } });
+    cues.play("hit");
+    context.currentTime = 0.1;
+    cues.play("hit"); // the first fades until 0.115
+    context.currentTime = 0.105;
+    audio.pauseChannel("sfx");
+    cues.stop("hit", 0);
+    expect(audio.getDiagnostics().activeVoices).toBe(0);
+  });
+
+  it("changes nothing when a play is rejected", () => {
+    let key = 0;
+    const cues = player(
+      {
+        surface: {
+          voices: 1,
+          stagger: 0.05,
+          sound: ({ family }) => (family === "bad" ? "missing" : "hit"),
+        },
+        chime: { voices: 1, stagger: 0.05, musical: true },
+      },
+      { keyShift: () => key },
+    );
+    const surface = cues.play("surface")!;
+    expect(() => cues.play("surface", { family: "bad" })).toThrow(
+      "no registered sound",
+    );
+    expect(surface.playing).toBe(true);
+    expect(context.sources[0]!.stopTime).toBeUndefined();
+    expect(cues.getVoices("surface")).toEqual([surface]);
+    cues.play("surface");
+    expect(context.sources.at(-1)!.startTime).toBeCloseTo(0.05, 9);
+
+    const chime = cues.play("chime")!;
+    const chimeSource = context.sources.at(-1)!;
+    key = Number.NaN;
+    expect(() => cues.play("chime")).toThrow("keyShift");
+    expect(chime.playing).toBe(true);
+    expect(chimeSource.stopTime).toBeUndefined();
+    expect(cues.getVoices("chime")).toEqual([chime]);
+    key = 0;
+    cues.play("chime");
+    expect(context.sources.at(-1)!.startTime).toBeCloseTo(0.05, 9);
+  });
+
+  it("stops stolen voices that are still fading or booked", () => {
+    const cues = player({ coin: { voices: 1, stagger: 0.1 } });
+    const handles = [
+      cues.play("coin")!,
+      cues.play("coin")!,
+      cues.play("coin")!,
+    ];
+    cues.stop("coin", 0);
+    expect(handles.map((h) => h.playing)).toEqual([false, false, false]);
+  });
+
+  it("does not space plays from voices stopped before they sounded", () => {
+    const cues = player({ coin: { stagger: 0.2, minInterval: 0.2 } });
+    cues.play("coin");
+    cues.play("coin");
+    cues.stop("coin", 0);
+    context.currentTime = 0.21;
+    expect(cues.play("coin")).toBeDefined();
+    expect(context.sources.at(-1)!.startTime).toBeCloseTo(0.21, 9);
+  });
+
   it("checks that each cue's channel exists", () => {
     expect(() => player({ hit: { channel: "ui" } })).toThrow(
       'SynthCuePlayer cue "hit": unknown channel "ui".',

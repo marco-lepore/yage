@@ -346,7 +346,9 @@ capped at 1.
 The interval and the stagger count on the cue channel's own clock,
 `audio.channelTime(channel)`, which stops while the channel is paused. A
 burst of plays during a pause is still thinned out, and spacing holds across
-a pause even after the earlier sound has ended.
+a pause even after the earlier sound has ended. A sound that was stopped
+before it started does not count. A sound you paused yourself keeps its
+start for spacing, but does not hold later plays back.
 </Aside>
 
 The random choices use the audio manager's random service. An offline render
@@ -381,6 +383,12 @@ class SoundtrackKey extends Component {
 
 The cue player belongs to the plugin and outlives the entity, so
 `onDestroy` puts `keyShift` back to no transposition.
+
+`cues.stop("coin")` fades out every sound of the cue, including ones that
+were stolen and are still fading, and ones booked by a stagger. A paused
+sound stops at once. `cues.getVoices("coin")` lists the sounds that count
+toward the voice limit, so stolen and stopped sounds still fading are left
+out.
 
 `play` throws before anything changes for an unknown cue, an option out of
 range, an alias with no registered sound, or a `keyShift` that returns

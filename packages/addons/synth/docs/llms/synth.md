@@ -403,8 +403,8 @@ declare class SynthCuePlayer {
       family?: string; // only passed to a sound function
     },
   ): SoundHandle | undefined; // undefined: dropped by minInterval or stagger
-  stop(id: string, fade?: number): void; // default 0.05 s; 0 stops now
-  getVoices(id: string): readonly SoundHandle[]; // oldest first
+  stop(id: string, fade?: number): void; // default 0.05 s; 0 stops now; reaches stolen and booked voices; a paused voice stops at once
+  getVoices(id: string): readonly SoundHandle[]; // voices counted toward the limit, oldest first; stolen or stopped voices still fading are left out
 }
 ```
 
@@ -416,14 +416,18 @@ declare class SynthCuePlayer {
 - `minInterval` and `stagger` count on `audio.channelTime(channel)`: they hold
   still while the cue's channel (or a parent) is paused, also after the
   spacing voice has ended. A play during a pause is booked and waits for the
-  resume like any sound. A voice the game paused itself does not hold the cue
-  back, and a booked voice stopped before its start spaces nothing.
+  resume like any sound. The next play is spaced from the latest start of a
+  voice that is alive or has sounded (`SoundHandle.started`); a booked voice
+  stopped before its start spaces nothing. A voice the game paused itself
+  keeps its booked start for spacing; it does not hold later plays still.
 - Over the voice limit, the oldest voice fades out over 15 ms starting at the
   new voice's start, so every voice of a staggered burst sounds. A paused
   voice, or one booked to start no earlier than the new one, stops at once.
 - Random draws come from `audio.random`: a seeded offline render
   (`renderAudio({ random })`) repeats them. Build one by hand there:
   `new SynthCuePlayer(audio, { cues, keyShift?, random?, errorBoundary? })`.
+- A rejected or dropped play changes nothing: no voice is stolen and the
+  spacing and variant history stay as they were.
 - The constructor (and `SynthPlugin.install`, before registering any sound)
   throws for a cue whose channel does not exist.
 - Throws before any voice changes for: an unknown cue, an option out of range,
