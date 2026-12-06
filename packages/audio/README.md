@@ -46,6 +46,7 @@ entity.add(new SoundComponent({ alias: jumpSfx.path, channel: "sfx" }));
 - **AudioPlugin / AudioManager** - sound loading and playback
 - **SoundComponent** - attach sounds to entities with auto-cleanup
 - **Channels** - hierarchical volume, mute, pause, and stop
+- **Pause-aware timing** - `channelTime` per channel, and `SoundHandle.started` to tell a heard sound from a cancelled one
 - **Audio-clock automation** - exact starts, releases, gain, pan, and playback rate
 - **renderAudio / measureAudio** - offline graph rendering and sample statistics
 

@@ -115,7 +115,7 @@ Buffers are rendered once and played back; per-play variation comes from
 ## Cues
 
 `SynthPlugin`'s `cues` option sets a policy per sound: random takes, a voice
-limit that stops the oldest, a minimum interval, a stagger, pitch and gain
+limit that fades out the oldest, a minimum interval, a stagger, pitch and gain
 jitter, a pitch ladder, and transposition into the music's key. The plugin
 registers a `SynthCuePlayer` under `SynthCuePlayerKey`. A cue can play any
 registered sound, synthesized or loaded from a file.
@@ -140,6 +140,10 @@ import { SynthCuePlayerKey } from "@yagejs-addons/synth";
 
 this.use(SynthCuePlayerKey).play("coin", { step: 2 }); // 7 semitones up
 ```
+
+`stop("coin")` fades out every sound of the cue, stolen and booked ones
+included. The interval and stagger count on the channel's own clock
+(`audio.channelTime`), so they hold still while the channel is paused.
 
 ## Loops
 

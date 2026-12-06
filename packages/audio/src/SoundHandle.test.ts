@@ -137,3 +137,26 @@ it("keeps a fade's stop when the volume write starts after the fade ends", () =>
   expect(context.sources).toHaveLength(1);
   expect(context.sources[0]!.stopTime).toBe(2);
 });
+it("reports whether a sound has played past its booked start", () => {
+  const booked = audio.play("tone", { at: 1 });
+  expect(booked.started).toBe(false);
+  context.currentTime = 0.5;
+  audio.pauseChannel("sfx");
+  context.currentTime = 3;
+  // Paused time does not count toward the start.
+  expect(booked.started).toBe(false);
+  audio.resumeChannel("sfx");
+  context.currentTime = 3.4;
+  expect(booked.started).toBe(false);
+  context.currentTime = 3.6;
+  expect(booked.started).toBe(true);
+  booked.stop();
+  context.currentTime = 9;
+  expect(booked.started).toBe(true);
+
+  const cancelled = audio.play("tone", { at: 10 });
+  cancelled.stop();
+  context.currentTime = 20;
+  // Stopped before its start: it never started.
+  expect(cancelled.started).toBe(false);
+});

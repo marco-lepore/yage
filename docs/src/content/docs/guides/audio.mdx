@@ -859,6 +859,11 @@ pause, store the start of one sound in channel time, then book the next with
 `at: audio.currentTime + (target - audio.channelTime(name))`. Reading an
 unknown channel returns 0 and does not create it.
 
+`handle.started` tells whether a sound has played past its booked start.
+Paused time does not count. It keeps its value after the sound ends, so a
+sound that was stopped before its start stays `false`: use it to tell a sound
+that was heard from one that was cancelled.
+
 `AudioTimeline` holds a value over audio time as steps and linear or
 exponential ramps, for a sequencer's own control values such as a layer
 parameter. `set(value, at, duration?, curve?)` replaces the automation from
