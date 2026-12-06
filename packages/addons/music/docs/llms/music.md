@@ -371,66 +371,132 @@ chords.forEach((chord, bar) => {
   state gives the same notes. Returns `{ bar, step, beat, steps, duration,
 note, velocity }`, with `beat` from the bar start.
 
-Build a song from them, then play it like any other:
+An arranged song that writes its harmony, bass and melody as it plays, with
+the setup that registers its sounds and mounts the player:
 
-```ts yage-context="entity"
-import { createRandomService } from "@yagejs/core";
+```ts yage-context="async"
+import { Engine, Scene } from "@yagejs/core";
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin } from "@yagejs-addons/synth";
+import { bass, electricPiano, flute } from "@yagejs-addons/synth/instruments";
 import {
   MusicComponent,
-  type MusicNote,
-  type MusicSong,
+  type MusicArrangedSong,
+  type MusicBarNote,
 } from "@yagejs-addons/music";
 import {
+  MELODY_BARS,
   SCALES,
   bassToneNote,
   chordOnDegree,
+  chordPitchClasses,
   generateMelody,
   parseBassTones,
+  voiceLead,
+  type MelodyNote,
 } from "@yagejs-addons/music/theory";
-const tonality = { tonic: 57, scale: SCALES.aeolian };
-const chords = [0, 5, 2, 6, 0, 5, 3, 4].map((d) =>
-  chordOnDegree(tonality.tonic, tonality.scale, d),
+
+const tonality = { tonic: 57, scale: SCALES.aeolian }; // A minor
+// One scale degree per bar: i, VI, III, VII, i, VI, iv, v.
+const chords = [0, 5, 2, 6, 0, 5, 3, 4].map((degree) =>
+  chordOnDegree(tonality.tonic, tonality.scale, degree),
 );
-const bass: MusicNote[] = chords.flatMap((chord, bar) =>
-  parseBassTones("R.....F.R...A...").map((hit) => ({
-    beat: bar * 4 + hit.beat,
-    duration: hit.duration,
-    velocity: hit.accent ? 0.9 : 0.7,
-    note: bassToneNote(hit.tone, {
-      chord,
-      next: chords[(bar + 1) % chords.length],
-      low: 33,
-      high: 52,
-      tonality,
-    }),
-  })),
+
+// Each call returns a song with its own voicing and phrase, so give every
+// player its own song.
+function nightSong(): MusicArrangedSong {
+  let voicing: number[] | null = null;
+  let phrase: MelodyNote[] = [];
+  return {
+    id: "night",
+    bpm: 92,
+    instruments: {
+      keys: { samples: [{ source: "keys" }], sustain: true, release: 0.3 },
+      bass: { samples: [{ source: "bass" }] },
+      lead: { samples: [{ source: "lead" }], release: 0.2 },
+    },
+    arrange: (bar, _parameters, random) => {
+      const chord = chords[bar % chords.length]!;
+      const next = chords[(bar + 1) % chords.length]!;
+      if (bar === 0) voicing = null; // a restart begins a fresh voicing
+      voicing = voiceLead(voicing, chordPitchClasses(chord), 55, 72);
+      // A new eight-bar phrase every eight bars, from this bar's generator.
+      if (bar % MELODY_BARS === 0) {
+        phrase = generateMelody(
+          {
+            tonic: 57,
+            scale: SCALES.minorPentatonic,
+            low: 69,
+            high: 86,
+            rhythms: [
+              "x_x_x___x_x_x___x_x_x_x_x_______",
+              "..x_x_x_x___x___..x_x_x_x_______",
+            ],
+          },
+          chords,
+          random,
+        );
+      }
+      const notes: MusicBarNote[] = [
+        ...voicing.map((note) => ({
+          beat: 0,
+          instrument: "keys",
+          note,
+          duration: 4,
+          velocity: 0.45,
+        })),
+        ...parseBassTones("R.....F.R...A...").map((hit) => ({
+          beat: hit.beat,
+          instrument: "bass",
+          duration: hit.duration,
+          velocity: hit.accent ? 0.9 : 0.7,
+          note: bassToneNote(hit.tone, {
+            chord,
+            next,
+            low: 33,
+            high: 52,
+            tonality,
+          }),
+        })),
+        ...phrase
+          .filter((n) => n.bar === bar % MELODY_BARS)
+          .map((n) => ({
+            beat: n.beat,
+            instrument: "lead",
+            note: n.note,
+            duration: n.duration,
+            velocity: n.velocity,
+          })),
+      ];
+      return { harmony: [{ beat: 0, chord: voicing }], notes };
+    },
+  };
+}
+
+class NightScene extends Scene {
+  readonly name = "night";
+  onEnter(): void {
+    this.spawn("music").add(new MusicComponent(nightSong(), { seed: 7 }));
+  }
+}
+
+const engine = new Engine();
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    instruments: { electricPiano, bass, flute },
+    sounds: {
+      keys: electricPiano.sound(),
+      bass: bass.sound({ frequency: 65.406391 }),
+      lead: flute.sound({ volume: 0.15 }),
+    },
+  }),
 );
-const lead: MusicNote[] = generateMelody(
-  {
-    tonic: 57,
-    scale: SCALES.minorPentatonic,
-    low: 69,
-    high: 86,
-    rhythms: ["x_x_x___x_x_x___x_x_x_x_x_______"],
-  },
-  chords,
-  createRandomService(7),
-).map((n) => ({
-  beat: n.bar * 4 + n.beat,
-  note: n.note,
-  duration: n.duration,
-  velocity: n.velocity,
-}));
-const song: MusicSong = {
-  bpm: 92,
-  bars: 8,
-  tracks: {
-    bass: { source: "bass", notes: bass },
-    lead: { source: "lead", notes: lead },
-  },
-  harmony: chords.map((chord, bar) => ({ beat: bar * 4, chord })),
-};
-entity.add(new MusicComponent(song));
+await engine.start();
+await engine.scenes.push(new NightScene());
 ```
 
-The eight chords match the melody's eight bars and the song's `bars: 8`.
+`arrange` runs once per bar in order, so the voicing and phrase live in the
+closure; build one song per player (`nightSong()`). Each phrase comes from the
+`random` of its first bar, so the same seed gives the same music, in the
+player and in `planMusic(nightSong(), { bars, seed })`.
