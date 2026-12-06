@@ -171,3 +171,17 @@ describe("renderPiano", () => {
     expect(() => renderPiano(options, rate)).toThrow(`renderPiano: ${message}`);
   });
 });
+
+describe("renderPiano band limits (review round)", () => {
+  it("throws when every partial is above the band", () => {
+    expect(() => renderPiano({ frequency: 19000 }, 44100)).toThrow(
+      "renderPiano: frequency 19000 leaves no partial below the 12000 Hz band limit",
+    );
+  });
+
+  it("rejects a frequency below 20 Hz", () => {
+    expect(() => renderPiano({ frequency: 5 }, 44100)).toThrow(
+      "renderPiano: frequency must be at least 20 Hz, got 5",
+    );
+  });
+});

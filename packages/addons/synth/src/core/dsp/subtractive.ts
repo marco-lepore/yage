@@ -115,8 +115,10 @@ interface Voice {
 
 /**
  * Render a subtractive voice, not normalised: finish it with `normalize` and
- * `limit` like an instrument does. Oscillators above 0.45 × sampleRate are
- * skipped. The same options always render the same samples.
+ * `limit` like an instrument does. An oscillator (or the sub) whose pitch,
+ * at the start of the pitch envelope, reaches 0.45 × sampleRate is left out.
+ * `duration` is at most 60 seconds; a long voice allocates
+ * `duration × sampleRate` samples. The same options always render the same samples.
  */
 export function renderSynth(
   o: SynthSubtractiveOptions,
@@ -137,10 +139,16 @@ export function renderSynth(
   });
   checkEnvelope("filterEnvelope", o.filterEnvelope);
   checkEnvelope("amplitudeEnvelope", o.amplitudeEnvelope);
+  if (o.duration > 60)
+    throw new Error(
+      `renderSynth: duration must be at most 60 seconds, got ${o.duration}`,
+    );
   if (o.pitchEnvelope) {
-    requireFinite("renderSynth", {
-      "pitchEnvelope.semitones": o.pitchEnvelope.semitones,
-    });
+    const semitones = o.pitchEnvelope.semitones;
+    if (!Number.isFinite(semitones) || semitones < -48 || semitones > 48)
+      throw new Error(
+        `renderSynth: pitchEnvelope.semitones must be -48..48, got ${semitones}`,
+      );
     requireNonNegative("renderSynth", {
       "pitchEnvelope.time": o.pitchEnvelope.time,
     });
@@ -170,6 +178,12 @@ export function renderSynth(
   const n = samples(o.duration, sampleRate);
   const out = new Float32Array(n);
   const random = seededRandom(o.seed ?? 1);
+  // The pitch envelope starts furthest from the note: a voice whose pitch
+  // there reaches the band limit is left out, as one above it already is.
+  const highestBend = Math.pow(
+    2,
+    Math.max(0, o.pitchEnvelope?.semitones ?? 0) / 12,
+  );
   const voices: Voice[] = [];
   for (const osc of o.oscillators) {
     const unison = osc.unison ?? 1;
@@ -179,7 +193,7 @@ export function renderSynth(
     for (let k = 0; k < unison; k++) {
       const x = unison === 1 ? 0 : (k / (unison - 1)) * 2 - 1;
       const f = base * Math.exp(x * (osc.spread ?? 0) * CENT);
-      if (f <= 0 || f >= sampleRate * 0.45) continue;
+      if (f <= 0 || f * highestBend >= sampleRate * 0.45) continue;
       // The centre voice a little louder than the side ones; the stack keeps its level.
       const gain =
         ((osc.gain ?? 1) * (unison === 1 ? 1 : 1 - 0.35 * Math.abs(x))) /
@@ -194,7 +208,8 @@ export function renderSynth(
       });
     }
   }
-  const sub = o.sub ?? 0;
+  const sub =
+    (o.frequency / 2) * highestBend < sampleRate * 0.45 ? (o.sub ?? 0) : 0;
   const subDt = o.frequency / 2 / sampleRate;
   const pitch = o.pitchEnvelope;
   const pitchTau = pitch ? Math.max(1e-4, pitch.time) * sampleRate : 1;
@@ -221,14 +236,13 @@ export function renderSynth(
         w -= saw(q, dt);
       }
       v += voice.gain * w;
-      let next = p + dt;
-      if (next >= 1) next -= 1;
-      voice.phase = next;
+      const next = p + dt;
+      voice.phase = next - Math.floor(next);
     }
     if (sub > 0) {
       v += sub * sinCycles(subPhase);
       subPhase += subDt * bend;
-      if (subPhase >= 1) subPhase -= 1;
+      subPhase -= Math.floor(subPhase);
     }
     out[i] = v;
   }

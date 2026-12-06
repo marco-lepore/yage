@@ -90,6 +90,10 @@ export function renderPiano(
     frequency: o.frequency,
     sustain: o.sustain ?? 1,
   });
+  if (o.frequency < 20)
+    throw new Error(
+      `renderPiano: frequency must be at least 20 Hz, got ${o.frequency}`,
+    );
   if (o.frequency >= sampleRate / 2)
     throw new Error(
       `renderPiano: frequency must be below half the sample rate, got ${o.frequency}`,
@@ -144,6 +148,10 @@ export function renderPiano(
   );
   const prompt = 0.6 + 0.15 * (1 - hard);
 
+  if (freq * Math.sqrt(1 + B) >= topHz)
+    throw new Error(
+      `renderPiano: frequency ${freq} leaves no partial below the ${topHz} Hz band limit`,
+    );
   for (let p = 1; p <= 64; p++) {
     const stretch = Math.sqrt(1 + B * p * p);
     const fp = freq * p * stretch;

@@ -63,3 +63,25 @@ describe("timeStretch", () => {
     );
   });
 });
+
+describe("timeStretch inputs (review round)", () => {
+  it("requires a Float32Array and bounded frame and search lengths", () => {
+    expect(() =>
+      timeStretch([0, 1] as unknown as Float32Array, SR, 1.2),
+    ).toThrow("timeStretch: input must be a Float32Array");
+    expect(() => timeStretch(voiceLike(0.1), SR, 1.2, { frame: 1 })).toThrow(
+      "timeStretch: frame must be 0.005..0.2 seconds, got 1",
+    );
+    expect(() => timeStretch(voiceLike(0.1), SR, 1.2, { search: 0.5 })).toThrow(
+      "timeStretch: search must be 0..0.05 seconds, got 0.5",
+    );
+  });
+
+  it("resamples an input shorter than one frame to the new length", () => {
+    const short = new Float32Array(10).fill(0.5);
+    const out = timeStretch(short, SR, 1.5);
+    expect(out.length).toBe(15);
+    expect(Math.min(...out)).toBeCloseTo(0.5, 5);
+    expect(Math.max(...out)).toBeCloseTo(0.5, 5);
+  });
+});

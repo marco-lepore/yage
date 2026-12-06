@@ -125,6 +125,11 @@ export function normalizeLoudness(
   ceiling = 0.97,
 ): Float32Array {
   requirePositive("normalizeLoudness", { sampleRate, targetRms, ceiling });
+  for (let i = 0; i < buf.length; i++)
+    if (!Number.isFinite(buf[i]))
+      throw new Error(
+        `normalizeLoudness: sample ${i} must be a finite number, got ${buf[i]}`,
+      );
   const level = loudestWindowRms(buf, sampleRate);
   if (level < 1e-9) return buf;
   scale(buf, targetRms / level);

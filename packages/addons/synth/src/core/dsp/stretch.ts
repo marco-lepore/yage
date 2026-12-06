@@ -42,8 +42,9 @@ function similarity(
  * `input` stretched to `factor` times its length at the same pitch: 2 is
  * twice as long (half speed), 0.5 half as long. `factor` is 0.25–4; a factor
  * within 0.001 of 1 returns a copy. Returns a new buffer of
- * `round(input.length * factor)` samples. The same input always gives the
- * same output.
+ * `round(input.length * factor)` samples. An input shorter than one frame
+ * is resampled to that length instead, which changes its pitch. The same
+ * input always gives the same output.
  */
 export function timeStretch(
   input: Float32Array,
@@ -51,19 +52,34 @@ export function timeStretch(
   factor: number,
   o: SynthStretchOptions = {},
 ): Float32Array {
-  requirePositive("timeStretch", {
-    sampleRate,
-    frame: o.frame ?? 0.025,
-    search: o.search ?? 0.01,
-  });
+  if (!(input instanceof Float32Array))
+    throw new Error("timeStretch: input must be a Float32Array.");
+  requirePositive("timeStretch", { sampleRate });
+  const frame = o.frame ?? 0.025;
+  const searchSeconds = o.search ?? 0.01;
+  if (!Number.isFinite(frame) || frame < 0.005 || frame > 0.2)
+    throw new Error(
+      `timeStretch: frame must be 0.005..0.2 seconds, got ${frame}`,
+    );
+  if (
+    !Number.isFinite(searchSeconds) ||
+    searchSeconds < 0 ||
+    searchSeconds > 0.05
+  )
+    throw new Error(
+      `timeStretch: search must be 0..0.05 seconds, got ${searchSeconds}`,
+    );
   if (!Number.isFinite(factor) || factor < 0.25 || factor > 4)
     throw new Error(`timeStretch: factor must be 0.25..4, got ${factor}`);
   if (Math.abs(factor - 1) < 1e-3 || input.length === 0) return input.slice();
+  const frameLength = Math.max(16, 2 * Math.round((frame * sampleRate) / 2));
+  if (input.length < frameLength)
+    return resample(input, Math.round(input.length * factor));
   const f = factor;
-  const n = Math.max(16, 2 * Math.round(((o.frame ?? 0.025) * sampleRate) / 2));
+  const n = Math.max(16, 2 * Math.round((frame * sampleRate) / 2));
   const hs = n / 2;
   const ha = hs / f;
-  const search = Math.max(1, Math.round((o.search ?? 0.01) * sampleRate));
+  const search = Math.max(1, Math.round(searchSeconds * sampleRate));
   const coarse = Math.max(2, Math.round(sampleRate / 6000));
   const fine = Math.max(1, coarse >> 1);
   // Pad half a frame of silence on both sides so the first and last frames are fully covered.
@@ -122,4 +138,17 @@ export function timeStretch(
     result[i] = w > 1e-3 ? out[lead + i]! / w : 0;
   }
   return result;
+}
+
+/** Linear-interpolation resample of `input` to `length` samples. */
+function resample(input: Float32Array, length: number): Float32Array {
+  const out = new Float32Array(length);
+  const step = length > 1 ? (input.length - 1) / (length - 1) : 0;
+  for (let i = 0; i < length; i++) {
+    const x = i * step;
+    const i0 = Math.floor(x);
+    const i1 = Math.min(input.length - 1, i0 + 1);
+    out[i] = input[i0]! + (input[i1]! - input[i0]!) * (x - i0);
+  }
+  return out;
 }

@@ -493,11 +493,16 @@ hardness? = 0.5, body? = 0.6, sustain? = 1, damper? (s), maxDuration? (s)
 }, sampleRate)`: an upright piano note from struck, detuned, slightly
   inharmonic strings with a hammer thump; rings longer in the bass. Loudness
   normalised (`normalizeLoudness` to 0.24, ceiling 0.95). The 0–1 options
-  throw outside 0–1; frequency must be below sampleRate/2.
+  throw outside 0–1; frequency must be at least 20 Hz and leave its
+  fundamental below the band limit (min(0.45 × sampleRate, 7000–17000 Hz,
+  rising with brightness and hardness)), or it throws.
 - `renderBowed({ frequency, seed?, attack?, vibratoRate?, vibratoCents?,
 vibratoDelay?, scoopCents?, scoopTime?, bowNoise?, formants?: { frequency,
 q, gain }[], dry?, dryCutoff?, loopStart?, loopEnd? }, sampleRate)`: a
-  bowed string through body resonances; defaults are a violin. Returns
+  bowed string through body resonances; defaults are a violin.
+  `vibratoCents` and `scoopCents` are -1200 to 1200, and the highest pitch
+  they reach must stay below 0.45 × sampleRate. `loopEnd` is at most 60 s;
+  the render allocates about `(loopEnd + 0.06) × sampleRate` samples. Returns
   `{ samples, loopStart, loopEnd }` (sample indices, phase-matched loop),
   peak about 0.85, ready to return from `defineInstrument`.
 - `renderSynth({ frequency, duration, oscillators: { wave: "sawtooth" |
@@ -507,24 +512,29 @@ pitchEnvelope?: { semitones, time }, cutoff, envelopeOctaves,
 filterEnvelope, q, keyTrack?, amplitudeEnvelope, drive?, seed? },
 sampleRate)`: subtractive synthesis. Envelopes are `{ attack, decay,
 sustain }`: a linear attack, then an exponential fall (time constant
-  `decay`) to `sustain` (0–1). The low-pass cutoff is `cutoff ×
+  `decay`) to `sustain` (0–1). `duration` is at most 60 s.
+  `pitchEnvelope.semitones` is -48 to 48; an oscillator or the sub whose
+  pitch at the envelope's start reaches 0.45 × sampleRate is left out. The low-pass cutoff is `cutoff ×
 (frequency/110)^keyTrack × 2^(envelopeOctaves × filter envelope)`. Not
   normalised.
 - `timeStretch(input, sampleRate, factor, { frame? = 0.025, search? = 0.01 })`:
   a new buffer `factor` (0.25–4) times as long at the same pitch (WSOLA),
-  for slowing a voice line without deepening it. A factor within 0.001 of 1
-  returns a copy.
+  for slowing a voice line without deepening it. `input` must be a
+  `Float32Array`, `frame` 0.005–0.2 s and `search` 0–0.05 s. A factor within
+  0.001 of 1 returns a copy; an input shorter than one frame is resampled to
+  the new length, which changes its pitch.
 - `loudestWindowRms(buffer, sampleRate, window = 0.03)`: the RMS of the
   loudest `window` seconds, a loudness measure for one-shots. Read-only: a
   bad input gives an undefined result. `normalizeLoudness(buffer,
 sampleRate, targetRms, ceiling = 0.97)` scales the buffer in place to that
-  loudness, then `limit`s it to the ceiling; silence stays silent.
+  loudness, then `limit`s it to the ceiling; silence stays silent. It throws
+  for a sample that is not finite.
 - Effect blocks mix into an existing buffer from `at` seconds and return
   it; a block running past the end is cut off. Those with noise take the
   recipe's `random`:
   - `addTone(out, sampleRate, { at, duration, frequency, glideTo?, wave?:
 "sine" | "triangle" | "square" | "sawtooth", gain, attack?, release?,
-t60?, vibrato?: { rate, depth (cents) } })`.
+t60?, vibrato?: { rate, depth (cents, 0–1200) } })`.
   - `addThump(out, sampleRate, { at, frequency, glideTo, sweep?, t60, gain,
 attack? })`: a sine with a falling pitch, to the end of the buffer.
   - `addNoise(out, sampleRate, random, { at, duration, gain, attack?, t60?,
@@ -533,7 +543,7 @@ release?, filter?: { mode: SynthSvfMode, frequency, sweepTo?, q?, sweep?:
   - `addClick(out, sampleRate, random, { at, gain, length? = 0.0015 })`.
   - `addPing(out, sampleRate, { at, frequency, partials, gain, duration,
 attack?, strike?, strikeFrequency?, seed })`: `renderModal` mixed in.
-    `synthMaterials.metal | glass | wood | coin` are partial lists;
+    `synthMaterials.metal | glass | wood | coin` are frozen partial lists;
     `ringPartials(partials, factor)` scales their decay times.
   - `addGrains(out, sampleRate, random, { at, span, count, length: [min,
 max], frequency: [min, max], q?, gain, bunch?, fade? })`: scattered noise
@@ -544,7 +554,9 @@ max], frequency: [min, max], q?, gain, bunch?, fade? })`: scattered noise
 trill?: { rate, depth } })`: a sine glide under a bell-shaped envelope.
   - Every block throws, naming the input, before it changes a sample; a
     `shape` or `sweep` function that returns a value that is not finite
-    throws too.
+    throws too, leaving the buffer as it was. Pitches (`frequency`,
+    `glideTo`, and the top of a vibrato or trill) must be below half the
+    sample rate; a trill's depth is 0–1.
 
 A recipe built from the blocks:
 

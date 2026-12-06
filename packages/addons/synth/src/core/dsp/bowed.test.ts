@@ -110,3 +110,14 @@ describe("renderBowed", () => {
     );
   });
 });
+
+describe("renderBowed limits (review round)", () => {
+  it("caps the loop end and keeps the bent pitch in the band", () => {
+    expect(() => renderBowed({ frequency: 440, loopEnd: 61 }, SR)).toThrow(
+      "renderBowed: loopEnd must be at most 60 seconds, got 61",
+    );
+    expect(() => renderBowed({ frequency: 440, scoopCents: 5000 }, SR)).toThrow(
+      "renderBowed: scoopCents must be -1200..1200, got 5000",
+    );
+  });
+});

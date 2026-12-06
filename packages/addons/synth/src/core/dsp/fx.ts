@@ -50,6 +50,19 @@ function checkBlock(
   requireFinite(method, values);
 }
 
+/** Throw unless every named pitch is below half the sample rate. */
+function requireInBand(
+  method: string,
+  sr: number,
+  values: Readonly<Record<string, number>>,
+): void {
+  for (const [name, value] of Object.entries(values))
+    if (!(value < sr / 2))
+      throw new Error(
+        `${method}: ${name} must be below half the sample rate (${sr / 2}), got ${value}`,
+      );
+}
+
 export interface SynthThumpOptions {
   /** Start time in seconds. */
   readonly at: number;
@@ -80,7 +93,16 @@ export function addThump(
     glideTo: o.glideTo,
     gain: o.gain,
   });
-  requirePositive("addThump", { sweep, t60: o.t60 });
+  requirePositive("addThump", {
+    sweep,
+    t60: o.t60,
+    frequency: o.frequency,
+    glideTo: o.glideTo,
+  });
+  requireInBand("addThump", sampleRate, {
+    frequency: o.frequency,
+    glideTo: o.glideTo,
+  });
   requireNonNegative("addThump", { at: o.at, attack });
   const start = startIndex(o.at, sampleRate);
   const sweepK = Math.exp(-1 / (sweep * sampleRate));
@@ -94,7 +116,7 @@ export function addThump(
     const env = (i < attackN ? i / attackN : 1) * decay;
     out[start + i] = out[start + i]! + o.gain * env * sinCycles(phase);
     phase += f / sampleRate;
-    if (phase >= 1) phase -= 1;
+    phase -= Math.floor(phase);
     fall *= sweepK;
     decay *= decayK;
   }
@@ -142,11 +164,20 @@ export function addTone(
   });
   requireNonNegative("addTone", { at: o.at, attack, release });
   if (o.t60 !== undefined) requirePositive("addTone", { t60: o.t60 });
-  if (o.vibrato)
-    requireFinite("addTone", {
-      "vibrato.rate": o.vibrato.rate,
-      "vibrato.depth": o.vibrato.depth,
-    });
+  requireInBand("addTone", sampleRate, { frequency: o.frequency, glideTo });
+  if (o.vibrato) {
+    requireFinite("addTone", { "vibrato.rate": o.vibrato.rate });
+    const depth = o.vibrato.depth;
+    if (!Number.isFinite(depth) || depth < 0 || depth > 1200)
+      throw new Error(
+        `addTone: vibrato.depth must be 0..1200 cents, got ${depth}`,
+      );
+    const top = Math.max(o.frequency, glideTo) * (1 + depth * CENT);
+    if (!(top < sampleRate / 2))
+      throw new Error(
+        `addTone: the highest pitch with vibrato, ${top} Hz, must be below half the sample rate (${sampleRate / 2})`,
+      );
+  }
   const start = startIndex(o.at, sampleRate);
   const total = samples(o.duration, sampleRate);
   const n = Math.min(out.length - start, total);
@@ -193,7 +224,7 @@ export function addTone(
     if (remaining < releaseN) env *= remaining / releaseN;
     out[start + i] = out[start + i]! + o.gain * env * v;
     phase += dt;
-    if (phase >= 1) phase -= 1;
+    phase -= Math.floor(phase);
     base *= glide;
     decay *= decayK;
   }
@@ -301,9 +332,11 @@ export function addNoise(
           `addNoise: shape(${progress}) must return a finite number, got ${shape}`,
         );
     }
-    out[start + i] = out[start + i]! + burst[i]! * env * shape * o.gain;
+    burst[i] = burst[i]! * env * shape * o.gain;
     decay *= decayK;
   }
+  // Mix only once the whole burst is shaped, so a throwing shape leaves `out` as it was.
+  mixInto(out, burst, start, 1);
   return out;
 }
 
@@ -417,7 +450,7 @@ export function addPing(
 /** Partials of common struck materials, for `addPing` and `renderModal`. */
 export const synthMaterials: Readonly<
   Record<"metal" | "glass" | "wood" | "coin", readonly SynthModalPartial[]>
-> = {
+> = freezeMaterials({
   metal: [
     { ratio: 1, amp: 1, t60: 0.5 },
     { ratio: 2.76, amp: 0.6, t60: 0.35 },
@@ -441,7 +474,17 @@ export const synthMaterials: Readonly<
     { ratio: 2.41, amp: 0.55, t60: 0.3 },
     { ratio: 3.92, amp: 0.3, t60: 0.2 },
   ],
-};
+});
+
+function freezeMaterials<
+  T extends Record<string, readonly SynthModalPartial[]>,
+>(materials: T): T {
+  for (const partials of Object.values(materials)) {
+    for (const partial of partials) Object.freeze(partial);
+    Object.freeze(partials);
+  }
+  return Object.freeze(materials);
+}
 
 /** The partials with every decay time multiplied by `factor`: a longer or shorter ring. */
 export function ringPartials(
@@ -530,11 +573,21 @@ export function addChirp(
     glideTo: o.glideTo,
   });
   requireNonNegative("addChirp", { at: o.at });
-  if (o.trill)
-    requireFinite("addChirp", {
-      "trill.rate": o.trill.rate,
-      "trill.depth": o.trill.depth,
-    });
+  requireInBand("addChirp", sampleRate, {
+    frequency: o.frequency,
+    glideTo: o.glideTo,
+  });
+  if (o.trill) {
+    requireFinite("addChirp", { "trill.rate": o.trill.rate });
+    const depth = o.trill.depth;
+    if (!Number.isFinite(depth) || depth < 0 || depth > 1)
+      throw new Error(`addChirp: trill.depth must be 0..1, got ${depth}`);
+    const top = Math.max(o.frequency, o.glideTo) * (1 + depth);
+    if (!(top < sampleRate / 2))
+      throw new Error(
+        `addChirp: the highest pitch with the trill, ${top} Hz, must be below half the sample rate (${sampleRate / 2})`,
+      );
+  }
   const start = startIndex(o.at, sampleRate);
   const total = samples(o.duration, sampleRate);
   const n = Math.min(out.length - start, total);
@@ -550,7 +603,7 @@ export function addChirp(
     out[start + i] =
       out[start + i]! + o.gain * s * Math.sqrt(s) * sinCycles(phase);
     phase += ft / sampleRate;
-    if (phase >= 1) phase -= 1;
+    phase -= Math.floor(phase);
     f *= glide;
   }
   return out;

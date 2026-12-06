@@ -17,3 +17,10 @@ Add rendering building blocks on `/render`.
 
 The kick and brush tap now render their thump with `addThump`; their samples
 are unchanged.
+
+Every block validates at the entry: pitches stay below half the sample rate
+(vibrato, trills and the subtractive pitch envelope included),
+`renderSynth` durations and `renderBowed` loop ends are at most 60 seconds,
+`timeStretch` requires a `Float32Array` with bounded frame and search
+lengths, and `normalizeLoudness` requires finite samples.
+`synthMaterials` is frozen.

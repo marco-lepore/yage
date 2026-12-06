@@ -39,11 +39,11 @@ export interface SynthBowedOptions {
   readonly attack?: number;
   /** Vibrato rate in Hz. Default 5.8. */
   readonly vibratoRate?: number;
-  /** Peak vibrato depth in cents; 0 is none. Default 17. */
+  /** Peak vibrato depth in cents, -1200 to 1200; 0 is none. Default 17. */
   readonly vibratoCents?: number;
   /** Seconds before the vibrato starts to swell in. Default 0.15. */
   readonly vibratoDelay?: number;
-  /** Starting pitch offset in cents, the finger sliding into the note. Default -25. */
+  /** Starting pitch offset in cents, -1200 to 1200: the finger sliding into the note. Default -25. */
   readonly scoopCents?: number;
   /** Time constant of the scoop in seconds. Default 0.03. */
   readonly scoopTime?: number;
@@ -57,7 +57,11 @@ export interface SynthBowedOptions {
   readonly dryCutoff?: number;
   /** Sustain loop start in seconds. Default 0.6. */
   readonly loopStart?: number;
-  /** Approximate sustain loop end in seconds; moved to join in phase. Default: 10 vibrato cycles after `loopStart`. */
+  /**
+   * Approximate sustain loop end in seconds, at most 60; moved to join in
+   * phase. The render allocates about `(loopEnd + 0.06) × sampleRate`
+   * samples. Default: 10 vibrato cycles after `loopStart`.
+   */
   readonly loopEnd?: number;
 }
 
@@ -110,7 +114,23 @@ export function renderBowed(
     bowNoise,
     dry,
   });
-  requireFinite("renderBowed", { vibratoCents, scoopCents });
+  for (const [name, value] of [
+    ["vibratoCents", vibratoCents],
+    ["scoopCents", scoopCents],
+  ] as const)
+    if (!Number.isFinite(value) || value < -1200 || value > 1200)
+      throw new Error(`renderBowed: ${name} must be -1200..1200, got ${value}`);
+  const top =
+    o.frequency *
+    (1 + (Math.max(0, scoopCents) + Math.abs(vibratoCents)) * CENT);
+  if (!(top < sampleRate * 0.45))
+    throw new Error(
+      `renderBowed: the highest pitch with the scoop and vibrato, ${top} Hz, must be below 0.45 × sampleRate`,
+    );
+  if (loopEndSeconds > 60)
+    throw new Error(
+      `renderBowed: loopEnd must be at most 60 seconds, got ${loopEndSeconds}`,
+    );
   if (!(loopEndSeconds > loopStartSeconds) || !Number.isFinite(loopEndSeconds))
     throw new Error(
       `renderBowed: loopEnd must be after loopStart (${loopStartSeconds}), got ${loopEndSeconds}`,
@@ -157,7 +177,7 @@ export function renderBowed(
       (1 + 3 * scratch) *
       env;
     phase += dt;
-    if (phase >= 1) phase -= 1;
+    phase -= Math.floor(phase);
     scoop *= scoopK;
     scratch *= scratchK;
   }

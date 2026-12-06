@@ -301,3 +301,126 @@ describe("loudness", () => {
     );
   });
 });
+
+describe("fx block band limits (review round)", () => {
+  it("rejects pitches at or above half the sample rate instead of blowing up", () => {
+    const out = buffer(0.2);
+    expect(() =>
+      addTone(out, SR, {
+        at: 0,
+        duration: 0.2,
+        frequency: 50000,
+        wave: "sawtooth",
+        gain: 0.5,
+      }),
+    ).toThrow(
+      "addTone: frequency must be below half the sample rate (22050), got 50000",
+    );
+    expect(() =>
+      addTone(out, SR, {
+        at: 0,
+        duration: 0.2,
+        frequency: 440,
+        glideTo: 30000,
+        gain: 0.5,
+      }),
+    ).toThrow(
+      "addTone: glideTo must be below half the sample rate (22050), got 30000",
+    );
+    expect(() =>
+      addChirp(out, SR, {
+        at: 0,
+        duration: 0.2,
+        frequency: 1000,
+        glideTo: 90000,
+        gain: 0.5,
+      }),
+    ).toThrow(
+      "addChirp: glideTo must be below half the sample rate (22050), got 90000",
+    );
+    expect(() =>
+      addThump(out, SR, {
+        at: 0,
+        frequency: 90000,
+        glideTo: 50,
+        t60: 0.3,
+        gain: 0.5,
+      }),
+    ).toThrow(
+      "addThump: frequency must be below half the sample rate (22050), got 90000",
+    );
+    expect(peak(out)).toBe(0);
+  });
+
+  it("bounds vibrato and trill so the bent pitch stays in the band", () => {
+    const out = buffer(0.2);
+    expect(() =>
+      addTone(out, SR, {
+        at: 0,
+        duration: 0.2,
+        frequency: 440,
+        gain: 0.5,
+        vibrato: { rate: 5, depth: 2000 },
+      }),
+    ).toThrow("addTone: vibrato.depth must be 0..1200 cents, got 2000");
+    expect(() =>
+      addTone(out, SR, {
+        at: 0,
+        duration: 0.2,
+        frequency: 20000,
+        gain: 0.5,
+        vibrato: { rate: 5, depth: 600 },
+      }),
+    ).toThrow("addTone: the highest pitch with vibrato");
+    expect(() =>
+      addChirp(out, SR, {
+        at: 0,
+        duration: 0.2,
+        frequency: 1000,
+        glideTo: 2000,
+        gain: 0.5,
+        trill: { rate: 30, depth: 2 },
+      }),
+    ).toThrow("addChirp: trill.depth must be 0..1, got 2");
+    expect(peak(out)).toBe(0);
+  });
+
+  it("keeps a tone near the top of the band at its gain", () => {
+    const tone = addTone(buffer(0.2), SR, {
+      at: 0,
+      duration: 0.2,
+      frequency: 20000,
+      wave: "square",
+      gain: 0.5,
+    });
+    expect(peak(tone)).toBeLessThanOrEqual(1);
+  });
+
+  it("applies a noise shape before mixing, so a bad shape leaves the buffer untouched", () => {
+    const out = buffer(0.2);
+    expect(() =>
+      addNoise(out, SR, seededRandom(1), {
+        at: 0,
+        duration: 0.2,
+        gain: 1,
+        shape: (u) => (u < 0.5 ? 1 : Number.NaN),
+      }),
+    ).toThrow("addNoise: shape(");
+    expect(peak(out)).toBe(0);
+  });
+
+  it("freezes the material partials", () => {
+    expect(Object.isFrozen(synthMaterials)).toBe(true);
+    expect(Object.isFrozen(synthMaterials.metal)).toBe(true);
+    expect(Object.isFrozen(synthMaterials.metal[0])).toBe(true);
+  });
+});
+
+describe("normalizeLoudness input (review round)", () => {
+  it("rejects a sample that is not finite", () => {
+    const bad = new Float32Array([0.1, Number.NaN, 0.2]);
+    expect(() => normalizeLoudness(bad, SR, 0.2)).toThrow(
+      "normalizeLoudness: sample 1 must be a finite number, got NaN",
+    );
+  });
+});

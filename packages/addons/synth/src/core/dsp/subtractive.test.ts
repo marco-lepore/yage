@@ -228,3 +228,37 @@ describe("renderSynth", () => {
     ).toThrow(`renderSynth: ${message}`);
   });
 });
+
+describe("renderSynth band limits (review round)", () => {
+  const near = (semitones: number): SynthSubtractiveOptions => ({
+    frequency: 15000,
+    duration: 0.3,
+    oscillators: [
+      { wave: "sawtooth", gain: 0.5 },
+      { wave: "pulse", gain: 0.3, semitones: -24 },
+    ],
+    pitchEnvelope: { semitones, time: 0.1 },
+    cutoff: 19000,
+    envelopeOctaves: 0,
+    filterEnvelope: { attack: 0, decay: 0.1, sustain: 1 },
+    q: 0.7,
+    amplitudeEnvelope: { attack: 0, decay: 1, sustain: 1 },
+  });
+
+  it("drops a voice that a pitch envelope would bend past the band, keeping the peak in range", () => {
+    const out = renderSynth(near(24), SR);
+    expect(allFinite(out)).toBe(true);
+    expect(peak(out)).toBeLessThanOrEqual(1);
+    // The octave-down pulse stays in the band and still sounds.
+    expect(rms(out)).toBeGreaterThan(0.01);
+  });
+
+  it("bounds the pitch envelope and the duration", () => {
+    expect(() => renderSynth(near(60), SR)).toThrow(
+      "renderSynth: pitchEnvelope.semitones must be -48..48, got 60",
+    );
+    expect(() => renderSynth({ ...near(0), duration: 61 }, SR)).toThrow(
+      "renderSynth: duration must be at most 60 seconds, got 61",
+    );
+  });
+});

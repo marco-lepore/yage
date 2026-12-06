@@ -483,11 +483,13 @@ The building blocks, all exported from `@yagejs-addons/synth/render`:
 | `renderBowed(options, sampleRate)` | A bowed string through body resonances, with a sustain loop |
 | `renderSynth(options, sampleRate)` | Subtractive synthesis: oscillators, a sub, an enveloped resonant low-pass, drive |
 | `loudestWindowRms`, `normalizeLoudness` | Measure a one-shot's loudness and bring it to a target |
-| `timeStretch(input, sampleRate, factor)` | Make a sound longer or shorter without changing its pitch |
+| `timeStretch(input, sampleRate, factor)` | Make a sound longer or shorter without changing its pitch; a sound shorter than one frame (25 ms by default) is resampled instead |
 
 The `render…` functions allocate new samples. `renderAdditive` and
 `renderBowed` return them with loop points, and `renderPiano` returns them
-loudness-normalised. Every building block throws, naming the input, when a
+loudness-normalised. `renderSynth` takes a `duration` and `renderBowed` a
+`loopEnd` of at most 60 seconds; a long one allocates a sample per frame of
+audio, so keep them as short as the sound needs. Every building block throws, naming the input, when a
 number it receives is not finite, and an `svf` frequency function must return
 finite numbers too. The `render…` functions also throw when the sample rate,
 the duration or a top-level `frequency`, `t60` or `frequencyScale` option is
@@ -626,6 +628,8 @@ export const rockfall = defineRecipe("rockfall", ({ sampleRate, random }) => {
 `normalizeLoudness` scales the result so its loudest 30 ms reach a target
 level, which keeps a set of recipes at a similar loudness whatever their
 shape. Every block throws, naming the input, before it changes a sample.
+A pitch must stay below half the sample rate, vibrato and trills included:
+a higher one would fold back as noise.
 
 ## Rendering in the background
 
