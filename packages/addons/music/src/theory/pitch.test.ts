@@ -144,3 +144,15 @@ describe("input checks", () => {
     expect(pitchClassAtOrAbove(1, 60.2)).toBe(61);
   });
 });
+
+describe("nearest notes compare the unrounded note", () => {
+  it("picks the nearer pitch class for a fractional input", () => {
+    expect(nearestPitchClass(61.4, [0, 2])).toBe(62);
+    expect(nearestPitchClass(60.6, [0, 2])).toBe(60);
+    expect(nearestPitchClass(61, [0, 2])).toBe(60);
+  });
+
+  it("keeps a fractional low from detuning the result", () => {
+    expect(pitchClassAtOrAbove(7, 60.25)).toBe(67);
+  });
+});

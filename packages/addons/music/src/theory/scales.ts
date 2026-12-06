@@ -6,7 +6,7 @@ import {
   wholeNumber,
   wholeNumbers,
 } from "./guard.js";
-import { atOrAbove, fit, pc } from "./pitch.js";
+import { atOrAbove, fit, nearest, pc } from "./pitch.js";
 
 /**
  * A scale: ascending semitone offsets from its tonic inside one octave,
@@ -85,12 +85,10 @@ export function degreeOfNote(
 
 /** Unchecked `snapToScale`. */
 export function snap(tonic: number, scale: Scale, midi: number): number {
-  const m = Math.round(midi);
-  for (let d = 0; d < 12; d++) {
-    if (scale.includes(pc(m - d - tonic))) return m - d;
-    if (scale.includes(pc(m + d - tonic))) return m + d;
-  }
-  return m;
+  return nearest(
+    midi,
+    scale.map((s) => tonic + s),
+  );
 }
 
 /** Unchecked `stepInScale`. */
@@ -139,7 +137,10 @@ export function midiToDegree(
   return degreeOfNote(tonic, scale, midi);
 }
 
-/** The scale note nearest `midi` (rounded). Ties go down. */
+/**
+ * The scale note nearest `midi`, measured from `midi` itself, so 61.4 snaps
+ * to 62 in C major. Exact ties go down.
+ */
 export function snapToScale(tonic: number, scale: Scale, midi: number): number {
   checkTonality("snapToScale", tonic, scale);
   finiteNumber("snapToScale.midi", midi);
@@ -203,37 +204,47 @@ export function chordPitchClasses(chord: readonly number[]): number[] {
  * Total movement of the cheapest one-to-one pairing between two sets of
  * voices. When one set has more voices, each voice left over costs its
  * distance to the nearest voice of the other set, as if it doubled one.
+ *
+ * On a line, some cheapest pairing never crosses: with both sets sorted,
+ * equal counts pair in order, and unequal counts take a dynamic programme
+ * over the sorted lists that either pairs the next voices or leaves the next
+ * voice of the larger set over. The work is at most the product of the two
+ * counts.
  */
 export function voiceMovement(
   from: readonly number[],
   to: readonly number[],
 ): number {
   if (from.length === 0 || to.length === 0) return 0;
-  const [small, large] = from.length <= to.length ? [from, to] : [to, from];
-  const used = new Array<boolean>(large.length).fill(false);
-  let best = Infinity;
-  const search = (i: number, cost: number): void => {
-    if (cost >= best) return;
-    if (i === small.length) {
-      let total = cost;
-      for (let j = 0; j < large.length; j++) {
-        if (used[j]) continue;
-        let d = Infinity;
-        for (const s of small) d = Math.min(d, Math.abs(large[j]! - s));
-        total += d;
-      }
-      best = Math.min(best, total);
-      return;
+  const a = [...from].sort((x, y) => x - y);
+  const b = [...to].sort((x, y) => x - y);
+  const [small, large] = a.length <= b.length ? [a, b] : [b, a];
+  if (small.length === large.length) {
+    let total = 0;
+    for (let i = 0; i < small.length; i++)
+      total += Math.abs(small[i]! - large[i]!);
+    return total;
+  }
+  const leftover = large.map((note) => {
+    let d = Infinity;
+    for (const s of small) d = Math.min(d, Math.abs(note - s));
+    return d;
+  });
+  // cost[i][j]: the first i small voices paired among the first j large ones.
+  const m = small.length;
+  const n = large.length;
+  let row = new Array<number>(n + 1).fill(0);
+  for (let j = 1; j <= n; j++) row[j] = row[j - 1]! + leftover[j - 1]!;
+  for (let i = 1; i <= m; i++) {
+    const next = new Array<number>(n + 1).fill(Infinity);
+    for (let j = i; j <= n; j++) {
+      const pair = row[j - 1]! + Math.abs(small[i - 1]! - large[j - 1]!);
+      const skip = next[j - 1]! + leftover[j - 1]!;
+      next[j] = Math.min(pair, skip);
     }
-    for (let j = 0; j < large.length; j++) {
-      if (used[j]) continue;
-      used[j] = true;
-      search(i + 1, cost + Math.abs(small[i]! - large[j]!));
-      used[j] = false;
-    }
-  };
-  search(0, 0);
-  return best;
+    row = next;
+  }
+  return row[n]!;
 }
 
 function centre(voicing: readonly number[]): number {
@@ -260,7 +271,8 @@ export function voiceLead(
   notEmpty("voiceLead.pitchClasses", pitchClasses);
   wholeNumbers("voiceLead.pitchClasses", pitchClasses);
   range("voiceLead", low, high);
-  const pcs = distinctClasses(pitchClasses);
+  // Inversions are built from ascending pitch classes, whatever the input order.
+  const pcs = distinctClasses(pitchClasses).sort((a, b) => a - b);
   const n = pcs.length;
   const candidates: number[][] = [];
   for (let inversion = 0; inversion < n; inversion++) {

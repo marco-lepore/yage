@@ -134,18 +134,26 @@ export function pitchClassAtOrAbove(pc: number, low: number): number {
 /** Unchecked `nearestPitchClass`. */
 export function nearest(midi: number, pitchClasses: readonly number[]): number {
   const classes = pitchClasses.map(pc);
-  const m = Math.round(midi);
-  for (let d = 0; d < 12; d++) {
-    if (classes.includes(pc(m - d))) return m - d;
-    if (classes.includes(pc(m + d))) return m + d;
+  const base = Math.floor(midi);
+  let best = base;
+  let bestDistance = Infinity;
+  // Ascending, so an exact tie keeps the lower note.
+  for (let n = base - 12; n <= base + 13; n++) {
+    if (!classes.includes(pc(n))) continue;
+    const distance = Math.abs(n - midi);
+    if (distance < bestDistance) {
+      best = n;
+      bestDistance = distance;
+    }
   }
-  return m;
+  return best;
 }
 
 /**
- * The note nearest `midi` (rounded) whose pitch class is in `pitchClasses`.
- * Ties go down. Pass a chord as MIDI notes or pitch classes to find its
- * nearest chord tone.
+ * The note nearest `midi` whose pitch class is in `pitchClasses`, measured
+ * from `midi` itself, so 61.4 is nearer 62 than 60. Exact ties go down.
+ * Pass a chord as MIDI notes or pitch classes to find its nearest chord
+ * tone.
  */
 export function nearestPitchClass(
   midi: number,

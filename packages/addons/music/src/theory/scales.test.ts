@@ -10,6 +10,7 @@ import {
   snapToScale,
   stepInScale,
   voiceLead,
+  voiceMovement,
 } from "./scales.js";
 
 describe("scales and degrees", () => {
@@ -292,5 +293,68 @@ describe("voiceLead finds the least total movement", () => {
 
   it("removes repeated pitch classes in the fallback", () => {
     expect(voiceLead(null, [0, 12, 4, 7], 60, 64)).toEqual([60, 64, 67]);
+  });
+});
+
+describe("voiceLead round 2", () => {
+  it("finishes 12-note chords quickly and correctly", () => {
+    const chromatic = Array.from({ length: 12 }, (_, i) => i);
+    const previous = chromatic.map((p) => 60 + p);
+    const start = performance.now();
+    expect(voiceLead(previous, chromatic, 48, 72)).toEqual(previous);
+    // Fewer previous voices than chord voices, and more.
+    // Six voices on 60..65: the cluster on 57..68 leaves three voices over on
+    // each side (cost 12), less than 60..71 leaves above (cost 21).
+    expect(voiceLead(previous.slice(0, 6), chromatic, 48, 72)).toEqual(
+      chromatic.map((p) => 57 + p),
+    );
+    expect(voiceLead(previous, [0, 4, 7], 48, 72)).toHaveLength(3);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it("reads pitch classes in any order", () => {
+    expect(voiceLead([60, 64, 67], [9, 4, 0], 55, 76)).toEqual([60, 64, 69]);
+  });
+});
+
+describe("snapping compares the unrounded note", () => {
+  it("picks the nearer scale note for a fractional input", () => {
+    expect(snapToScale(60, SCALES.ionian, 61.4)).toBe(62);
+    expect(snapToScale(60, SCALES.ionian, 61.6)).toBe(62);
+    // An exact tie still goes down.
+    expect(snapToScale(60, SCALES.ionian, 61)).toBe(60);
+    expect(snapToScale(60, SCALES.ionian, 60.4)).toBe(60);
+  });
+});
+
+describe("voiceMovement", () => {
+  it("matches a brute-force pairing for unequal voice counts", () => {
+    const cases: [number[], number[]][] = [
+      [
+        [60, 64, 67],
+        [48, 52, 55, 58],
+      ],
+      [
+        [50, 62, 63, 71],
+        [60, 67],
+      ],
+      [[55], [43, 59, 62, 74]],
+      [
+        [60, 61, 62, 63, 64],
+        [48, 72],
+      ],
+    ];
+    for (const [from, to] of cases) {
+      const [small, large] = from.length <= to.length ? [from, to] : [to, from];
+      let best = Infinity;
+      for (const order of permutations(large)) {
+        const paired = order.slice(0, small.length);
+        let cost = paired.reduce((s, n, i) => s + Math.abs(n - small[i]!), 0);
+        for (const n of order.slice(small.length))
+          cost += Math.min(...small.map((s) => Math.abs(n - s)));
+        best = Math.min(best, cost);
+      }
+      expect(voiceMovement(from, to), `${from} / ${to}`).toBe(best);
+    }
   });
 });

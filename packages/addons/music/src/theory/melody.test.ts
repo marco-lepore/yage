@@ -350,3 +350,33 @@ describe("generateMelody cadence", () => {
     }
   });
 });
+
+describe("generateMelody cadence stays in the scale", () => {
+  const options: MelodyOptions = {
+    tonic: 57,
+    scale: SCALES.minorPentatonic,
+    low: 69,
+    high: 86,
+    rhythms: ["x_x_x___x_x_x___x_x_x_x_x_______"],
+  };
+  const am = [57, 60, 64];
+
+  it("ends in A minor pentatonic over a final G# diminished chord", () => {
+    const chords = [am, am, am, am, am, am, am, [68, 71, 74]];
+    for (let seed = 1; seed < 20; seed++) {
+      const notes = generateMelody(options, chords, random(seed));
+      const last = notes[notes.length - 1]!;
+      expect(inScale(57, SCALES.minorPentatonic, last.note)).toBe(true);
+    }
+  });
+
+  it("ends in the scale over a final chord that shares no note with it", () => {
+    // C# F# A# (1, 6, 10) against A C D E G.
+    const chords = [am, am, am, am, am, am, am, [61, 66, 70]];
+    for (let seed = 1; seed < 20; seed++) {
+      const notes = generateMelody(options, chords, random(seed));
+      const last = notes[notes.length - 1]!;
+      expect(inScale(57, SCALES.minorPentatonic, last.note)).toBe(true);
+    }
+  });
+});

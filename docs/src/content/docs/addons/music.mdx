@@ -351,7 +351,7 @@ that it moves as little as possible from the one before. It pairs each voice
 of the previous chord with one voice of the new chord and picks the voicing
 with the smallest total movement, so notes the two chords share stay where
 they are. When two voicings move equally, it picks the one nearer the middle
-of the range. This example builds a pad part, one chord per bar:
+of the range. The pitch classes can come in any order. This example builds a pad part, one chord per bar:
 
 ```ts
 import type { MusicNote } from "@yagejs-addons/music";
@@ -376,7 +376,9 @@ chords.forEach((chord, bar) => {
 The other helpers for single notes:
 
 - `snapToScale(tonic, scale, note)` moves a note to the nearest note of the
-  scale, and `stepInScale` moves it up or down by scale steps.
+  scale, and `stepInScale` moves it up or down by scale steps. A fractional
+  note snaps to the nearer side: 61.4 goes to 62 in C major. An exact tie
+  goes down.
 - `fitToRange(note, low, high)` moves a note by octaves into an instrument's
   range.
 - `nearestPitchClass(note, chord)` finds the nearest chord tone.
@@ -413,7 +415,9 @@ an error naming it.
 chord per bar. It is shaped like a folk tune: a two-bar idea, the same idea
 starting from another note, two contrasting bars, and the idea again. The
 last note lands on the root of the chord sounding where it starts and is held
-to the end of the phrase. The melody moves mostly by scale step and stays
+to the end of the phrase. When that root is outside the melody's scale, the
+last note is the chord's first tone in the scale, or else the scale note
+nearest the root, so the phrase always ends in the scale. The melody moves mostly by scale step and stays
 inside `low` and `high`, which must be at least an octave apart.
 
 On strong steps the melody lands on a chord tone and plays louder. In 4/4 the

@@ -276,7 +276,9 @@ function validate(
  * motif, the motif repeated from a new note over bars 3 and 4, a contrasting
  * pair that climbs a little, and the motif again. Its last note lands on the
  * root of the chord sounding where that note starts and is held to the end
- * of the phrase. Notes move mostly by scale step, stay inside `[low, high]`
+ * of the phrase. When that root is outside the scale, the last note is the
+ * chord's first tone in the scale, or else the scale note nearest the root,
+ * so the phrase always ends in the scale. Notes move mostly by scale step, stay inside `[low, high]`
  * and the scale, and land on a chord tone on every strong step: the first
  * step of each bar, plus the middle when the bar splits into two equal
  * halves of whole beats, or else every beat. Chord tones that are not in the
@@ -357,12 +359,14 @@ export function generateMelody(
     chordToneNear(ctx, chordAt(ctx, 6), a[0]!),
   );
 
-  // Cadence: the last note lands on the root of the chord sounding where it starts.
+  // Cadence: the root of the chord sounding where the last note starts, or
+  // its first tone in the scale, or the scale note nearest that root.
   const lastStep = rA[rA.length - 1]!.step;
   const lastChord = chordAt(ctx, 6 + barOf(ctx, lastStep));
   const root = lastChord[0]!;
-  const tones = stableTones(ctx, lastChord);
-  const cadence = tones.includes(pc(root)) ? root : (tones[0] ?? root);
+  const cadence =
+    lastChord.find((p) => ctx.scale.includes(pc(p - ctx.tonic))) ??
+    snap(ctx.tonic, ctx.scale, root);
   a3[a3.length - 1] = fold(ctx, nearest(a3[a3.length - 1]!, [pc(cadence)]));
 
   const parts = [

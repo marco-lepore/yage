@@ -307,11 +307,13 @@ chords.forEach((chord, bar) => {
 - Pitch: `midiToHz(midi)`, `hzToMidi(hz)`, `semitoneRatio(semitones)` (a
   playback-rate ratio), `pitchClass(midi)`, `noteName(midi)` ("F#4", sharps),
   `noteToMidi(name)` ("C4", "F#3", "Bb2", "C-1"; throws on other text).
-  Functions that read a single note round it, except `fitToRange`.
+  `pitchClass`, `noteName`, `inScale` and `midiToDegree` round a fractional
+  note; `snapToScale` and `nearestPitchClass` measure from it unrounded
+  (61.4 is nearer 62 than 60), with exact ties going down.
 - `fitToRange(midi, low, high)`: move by octaves into the range; a range under
   an octave without that pitch class gives the first one above `low`.
   `pitchClassAtOrAbove(pc, low)` (rounds `low` up first),
-  `nearestPitchClass(midi, pitchClasses)` (nearest chord tone, ties down),
+  `nearestPitchClass(midi, pitchClasses)` (nearest chord tone),
   `nearestTransposition(fromKey, toKey)` (-6..+5 semitones between two key
   pitch classes).
 - Scales: `SCALES` (ionian, dorian, phrygian, lydian, mixolydian, aeolian,
@@ -319,13 +321,13 @@ chords.forEach((chord, bar) => {
   `ScaleName`, `Tonality { tonic, scale }`. Degree functions wrap octaves:
   `degreeToMidi(tonic, scale, degree)`, `midiToDegree(tonic, scale, midi)`
   (null outside the scale), `inScale(tonic, scale, midi)`,
-  `snapToScale(tonic, scale, midi)` (ties down),
+  `snapToScale(tonic, scale, midi)`,
   `stepInScale(tonic, scale, midi, steps)`.
 - Chords: `chordOnDegree(tonic, scale, degree, size = 3)` stacks scale thirds
   (size 4 adds the seventh). `chordPitchClasses(chord)` removes repeats.
   `voiceLead(previous | null, pitchClasses, low, high)`: the close-position
   voicing in the range with the least total movement from `previous`, over a
-  one-to-one pairing of voices. With unequal voice counts, each voice left
+  one-to-one pairing of voices. `pitchClasses` may come in any order. With unequal voice counts, each voice left
   over costs its distance to the nearest voice of the other chord. Ties, and
   a null `previous`, go to the voicing centred in the range. When no close
   voicing fits, each distinct pitch class goes to the first note at or above
@@ -354,7 +356,8 @@ chords.forEach((chord, bar) => {
 - `generateMelody(options, chords, random)`: one 8-bar phrase
   (`MELODY_BARS`): a two-bar motif, the motif from a new note, a contrasting
   pair, the motif again; the last note lands on the root of the chord
-  sounding where it starts and is held to the phrase end. Options: `tonic`,
+  sounding where it starts (else that chord's first tone in the scale, else
+  the scale note nearest the root) and is held to the phrase end. Options: `tonic`,
   `scale` (the notes it walks), `low`, `high` (at least an octave apart),
   `rhythms` (two-bar `parseRhythm` strings), `stepsPerBar` (16), `beatSteps`
   (steps per beat, 4), `stepBeats` (0.25). Strong steps land on chord tones
