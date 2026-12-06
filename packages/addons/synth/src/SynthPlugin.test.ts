@@ -2,6 +2,7 @@ import {
   EngineContext,
   ErrorBoundary,
   ErrorBoundaryKey,
+  createRandomService,
   Logger,
   LogLevel,
 } from "@yagejs/core";
@@ -14,6 +15,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { synthPresets } from "./core/presets.js";
 import { SYNTH_SAMPLE_RATE } from "./core/render.js";
 import { SynthPlugin } from "./SynthPlugin.js";
+import { SynthCuePlayerKey } from "./SynthCuePlayer.js";
+import { AudioManagerKey } from "@yagejs/audio";
+import type { AudioManager } from "@yagejs/audio";
+
+context.register(AudioManagerKey, {
+  random: createRandomService(1),
+} as unknown as AudioManager);
 
 // Stand in for `@yagejs/audio` and assert what the plugin hands over to it.
 const audio = vi.hoisted(() => ({
@@ -22,10 +30,14 @@ const audio = vi.hoisted(() => ({
   unregisterSound: vi.fn(),
 }));
 
-vi.mock("@yagejs/audio", () => ({
-  registerSound: audio.registerSound,
-  unregisterSound: audio.unregisterSound,
-}));
+vi.mock("@yagejs/audio", async () => {
+  const { ServiceKey } = await import("@yagejs/core");
+  return {
+    AudioManagerKey: new ServiceKey("audioManager"),
+    registerSound: audio.registerSound,
+    unregisterSound: audio.unregisterSound,
+  };
+});
 
 /** Enough of an AudioBuffer for `synthBuffer` to fill and for tests to read. */
 class FakeAudioBuffer {
@@ -51,6 +63,7 @@ class FakeAudioBuffer {
 }
 
 beforeEach(() => {
+  context.unregister(SynthCuePlayerKey);
   vi.stubGlobal("AudioBuffer", FakeAudioBuffer);
   audio.registered.clear();
   audio.registerSound.mockReset();
@@ -143,6 +156,27 @@ describe("SynthPlugin", () => {
     await expect(plugin.install(context)).rejects.toThrowError(/loaded sound/);
     expect(plugin.aliases).toEqual([]);
     expect(audio.unregisterSound).toHaveBeenCalledWith("a");
+  });
+
+  it("registers its cue player and removes it on destroy", async () => {
+    const plugin = new SynthPlugin({
+      sounds: { click: synthPresets.uiClick() },
+      cues: { click: { voices: 2 }, door: { sound: "door.ogg" } },
+    });
+    await plugin.install(context);
+    expect(context.resolve(SynthCuePlayerKey).ids).toEqual(["click", "door"]);
+    plugin.onDestroy();
+    expect(context.tryResolve(SynthCuePlayerKey)).toBeUndefined();
+  });
+
+  it("checks its cues before rendering anything", () => {
+    expect(
+      () =>
+        new SynthPlugin({
+          sounds: { click: synthPresets.uiClick() },
+          cues: { click: { stagger: -1 } },
+        }),
+    ).toThrow('SynthCuePlayer cue "click": stagger must be a finite number');
   });
 
   it("refuses a second install while its aliases are registered", async () => {

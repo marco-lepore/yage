@@ -137,3 +137,19 @@ it("keeps a fade's stop when the volume write starts after the fade ends", () =>
   expect(context.sources).toHaveLength(1);
   expect(context.sources[0]!.stopTime).toBe(2);
 });
+it("reports a start time that follows pauses and holds still while paused", () => {
+  const h = audio.play("tone", { at: 1 });
+  expect(h.startTime).toBe(1);
+  context.currentTime = 2;
+  audio.pauseChannel("sfx");
+  context.currentTime = 5;
+  // While paused the start moves with the clock: 1 s of playing so far.
+  expect(h.startTime).toBe(4);
+  expect(context.currentTime - h.startTime).toBe(1);
+  audio.resumeChannel("sfx");
+  context.currentTime = 6;
+  expect(h.startTime).toBe(4);
+  h.stop();
+  context.currentTime = 9;
+  expect(h.startTime).toBe(4);
+});

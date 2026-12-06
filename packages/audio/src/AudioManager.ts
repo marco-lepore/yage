@@ -265,6 +265,14 @@ export class AudioManager {
   get currentTime(): number {
     return this.context.currentTime;
   }
+  /**
+   * The random service `playRandom` picks with: the engine's global one for
+   * live audio, or the one an offline render passes. Addons that vary
+   * playback draw from it, so a seeded offline render repeats their picks.
+   */
+  get random(): RandomService {
+    return this._random;
+  }
   /** Output samples per second of the audio context. */
   get sampleRate(): number {
     return this.context.sampleRate;

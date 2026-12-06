@@ -75,6 +75,17 @@ export class SoundHandle {
   get playing(): boolean {
     return this.active;
   }
+  /**
+   * The audio time the sound starts, or started. Every pause moves it later
+   * by the pause's length, and while the sound is paused it moves with the
+   * clock, so `currentTime - startTime` is how long the sound has been
+   * playing, held still during a pause. Once the sound ends it stops
+   * changing.
+   */
+  get startTime(): number {
+    if (!this.active || this.pauseAt === undefined) return this._bookedStart;
+    return this._bookedStart + (this.context.currentTime - this.pauseAt);
+  }
   /** True while the sound's booked start is still in the future. */
   get scheduled(): boolean {
     return this.active && this.startAt > this.context.currentTime;

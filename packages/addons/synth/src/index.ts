@@ -63,3 +63,11 @@ export type {
   SynthVariantEntry,
 } from "./SynthPlugin.js";
 export type { SynthRenderDiagnostics } from "./renderBank.js";
+export { SynthCuePlayer, SynthCuePlayerKey } from "./SynthCuePlayer.js";
+export type {
+  SynthCue,
+  SynthCuePlayerOptions,
+  SynthCuePlayOptions,
+  SynthCueSoundPick,
+} from "./SynthCuePlayer.js";
+export type { SynthCueLadder } from "./core/cues.js";

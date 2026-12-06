@@ -310,6 +310,131 @@ for (const { alias, sound } of takes) registerSound(alias, synthBuffer(sound));
 spread evenly across ±`detune` (default 0.06 = ±6%) with a different noise
 seed each.
 
+## Cue player
+
+`SynthPlugin` registers a `SynthCuePlayer` under `SynthCuePlayerKey`. It plays
+any registered sound, synthesized or loaded from a file, by cue id with a
+policy per cue: random takes, a voice limit, a minimum interval, a stagger,
+pitch and gain jitter, a pitch ladder and transposition into the music's key.
+
+```ts yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin, synthPresets } from "@yagejs-addons/synth";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    sounds: {
+      step: { sound: synthPresets.footstep(), variants: 3 },
+      coin: synthPresets.coin(),
+    },
+    cues: {
+      // Picks step.1 … step.3, never the same one twice in a row.
+      step: { variants: 3, voices: 2, minInterval: 0.08, pitchJitter: 0.5 },
+      coin: {
+        stagger: 0.04,
+        gain: 0.8,
+        ladder: { semitones: [0, 2, 4, 7, 9, 12], wrap: 2 },
+        musical: true,
+      },
+      // A cue may play a sound loaded with sound() or registerSound().
+      door: { sound: "sfx/door.ogg", gainJitter: 0.1 },
+    },
+  }),
+);
+```
+
+```ts yage-context="component"
+import { SynthCuePlayerKey } from "@yagejs-addons/synth";
+
+const cues = this.use(SynthCuePlayerKey);
+cues.play("step", { pan: -0.3 });
+cues.play("coin", { step: 3 }); // fourth rung: +7 semitones
+```
+
+```ts
+import type { SoundHandle } from "@yagejs/audio";
+import type { SynthCueLadder, SynthCueSoundPick } from "@yagejs-addons/synth";
+
+interface SynthCue {
+  sound?: string | ((pick: SynthCueSoundPick) => string); // default: the cue id
+  variants?: number; // integer >= 1, default 1; string sound → `${sound}.1` … `${sound}.n`
+  voices?: number; // integer >= 1, default 4; a play over it stops the oldest (15 ms fade)
+  minInterval?: number; // s, 0–60, default 0; a sooner play is dropped
+  stagger?: number; // s, 0–0.25, default 0; plays arriving together start this far apart
+  pitchJitter?: number; // ± semitones, 0–12, default 0
+  gainJitter?: number; // ± fraction, 0–1, default 0
+  gain?: number; // 0–1, default 1
+  channel?: string; // default "sfx"
+  ladder?: SynthCueLadder;
+  musical?: boolean; // add keyShift() semitones
+}
+interface SynthCueLadderShape extends SynthCueLadder {
+  semitones?: readonly number[]; // per rung, each within ±24
+  base?: number; // integer: the step that means the first rung, default 0
+  wrap?: number; // past the top rung cycle the last `wrap` rungs; default 0 = stay on top
+  gains?: readonly number[]; // per rung, 0–2; past the end the last holds
+}
+interface SynthCueSoundPickShape extends SynthCueSoundPick {
+  id: string;
+  variant: number; // 1-based
+  step?: number;
+  family?: string;
+}
+declare class SynthCuePlayer {
+  keyShift: () => number; // semitones for musical cues; must return a finite number
+  readonly ids: readonly string[];
+  play(
+    id: string,
+    options?: {
+      step?: number; // integer
+      pitch?: number; // −24–24
+      gain?: number; // 0–1, multiplied with the cue's
+      pan?: number; // −1–1
+      family?: string; // only passed to a sound function
+    },
+  ): SoundHandle | undefined; // undefined: dropped by minInterval or stagger
+  stop(id: string, fade?: number): void; // default 0.05 s; 0 stops now
+  getVoices(id: string): readonly SoundHandle[]; // oldest first
+}
+```
+
+- Pitch = ladder rung + `pitch` + `keyShift()` (musical cues) + jitter,
+  clamped to ±24 semitones, played as `speed`. Volume = cue `gain` × play
+  `gain` × rung gain × gain jitter, capped at 1.
+- A staggered play is booked with `at`; one that would start more than 0.25 s
+  after it was asked for is dropped.
+- Timing reads `SoundHandle.startTime` of the cue's latest voice, so a channel
+  pause holds `minInterval` and `stagger` still. A play during a pause waits
+  for the resume like any sound.
+- Random draws come from `audio.random`: a seeded offline render
+  (`renderAudio({ random })`) repeats them. Build one by hand there:
+  `new SynthCuePlayer(audio, { cues, keyShift?, random?, errorBoundary? })`.
+- Throws before any voice changes for: an unknown cue, an option out of range,
+  an alias with no registered sound, a non-finite `keyShift()`. A throwing
+  `keyShift` or `sound` function is recorded on the `ErrorBoundary` as
+  `Synth cue keyShift` / `Synth cue sound`, then rethrown.
+- `family` reaches only a `sound` function; a string `sound` ignores it.
+
+Follow the music's key with one line, for cues written in C. Add this
+component after the entity's `MusicComponent`:
+
+```ts
+import { Component } from "@yagejs/core";
+import { MusicComponent } from "@yagejs-addons/music";
+import { SynthCuePlayerKey } from "@yagejs-addons/synth";
+
+class SoundtrackKey extends Component {
+  override onAdd(): void {
+    const music = this.entity.get(MusicComponent).player;
+    this.use(SynthCuePlayerKey).keyShift = () => {
+      const key = music.keyAt() ?? 0;
+      return key > 6 ? key - 12 : key; // nearest transposition
+    };
+  }
+}
+```
+
 ## Ambient loops
 
 `seamless: true` drops the envelope and crossfades the tail into the head, so

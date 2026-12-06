@@ -1,4 +1,4 @@
-import { registerSound, unregisterSound } from "@yagejs/audio";
+import { AudioManagerKey, registerSound, unregisterSound } from "@yagejs/audio";
 import { ErrorBoundaryKey } from "@yagejs/core";
 import type { EngineContext, Plugin } from "@yagejs/core";
 import type {
@@ -11,6 +11,12 @@ import type { SynthSample } from "./core/instruments.js";
 import { SYNTH_SAMPLE_RATE } from "./core/render.js";
 import { synthVariants } from "./core/variants.js";
 import type { SynthSound } from "./core/types.js";
+import {
+  SynthCuePlayer,
+  SynthCuePlayerKey,
+  validateSynthCue,
+  type SynthCue,
+} from "./SynthCuePlayer.js";
 
 /** A sound registered as several detuned takes instead of one buffer. */
 export interface SynthVariantEntry<Name extends string = string> {
@@ -42,6 +48,11 @@ export interface SynthPluginConfig<
   worker?: Worker;
   /** Worker inactivity timeout in milliseconds. Default 5000. */
   workerTimeout?: number;
+  /**
+   * Cue id → how it plays, for the `SynthCuePlayer` registered under
+   * `SynthCuePlayerKey`. A cue may play any registered sound. Default: none.
+   */
+  cues?: Readonly<Record<string, SynthCue>>;
 }
 
 /**
@@ -80,6 +91,8 @@ export class SynthPlugin<
   private readonly _config: SynthPluginConfig<Bank>;
   private readonly _aliases: string[] = [];
   private readonly bank: RenderBank;
+  private cuePlayer: SynthCuePlayer | undefined;
+  private context: EngineContext | undefined;
   private disposed = false;
 
   getDiagnostics(): Readonly<SynthRenderDiagnostics> {
@@ -92,6 +105,9 @@ export class SynthPlugin<
       throw new Error(
         `SynthPlugin: workerTimeout must be finite and > 0, got ${timeout}.`,
       );
+    // Check every cue before anything renders or registers.
+    for (const [id, cue] of Object.entries(config.cues ?? {}))
+      validateSynthCue(id, cue);
     this._config = config;
     this.bank = new RenderBank(config.worker, timeout, {
       ...config.instruments,
@@ -171,10 +187,20 @@ export class SynthPlugin<
       this._aliases.length = 0;
       throw error;
     }
+    this.cuePlayer = new SynthCuePlayer(context.resolve(AudioManagerKey), {
+      cues: this._config.cues ?? {},
+      errorBoundary: context.resolve(ErrorBoundaryKey),
+    });
+    context.register(SynthCuePlayerKey, this.cuePlayer);
+    this.context = context;
   }
 
   onDestroy(): void {
     this.disposed = true;
+    this.cuePlayer?.dispose();
+    this.cuePlayer = undefined;
+    this.context?.unregister(SynthCuePlayerKey);
+    this.context = undefined;
     this.bank.dispose();
     for (const alias of this._aliases) unregisterSound(alias);
     this._aliases.length = 0;

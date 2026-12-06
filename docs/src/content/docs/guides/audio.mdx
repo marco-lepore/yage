@@ -730,6 +730,12 @@ motor.setPan(0.7, { at: at + 1, duration: 0.4 });
 motor.release({ at: at + 4, duration: 0.2 });
 ```
 
+`handle.startTime` is the audio time a sound starts or started. A pause moves
+it later by the length of the pause, and while the sound is paused it moves
+with the clock. So `audio.currentTime - handle.startTime` is how long the
+sound has played, and it holds still during a pause. Use it to space sounds
+apart without keeping your own copy of the time.
+
 `setVolume`, `setSpeed`, `setPan`, and `setChannelVolume` accept the same
 `at`, `duration`, and `curve` options. Volume is 0–1, pan is −1–1, and speed
 must remain positive and finite at Web Audio's 32-bit float precision. All
@@ -802,7 +808,9 @@ render pauses and calls `onCheckpoint`; there, "now" calls act at that point
 of the render.
 
 `random` sets the random service `playRandom` picks with. A seeded one renders
-the same picks every time, so two renders of one plan can be compared:
+the same picks every time, so two renders of one plan can be compared.
+`audio.random` returns it, so addons that vary playback draw from the same
+service:
 
 ```ts
 import { createRandomService } from "@yagejs/core";

@@ -265,6 +265,15 @@ describe("lookup, random choice and global mute", () => {
     expect(new Set(picks(7))).toEqual(new Set(["tone", "other"]));
     expect(() => audio.playRandom([])).toThrow("must not be empty");
   });
+  it("exposes the random service it picks with", () => {
+    const random = createRandomService(3);
+    const manager = new AudioManager(
+      new FakeAudioContext().asContext(),
+      {},
+      random,
+    );
+    expect(manager.random).toBe(random);
+  });
   it("mutes and unmutes every channel without touching its volume", () => {
     audio.setChannelVolume("music", 0.4);
     audio.muteAll();

@@ -500,6 +500,11 @@ sc.volume;
 - `play(ref, { at, offset, stopAt, loopStart, loopEnd, pan, ... })`: absolute start,
   buffer offset, absolute stop, loop region in seconds, stereo pan −1..1.
   Past starts begin now and increment `lateStarts`. `stop()` cancels booked starts.
+- `handle.startTime`: audio time the sound starts or started; each pause moves
+  it later, and while paused it moves with the clock, so
+  `audio.currentTime - handle.startTime` is time played (held during a pause).
+- `audio.random`: the `RandomService` `playRandom` picks with (global live, the
+  seeded one an offline render passes).
 - `handle.scheduled`: active start lies in the future; `playing` includes paused
   and booked voices. `handle.setVolume`, `setSpeed`, `setPan` accept automation
   options. Speed must remain finite and positive at Web Audio's 32-bit float
