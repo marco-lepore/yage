@@ -565,7 +565,7 @@ interface SynthLoopFilter {
 interface SynthLoopVoice {
   sound: string; // registered alias: noise bed or seamless tone
   volume?: SynthLoopRange; // 0–1, linear; default 1
-  speed?: SynthLoopRange; // > 0, log scale; default 1
+  speed?: SynthLoopRange; // > 0 at Web Audio (32-bit float) precision, <= 16, log scale; default 1
   pan?: number; // −1–1
   randomStart?: number; // s: random start offset up to this (audio.random); < the sound's length
 }
@@ -644,7 +644,9 @@ declare class LoopSound extends Component {
   value outside 0–1 or a negative or non-finite duration; `stop` for a
   negative or non-finite fade.
 - `mapSynthLoop(definition, value)` returns the settings at a value without
-  audio.
+  audio. Every mapped setting stays between its two ends and is exact at 0
+  and 1, so any value from 0 to 1 that `set` accepts maps inside the checked
+  ranges.
 
 ## Save
 

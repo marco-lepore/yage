@@ -28,20 +28,34 @@ export interface SynthLoopMapping {
   voices: readonly { volume?: SynthLoopRange; speed?: SynthLoopRange }[];
 }
 
-/** The range's value at `value`, interpolated linearly. */
+/**
+ * The range's value at `value`, interpolated linearly. The result stays
+ * between the two ends, and is exact at 0 and 1.
+ */
 export function linearRange(range: SynthLoopRange, value: number): number {
   if (typeof range === "number") return range;
-  return range[0] + (range[1] - range[0]) * value;
+  const [from, to] = range;
+  if (value <= 0) return from;
+  if (value >= 1) return to;
+  const result = from + (to - from) * value;
+  return Math.min(Math.max(from, to), Math.max(Math.min(from, to), result));
 }
 
 /**
  * The range's value at `value`, interpolated on a log scale, so equal steps
  * of the value sound like equal steps of pitch or brightness. Both ends must
- * be above 0.
+ * be above 0. The result stays between the two ends, and is exact at 0 and 1.
  */
 export function logRange(range: SynthLoopRange, value: number): number {
   if (typeof range === "number") return range;
-  return range[0] * Math.pow(range[1] / range[0], value);
+  const [from, to] = range;
+  if (value <= 0) return from;
+  if (value >= 1) return to;
+  // Interpolate the logarithms: the ratio of the ends can overflow.
+  const result = Math.exp(
+    Math.log(from) + (Math.log(to) - Math.log(from)) * value,
+  );
+  return Math.min(Math.max(from, to), Math.max(Math.min(from, to), result));
 }
 
 /**

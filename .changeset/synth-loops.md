@@ -10,4 +10,5 @@ Add loops whose sound follows one 0–1 value.
 - The `tick` hook runs on every audio scheduler tick through `ErrorBoundary.wrapCallback`, and not while the loop's parent channel is paused. Pausing the parent channel also pauses the voices; stopping a loop while its channel is paused removes it at once.
 - A loop whose voices all end some other way (`stopAll`), or whose parent channel is removed, removes what is left and counts as stopped; later `set` calls do nothing. `set` to the current value without a duration changes nothing.
 - The `LoopSound` component owns one loop per entity: it starts on enable and stops on disable and destroy, keeping its value.
-- `mapSynthLoop(definition, value)` returns the settings at a value, without audio.
+- `mapSynthLoop(definition, value)` returns the settings at a value, without audio. Every mapped setting stays between its two ends and is exact at 0 and 1.
+- `defineLoop` rejects a speed that rounds to 0 at Web Audio precision, naming the field.

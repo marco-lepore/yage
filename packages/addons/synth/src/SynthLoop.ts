@@ -136,8 +136,16 @@ export function defineLoop(spec: SynthLoopSpec): SynthLoopDefinition {
     if (!voice.sound.trim())
       throw new Error(`${where}: ${name}.sound must not be empty.`);
     if (voice.volume !== undefined) range(`${name}.volume`, voice.volume, 0, 1);
-    if (voice.speed !== undefined)
+    if (voice.speed !== undefined) {
       range(`${name}.speed`, voice.speed, 0, 16, true);
+      for (const v of typeof voice.speed === "number"
+        ? [voice.speed]
+        : voice.speed)
+        if (!(Math.fround(v) > 0))
+          throw new Error(
+            `${where}: ${name}.speed must be above 0 at Web Audio precision, got ${v}.`,
+          );
+    }
     if (voice.pan !== undefined) range(`${name}.pan`, voice.pan, -1, 1);
     if (voice.randomStart !== undefined)
       range(`${name}.randomStart`, voice.randomStart, 0, 3600);

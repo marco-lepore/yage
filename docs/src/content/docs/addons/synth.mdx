@@ -490,8 +490,11 @@ class Drill extends Entity {
 A pair like `[300, 4000]` gives the setting at value 0 and at value 1. A
 single number stays fixed. Filter frequency and voice speed move on a log
 scale, so equal steps of the value sound like equal steps of pitch or
-brightness. Gain, volume, `q` and `gainDb` move in a straight line. Each
-change ramps over `smoothing` seconds (default 0.06).
+brightness. Gain, volume, `q` and `gainDb` move in a straight line. Every
+setting stays between its two ends, and is exactly the end you gave at 0 and
+at 1. Each change ramps over `smoothing` seconds (default 0.06). A speed must
+stay above 0 at Web Audio's 32-bit float precision; `defineLoop` throws for
+one that rounds to 0.
 
 `randomStart` starts a voice at a random point up to that many seconds into
 its sound, so two drills playing the same bed do not line up. It must be

@@ -262,6 +262,91 @@ describe("loop lifecycle", () => {
     expect(context.filters).toHaveLength(0);
   });
 
+  it("rejects a speed that is zero at Web Audio precision", () => {
+    expect(() =>
+      defineLoop({
+        voices: [{ sound: "bed" }, { sound: "bed", speed: 1e-50 }],
+      }),
+    ).toThrow(
+      "defineLoop: voices[1].speed must be above 0 at Web Audio precision",
+    );
+  });
+
+  it("leaves no channel and no voice behind after a rejected start", () => {
+    const channels = audio.getChannelNames();
+    const rejected = [
+      () => new SynthLoop(audio, drill, { value: 2 }),
+      () => new SynthLoop(audio, defineLoop({ voices: [{ sound: "nope" }] })),
+      () =>
+        new SynthLoop(
+          audio,
+          defineLoop({
+            voices: [{ sound: "bed" }, { sound: "hum", randomStart: 5 }],
+          }),
+        ),
+      () =>
+        new SynthLoop(
+          audio,
+          defineLoop({
+            voices: [{ sound: "bed" }],
+            filters: [{ id: "f", kind: "lowpass", frequency: [100, 23000] }],
+          }),
+        ),
+    ];
+    for (const start of rejected) {
+      expect(start).toThrow();
+      expect(audio.getChannelNames()).toEqual(channels);
+      expect(audio.getDiagnostics().activeVoices).toBe(0);
+    }
+  });
+
+  it("can reach the top of a filter range at half the sample rate", () => {
+    const loop = new SynthLoop(
+      audio,
+      defineLoop({
+        voices: [{ sound: "bed" }],
+        filters: [{ id: "air", kind: "lowpass", frequency: [43, 22050] }],
+      }),
+    );
+    expect(() => loop.set(1)).not.toThrow();
+  });
+
+  it("accepts every range at its extremes in both directions", () => {
+    const extremes = {
+      gain: [0, 16],
+      frequency: [1e-320, 22050],
+      q: [0.0001, 1000],
+      gainDb: [-40, 40],
+      volume: [0, 1],
+      speed: [1e-45, 16],
+    } as const;
+    for (const [field, [low, high]] of Object.entries(extremes))
+      for (const range of [
+        [low, high],
+        [high, low],
+      ] as const) {
+        const filter = { id: "f", kind: "peaking" as const, frequency: 1000 };
+        const voice = { sound: "bed" };
+        const definition = defineLoop({
+          ...(field === "gain" ? { gain: range } : {}),
+          filters: [
+            field === "frequency" || field === "q" || field === "gainDb"
+              ? { ...filter, [field]: range }
+              : filter,
+          ],
+          voices: [
+            field === "volume" || field === "speed"
+              ? { ...voice, [field]: range }
+              : voice,
+          ],
+        });
+        const loop = new SynthLoop(audio, definition);
+        expect(() => loop.set(1), `${field} ${String(range)}`).not.toThrow();
+        expect(() => loop.set(0.5), `${field} ${String(range)}`).not.toThrow();
+        loop.stop(0);
+      }
+  });
+
   it("checks the definition, the value and the sounds before creating anything", () => {
     expect(() => defineLoop({ voices: [] })).toThrow(
       "defineLoop: voices must not be empty.",

@@ -26,4 +26,15 @@ describe("loop value mapping", () => {
       ],
     });
   });
+
+  it("stays inside its endpoints on a log scale", () => {
+    expect(logRange([43, 22050], 1)).toBe(22050);
+    expect(linearRange([1000, 0.0001], 1)).toBe(0.0001);
+    expect(logRange([43, 22050], 0)).toBe(43);
+    expect(logRange([22050, 43], 1)).toBe(43);
+    const tiny = logRange([1e-320, 20000], 0.5);
+    expect(Number.isFinite(tiny)).toBe(true);
+    expect(tiny).toBeLessThanOrEqual(20000);
+    expect(tiny).toBeGreaterThan(0);
+  });
 });
