@@ -683,7 +683,17 @@ describe("SynthPlugin review round: validation at construction", () => {
           sampleRate: 8000,
         }),
     ).toThrow(
-      'SynthPlugin: sounds["harp"] (alias "harp.100"): frequency must be 20..2000 Hz for instrument "harp" at 8000 Hz, got 2637.0204553029594.',
+      'SynthPlugin: sounds["harp"] (alias "harp.100"): root 100 (2637.02 Hz) is outside 20..2000 Hz for instrument "harp" at 8000 Hz.',
+    );
+    expect(
+      () =>
+        new SynthPlugin({
+          instruments: { harp },
+          sounds: { pluck: harp.sound({ frequency: 3000 }) },
+          sampleRate: 8000,
+        }),
+    ).toThrow(
+      'SynthPlugin: sounds["pluck"] (alias "pluck"): frequency 3000.00 Hz is outside 20..2000 Hz for instrument "harp" at 8000 Hz.',
     );
   });
 
