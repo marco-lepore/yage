@@ -132,6 +132,8 @@ export interface SynthPluginConfig<
 interface Take extends RenderJob {
   readonly alias: string;
   readonly priority: number;
+  /** The MIDI root of a keymap take. */
+  readonly root?: number;
 }
 interface Impulse {
   readonly alias: string;
@@ -255,9 +257,19 @@ export class SynthPlugin<
         throw new Error(
           `SynthPlugin: sounds["${alias}"].priority must be a finite number, got ${priority}.`,
         );
-      const add = (takeAlias: string, sound: SynthSound): void => {
+      const add = (
+        takeAlias: string,
+        sound: SynthSound,
+        root?: number,
+      ): void => {
         claim(takeAlias, alias);
-        takes.push({ alias: takeAlias, sound, sampleRate: rate, priority });
+        takes.push({
+          alias: takeAlias,
+          sound,
+          sampleRate: rate,
+          priority,
+          ...(root === undefined ? {} : { root }),
+        });
       };
       if (isKeymapEntry(entry)) {
         const where = `SynthPlugin: sounds["${alias}"]`;
@@ -281,13 +293,17 @@ export class SynthPlugin<
         for (const root of entry.roots) {
           const sound = { ...entry.sound, frequency: midiFrequency(root) };
           if (entry.variants === undefined)
-            add(synthAlias(alias, { root }), sound);
+            add(synthAlias(alias, { root }), sound, root);
           else
             for (let variant = 1; variant <= entry.variants; variant++)
-              add(synthAlias(alias, { root, variant }), {
-                ...sound,
-                seed: ((sound.seed ?? 1) + variant - 1) >>> 0,
-              });
+              add(
+                synthAlias(alias, { root, variant }),
+                {
+                  ...sound,
+                  seed: ((sound.seed ?? 1) + variant - 1) >>> 0,
+                },
+                root,
+              );
         }
         continue;
       }
@@ -389,10 +405,17 @@ export class SynthPlugin<
       if (isSynthInstrument(take.sound)) {
         const frequency = take.sound.frequency ?? 261.625565;
         const top = Math.min(4000, take.sampleRate / 4);
-        if (frequency > top)
+        if (frequency > top) {
+          // Rounded: the exact float of a computed pitch can differ in its
+          // last digits between platforms.
+          const pitch =
+            take.root === undefined
+              ? `frequency ${frequency.toFixed(2)} Hz`
+              : `root ${take.root} (${frequency.toFixed(2)} Hz)`;
           throw new Error(
-            `${where}: frequency must be 20..${top} Hz for instrument "${take.sound.instrument}" at ${take.sampleRate} Hz, got ${frequency}.`,
+            `${where}: ${pitch} is outside 20..${top} Hz for instrument "${take.sound.instrument}" at ${take.sampleRate} Hz.`,
           );
+        }
       }
     }
     this.bank = bank;
