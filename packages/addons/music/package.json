@@ -31,6 +31,16 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
+    },
+    "./theory": {
+      "import": {
+        "types": "./dist/theory.d.ts",
+        "default": "./dist/theory.js"
+      },
+      "require": {
+        "types": "./dist/theory.d.cts",
+        "default": "./dist/theory.cjs"
+      }
     }
   },
   "files": [
