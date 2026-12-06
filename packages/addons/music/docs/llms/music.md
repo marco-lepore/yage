@@ -249,7 +249,7 @@ music.phrase(
   `MusicChordState` is `{ chord, root, key }` at the phrase start (chord MIDI
   pitches, root and key pitch classes or null).
 - Options: grid (quarter beats of the song, 1), channel (default the player's
-  channel; must exist), instruments (default the playing song's; a pattern song's tracks
+  channel; must exist), instruments (default the instruments of the song playing at the phrase start, not one queued by `transition`; a pattern song's tracks
   are its instruments), bpm (with no song, 20–400, default 120), harmony (with
   no song: `{ chord, root?, key? }`), duck `{ amountDb, attack?, release?,
 target? }`.
@@ -301,7 +301,8 @@ No separate audio context, timer or music service is created.
 - `position(time?, { audible? }?)`: beat, zero-based bar, beatInBar,
   beatsPerBar, phase, bpm (of the current bar), or null before start.
   `audible: true` reads `audio.outputLatency` seconds earlier, also while
-  paused: the beat the player hears, for visuals on the beat.
+  paused and just after a transition (an ended song stays readable for the
+  latency): the beat the player hears, for visuals on the beat.
   `harmonyAt(time?)` gives MIDI chord tones. `keyAt(time?)` gives the key
   pitch class (0–11) set by the latest harmony entry with a `key`, or null.
   `quantize(grid?, time?)` returns an absolute audio time. These queries never

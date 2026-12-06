@@ -1043,3 +1043,48 @@ it("arranges a late bar with the parameter value at its start", () => {
   audio.tick(4);
   expect(seen).toEqual([0, 0, 1]);
 });
+it("gives a phrase the instruments of the song playing at its start", () => {
+  const p = new MusicPlayer(audio.asManager());
+  const first = layered(undefined);
+  p.play(first, { at: 0 });
+  audio.tick(0, 0.5);
+  audio.currentTime = 0.3;
+  // The next song, with other instruments, starts on the next bar at 2 s.
+  const next: MusicArrangedSong = {
+    ...first,
+    id: "next",
+    instruments: { lead: { samples: [{ source: "keys" }] } },
+    layers: {},
+    arrange: () => ({ notes: [] }),
+  };
+  expect(p.transition(next)).toBe(2);
+  const phrase = p.phrase([{ beat: 0, instrument: "pad", note: 60 }]);
+  expect(phrase.at).toBe(0.5);
+  expect(() => p.phrase([{ beat: 0, instrument: "lead" }])).toThrow(
+    'unknown instrument "lead"',
+  );
+});
+it("keeps a chord's root and key in planned bars", () => {
+  const plan = planMusic(layered(undefined), { bars: 2 });
+  expect(plan.bars[1]!.harmony).toEqual([
+    { beat: 0, chord: [62, 65, 69], key: 2 },
+  ]);
+});
+it("answers the audible position just after a cut transition", () => {
+  audio.outputLatency = 0.1;
+  const p = new MusicPlayer(audio.asManager());
+  p.play(song, { at: 0 });
+  audio.tick(0);
+  audio.currentTime = 1.2;
+  const at = p.transition({ ...song, id: "next" }, { fade: 0 });
+  expect(at).toBe(1.5);
+  audio.tick(1.51);
+  // 1.55 s minus the latency is 1.45 s, still in the first song.
+  expect(p.position(1.55, { audible: true })).toMatchObject({
+    bar: 0,
+    bpm: 120,
+  });
+  audio.tick(1.61);
+  expect(p.position(1.65, { audible: true })!.beat).toBeCloseTo(0.1);
+  expect(audio.channels.size).toBe(3);
+});

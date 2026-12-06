@@ -404,7 +404,7 @@ function publicBar(bar: MusicPlannedBar): MusicPlannedBar {
     bpm: bar.bpm,
     beat: bar.beat,
     beatsPerBar: bar.beatsPerBar,
-    harmony: bar.harmony.map((h) => ({ beat: h.beat, chord: [...h.chord] })),
+    harmony: bar.harmony.map((h) => ({ ...h, chord: [...h.chord] })),
     ...(bar.sends ? { sends: { ...bar.sends } } : {}),
   };
 }

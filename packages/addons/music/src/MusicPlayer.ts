@@ -421,7 +421,7 @@ export class MusicPlayer {
       !this.audio.getChannelNames().includes(options.channel)
     )
       throw new Error(`${method}: unknown channel "${options.channel}".`);
-    let instruments: CompiledSong["instruments"];
+    let instruments: CompiledSong["instruments"] | undefined;
     if (options.instruments) {
       const compiled: Record<string, CompiledInstrument> = {};
       for (const [name, instrument] of Object.entries(options.instruments)) {
@@ -433,13 +433,6 @@ export class MusicPlayer {
             );
       }
       instruments = compiled;
-    } else {
-      const song = this.sessions.at(-1);
-      if (!song)
-        throw new Error(
-          `${method}: pass instruments, or play a song whose instruments it uses.`,
-        );
-      instruments = song.score.instruments;
     }
     let at = this.audio.currentTime + this.audio.lookahead;
     let owner: Session | undefined;
@@ -447,12 +440,19 @@ export class MusicPlayer {
     let harmony = musicChordState(fallback, null);
     if (this.sessions.length) {
       at = this.quantize(options.grid ?? 1, at);
+      // The song playing at the phrase start, not one queued after it.
       const session = this.current(at) ?? this.sessions.at(-1)!;
       const bar = session.planner.barAt(at - session.start);
       secondsPerBeat = 60 / bar.bpm;
-      harmony = this.chordAt(at);
+      harmony = session.planner.harmonyAt(at - session.start);
       owner = session;
     }
+    instruments ??= owner?.score.instruments;
+    if (!instruments)
+      throw new Error(
+        `${method}: pass instruments, or play a song whose instruments it uses.`,
+      );
+    const known = instruments;
     const list =
       typeof notes === "function" ? notes(harmony, secondsPerBeat) : notes;
     if (!Array.isArray(list))
@@ -460,7 +460,7 @@ export class MusicPlayer {
     list.forEach((note: MusicBarNote, i) => {
       const label = `${method}.notes[${i}]`;
       finite(`${label}.beat`, note.beat, 0, 1024);
-      if (!Object.hasOwn(instruments, note.instrument))
+      if (!Object.hasOwn(known, note.instrument))
         throw new Error(`${label}: unknown instrument "${note.instrument}".`);
       validateNote(label, note);
     });
@@ -728,7 +728,9 @@ export class MusicPlayer {
     if (this.pauseTime !== undefined) return;
     this.startPending(now);
     for (const session of [...this.sessions]) {
-      if (now >= session.removeAt) {
+      // A song that ended stays listed for the output latency, so the
+      // audible position can still read its last moments.
+      if (now >= session.removeAt + this.audio.outputLatency) {
         this.audio.removeChannel(session.channel);
         this.sessions.splice(this.sessions.indexOf(session), 1);
         continue;
