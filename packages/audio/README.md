@@ -11,6 +11,10 @@ npm install @yagejs/audio
 Uses native Web Audio for recorded and generated samples, scheduled playback,
 channel mixing, and offline rendering.
 
+To run a real `AudioManager` in Node tests, import `FakeAudioContext` and
+`fakeBuffer` from `@yagejs/audio/testing` (see the
+[testing guide](https://yage.dev/patterns/testing/#testing-with-audio)).
+
 ## Usage
 
 ```ts

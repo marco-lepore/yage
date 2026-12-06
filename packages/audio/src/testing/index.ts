@@ -1,5 +1,10 @@
-// A Web Audio stand-in for tests that drive a real `AudioManager`. Native
-// nodes only record what they are asked to do.
+/**
+ * Test doubles for code that drives a real `AudioManager` in Node, where
+ * there is no Web Audio. `FakeAudioContext` records what the manager asks of
+ * its nodes: `currentTime` is set by the test, sources report `startTime`,
+ * `offset` and `stopTime`, and `end()` finishes one as the browser would.
+ * They verify scheduling and wiring, not sound.
+ */
 /** Native-node test double; browser tests verify actual DSP separately. */
 export class FakeParam {
   value = 1;
@@ -157,9 +162,9 @@ export class FakeAudioContext {
     return this as unknown as BaseAudioContext;
   }
 }
-/** A mono buffer of `duration` seconds. */
-export function fakeBuffer(duration = 1): AudioBuffer {
-  const data = new Float32Array(Math.round(duration * 44100)).fill(0.2);
+export function fakeBuffer(duration = 2): AudioBuffer {
+  const data = new Float32Array(Math.round(duration * 44100));
+  data.fill(0.2);
   return {
     length: data.length,
     duration,

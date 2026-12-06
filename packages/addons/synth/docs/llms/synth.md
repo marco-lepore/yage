@@ -353,8 +353,8 @@ cues.play("coin", { step: 3 }); // fourth rung: +7 semitones
 ```
 
 ```ts
-import type { SoundHandle } from "@yagejs/audio";
-import type { SynthCueLadder, SynthCueSoundPick } from "@yagejs-addons/synth";
+import type { AudioManager, SoundHandle } from "@yagejs/audio";
+import type { ErrorBoundary, RandomService } from "@yagejs/core";
 
 interface SynthCue {
   sound?: string | ((pick: SynthCueSoundPick) => string); // default: the cue id
@@ -365,23 +365,32 @@ interface SynthCue {
   pitchJitter?: number; // ± semitones, 0–12, default 0
   gainJitter?: number; // ± fraction, 0–1, default 0
   gain?: number; // 0–1, default 1
-  channel?: string; // default "sfx"
+  channel?: string; // default "sfx"; must exist when the player is built
   ladder?: SynthCueLadder;
   musical?: boolean; // add keyShift() semitones
 }
-interface SynthCueLadderShape extends SynthCueLadder {
+interface SynthCueLadder {
   semitones?: readonly number[]; // per rung, each within ±24
   base?: number; // integer: the step that means the first rung, default 0
   wrap?: number; // past the top rung cycle the last `wrap` rungs; default 0 = stay on top
   gains?: readonly number[]; // per rung, 0–2; past the end the last holds
 }
-interface SynthCueSoundPickShape extends SynthCueSoundPick {
+interface SynthCueSoundPick {
   id: string;
   variant: number; // 1-based
   step?: number;
   family?: string;
 }
 declare class SynthCuePlayer {
+  constructor(
+    audio: AudioManager,
+    options: {
+      cues: Readonly<Record<string, SynthCue>>;
+      keyShift?: () => number;
+      random?: RandomService; // default audio.random
+      errorBoundary?: ErrorBoundary;
+    },
+  );
   keyShift: () => number; // semitones for musical cues; must return a finite number
   readonly ids: readonly string[];
   play(
@@ -404,12 +413,19 @@ declare class SynthCuePlayer {
   `gain` × rung gain × gain jitter, capped at 1.
 - A staggered play is booked with `at`; one that would start more than 0.25 s
   after it was asked for is dropped.
-- Timing reads `SoundHandle.startTime` of the cue's latest voice, so a channel
-  pause holds `minInterval` and `stagger` still. A play during a pause waits
-  for the resume like any sound.
+- `minInterval` and `stagger` count on `audio.channelTime(channel)`: they hold
+  still while the cue's channel (or a parent) is paused, also after the
+  spacing voice has ended. A play during a pause is booked and waits for the
+  resume like any sound. A voice the game paused itself does not hold the cue
+  back, and a booked voice stopped before its start spaces nothing.
+- Over the voice limit, the oldest voice fades out over 15 ms starting at the
+  new voice's start, so every voice of a staggered burst sounds. A paused
+  voice, or one booked to start no earlier than the new one, stops at once.
 - Random draws come from `audio.random`: a seeded offline render
   (`renderAudio({ random })`) repeats them. Build one by hand there:
   `new SynthCuePlayer(audio, { cues, keyShift?, random?, errorBoundary? })`.
+- The constructor (and `SynthPlugin.install`, before registering any sound)
+  throws for a cue whose channel does not exist.
 - Throws before any voice changes for: an unknown cue, an option out of range,
   an alias with no registered sound, a non-finite `keyShift()`. A throwing
   `keyShift` or `sound` function is recorded on the `ErrorBoundary` as
@@ -431,6 +447,10 @@ class SoundtrackKey extends Component {
       const key = music.keyAt() ?? 0;
       return key > 6 ? key - 12 : key; // nearest transposition
     };
+  }
+  override onDestroy(): void {
+    // The player outlives this entity: stop reading its music.
+    this.use(SynthCuePlayerKey).keyShift = () => 0;
   }
 }
 ```

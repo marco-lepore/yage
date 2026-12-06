@@ -730,12 +730,6 @@ motor.setPan(0.7, { at: at + 1, duration: 0.4 });
 motor.release({ at: at + 4, duration: 0.2 });
 ```
 
-`handle.startTime` is the audio time a sound starts or started. A pause moves
-it later by the length of the pause, and while the sound is paused it moves
-with the clock. So `audio.currentTime - handle.startTime` is how long the
-sound has played, and it holds still during a pause. Use it to space sounds
-apart without keeping your own copy of the time.
-
 `setVolume`, `setSpeed`, `setPan`, and `setChannelVolume` accept the same
 `at`, `duration`, and `curve` options. Volume is 0–1, pan is −1–1, and speed
 must remain positive and finite at Web Audio's 32-bit float precision. All
@@ -855,6 +849,13 @@ are reported and rethrown.
 parents. It calls the callback immediately and on changes, and returns an
 unsubscribe function. A sequencer can hold its transport while that channel is
 paused. Callbacks use the audio error boundary.
+
+`channelTime(name)` is a clock for one channel. It counts the seconds the
+channel has run since it was created, and it holds still while the channel or
+one of its parents is paused. To keep sounds a fixed time apart across a
+pause, store the start of one sound in channel time, then book the next with
+`at: audio.currentTime + (target - audio.channelTime(name))`. Reading an
+unknown channel returns 0 and does not create it.
 
 `AudioTimeline` holds a value over audio time as steps and linear or
 exponential ramps, for a sequencer's own control values such as a layer

@@ -21,6 +21,7 @@ import type { AudioManager } from "@yagejs/audio";
 
 context.register(AudioManagerKey, {
   random: createRandomService(1),
+  getChannelNames: () => ["sfx", "music"],
 } as unknown as AudioManager);
 
 // Stand in for `@yagejs/audio` and assert what the plugin hands over to it.
@@ -167,6 +168,17 @@ describe("SynthPlugin", () => {
     expect(context.resolve(SynthCuePlayerKey).ids).toEqual(["click", "door"]);
     plugin.onDestroy();
     expect(context.tryResolve(SynthCuePlayerKey)).toBeUndefined();
+  });
+
+  it("checks cue channels before registering any sound", async () => {
+    const plugin = new SynthPlugin({
+      sounds: { click: synthPresets.uiClick() },
+      cues: { click: { channel: "ui" } },
+    });
+    await expect(plugin.install(context)).rejects.toThrow(
+      'SynthCuePlayer cue "click": unknown channel "ui".',
+    );
+    expect(audio.registerSound).not.toHaveBeenCalled();
   });
 
   it("checks its cues before rendering anything", () => {

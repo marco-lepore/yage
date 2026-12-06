@@ -7,5 +7,7 @@ Play sounds by cue with a policy per cue.
 - `SynthPlugin` takes `cues` and registers a `SynthCuePlayer` under `SynthCuePlayerKey`. A cue can play any registered sound, synthesized or loaded from a file.
 - Per cue: `variants` (never the same take twice in a row), `voices` (a play over the limit stops the oldest), `minInterval`, `stagger`, `pitchJitter`, `gainJitter`, `gain`, `channel`, a pitch `ladder` (`semitones`, `base`, `wrap`, `gains`) and `musical`.
 - `play(id, { step, pitch, gain, pan, family })` returns the voice, or `undefined` when the interval or stagger drops the play. `keyShift` transposes musical cues; connect it to a music player's key in one line.
-- Random draws come from the audio manager's random service, so a seeded offline render repeats them. The interval and stagger follow channel pauses.
+- Random draws come from the audio manager's random service, so a seeded offline render repeats them.
+- The interval and stagger count on the cue channel's `channelTime`, so they hold still while the channel is paused, also after the spacing voice has ended. A play over the voice limit fades the oldest voice out from the new voice's start, so a staggered burst sounds whole; a paused voice, or one booked no earlier than the new one, stops at once.
+- A cue whose channel does not exist throws when the player is built, before the plugin registers any sound.
 - Cues and play options are checked at the entry and throw an error naming the cue and the field before any voice changes. A throwing `keyShift` or `sound` function is recorded through the `ErrorBoundary`.
