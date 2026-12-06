@@ -19,6 +19,9 @@ export interface SynthRenderDiagnostics {
   failure: string | null;
 }
 
+/** @internal What `RenderBank` tracks: progress, not the lifecycle. */
+export type RenderProgress = Omit<SynthRenderDiagnostics, "state" | "failure">;
+
 /** @internal One sample to render. */
 export interface RenderJob {
   readonly sound: SynthSound;
@@ -49,13 +52,12 @@ function nextTask(): Promise<void> {
 
 /** @internal Worker ownership and readiness for one plugin install. */
 export class RenderBank {
-  readonly diagnostics: SynthRenderDiagnostics = {
-    state: "idle",
+  /** Rendering progress; the plugin owns the lifecycle state. */
+  readonly progress: RenderProgress = {
     mode: "main",
     completed: 0,
     total: 0,
     fallbackReason: null,
-    failure: null,
   };
   private cancel: (() => void) | undefined;
   private disposed = false;
@@ -84,20 +86,18 @@ export class RenderBank {
     options: RenderOptions = {},
   ): Promise<SynthSample[]> {
     this.check(jobs.map((job) => job.sound));
-    this.diagnostics.state = "rendering";
-    this.diagnostics.total = jobs.length;
+    this.progress.total = jobs.length;
     const done = new Map<number, SynthSample>();
     if (this.worker && jobs.length) {
-      this.diagnostics.mode = "worker";
+      this.progress.mode = "worker";
       await this.inWorker(jobs, options, done);
     }
-    if (done.size < jobs.length) this.diagnostics.mode = "main";
+    if (done.size < jobs.length) this.progress.mode = "main";
     for (const [index, job] of jobs.entries()) {
       if (done.has(index)) continue;
       if (options.background) {
         await nextTask();
-        if (this.disposed)
-          throw new Error("SynthPlugin: disposed during rendering.");
+        this.live();
       }
       let sample: SynthSample | undefined;
       const render = (): void => {
@@ -111,8 +111,10 @@ export class RenderBank {
       const info = gameCode(job.sound);
       if (options.boundary && info) options.boundary.wrapCallback(render, info);
       else render();
+      // A renderer may have destroyed the plugin before returning.
+      this.live();
       done.set(index, sample!);
-      this.diagnostics.completed = done.size;
+      this.progress.completed = done.size;
       options.onSample?.(index, sample!);
     }
     return jobs.map((_, index) => done.get(index)!);
@@ -141,7 +143,7 @@ export class RenderBank {
       };
       const fallback = (reason: string): void => {
         cleanup();
-        this.diagnostics.fallbackReason = reason;
+        this.progress.fallbackReason = reason;
         resolve();
       };
       const failure = (event: Event): void =>
@@ -177,7 +179,7 @@ export class RenderBank {
           return;
         }
         done.set(data.id, data.sample);
-        this.diagnostics.completed = done.size;
+        this.progress.completed = done.size;
         try {
           options.onSample?.(data.id, data.sample);
         } catch (error) {
@@ -215,10 +217,16 @@ export class RenderBank {
       }
     });
   }
+  /** Throw if the bank was disposed while control was away. */
+  private live(): void {
+    if (this.disposed)
+      throw new Error("SynthPlugin: disposed during rendering.");
+  }
+
+  /** Cancel rendering for good. Only the plugin's destroy calls it. */
   dispose(): void {
     this.disposed = true;
     this.cancel?.();
     this.worker?.terminate();
-    this.diagnostics.state = "disposed";
   }
 }

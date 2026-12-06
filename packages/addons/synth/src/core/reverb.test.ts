@@ -92,3 +92,25 @@ describe("renderReverbImpulse review round", () => {
     ).toThrow("renderReverbImpulse: the impulse is silent");
   });
 });
+
+describe("default bands at low rates (review round 2)", () => {
+  it.each([8000, 11025, 12000])("renders the default room at %i Hz", (rate) => {
+    const { channels } = renderReverbImpulse({}, rate, 3);
+    for (const channel of channels) {
+      expect(channel.every(Number.isFinite)).toBe(true);
+      expect(energy(channel)).toBeCloseTo(1, 4);
+    }
+  });
+
+  it("still rejects an explicit band at or above half the rate", () => {
+    expect(() => renderReverbImpulse({ lowpass: 6500 }, 8000)).toThrow(
+      "renderReverbImpulse: lowpass must be greater than 0 and below half the sample rate (4000), got 6500.",
+    );
+  });
+
+  it("leaves the default room unchanged where the defaults fit", () => {
+    expect(renderReverbImpulse({}, 48000, 2)).toEqual(
+      renderReverbImpulse({ lowpass: 6500 }, 48000, 2),
+    );
+  });
+});
