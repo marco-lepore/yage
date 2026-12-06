@@ -355,3 +355,229 @@ transitions or cues. Render time grows with the song's length.
 Playback is transient. Keep the desired song id and parameter values in the
 game's explicit save root, then recreate playback from that data. Do not save a
 player, component, channel, SoundHandle or AudioBuffer.
+
+## Theory helpers (`@yagejs-addons/music/theory`)
+
+Pure functions for writing songs in code: no audio, no engine state, no
+`Math.random`. Pitches are MIDI note numbers (60 = C4). A pitch class is 0–11
+(C–B). A scale is ascending whole semitones from its tonic, starting at 0 and
+ending at 11 or below. Degrees count from 0 (the tonic). Chords are arrays
+with the root first; functions that read chords accept MIDI notes or pitch
+classes.
+
+Every whole-number argument (a tonic, a key, a degree, a chord tone, a `previous` voice, the note `fitToRange` moves) must be an integer, every other note and range bound must be finite, and `hzToMidi` needs a finite frequency above 0. Bad input, including an empty scale or chord and an unknown pattern character, throws before any work with an error that starts `<function>.<argument>:` and states the constraint. `midiToHz` and `semitoneRatio` are unchecked conversions: non-finite input gives a non-finite result.
+
+```ts
+import type { MusicNote } from "@yagejs-addons/music";
+import {
+  SCALES,
+  chordOnDegree,
+  chordPitchClasses,
+  voiceLead,
+} from "@yagejs-addons/music/theory";
+// i, VI, iv, v in A aeolian: one chord per bar, root first.
+const chords = [0, 5, 3, 4].map((d) => chordOnDegree(57, SCALES.aeolian, d));
+const pad: MusicNote[] = [];
+let voicing: number[] | null = null;
+chords.forEach((chord, bar) => {
+  voicing = voiceLead(voicing, chordPitchClasses(chord), 55, 72);
+  for (const note of voicing) pad.push({ beat: bar * 4, note, duration: 4 });
+});
+```
+
+- Pitch: `midiToHz(midi)`, `hzToMidi(hz)`, `semitoneRatio(semitones)` (a
+  playback-rate ratio), `pitchClass(midi)`, `noteName(midi)` ("F#4", sharps),
+  `noteToMidi(name)` ("C4", "F#3", "Bb2", "C-1"; throws on other text).
+  `pitchClass`, `noteName`, `inScale` and `midiToDegree` round a fractional
+  note; `snapToScale` and `nearestPitchClass` measure from it unrounded
+  (61.4 is nearer 62 than 60), with exact ties going down.
+- `fitToRange(midi, low, high)`: move by octaves into the range; a range under
+  an octave without that pitch class gives the first one above `low`.
+  `pitchClassAtOrAbove(pc, low)` (rounds `low` up first),
+  `nearestPitchClass(midi, pitchClasses)` (nearest chord tone),
+  `nearestTransposition(fromKey, toKey)` (-6..+5 semitones between two key
+  pitch classes).
+- Scales: `SCALES` (ionian, dorian, phrygian, lydian, mixolydian, aeolian,
+  locrian, harmonicMinor, majorPentatonic, minorPentatonic), `Scale`,
+  `ScaleName`, `Tonality { tonic, scale }`. Degree functions wrap octaves:
+  `degreeToMidi(tonic, scale, degree)`, `midiToDegree(tonic, scale, midi)`
+  (null outside the scale), `inScale(tonic, scale, midi)`,
+  `snapToScale(tonic, scale, midi)`,
+  `stepInScale(tonic, scale, midi, steps)`.
+- Chords: `chordOnDegree(tonic, scale, degree, size = 3)` stacks scale thirds
+  (size 4 adds the seventh). `chordPitchClasses(chord)` removes repeats.
+  `voiceLead(previous | null, pitchClasses, low, high)`: the close-position
+  voicing in the range with the least total movement from `previous`, over a
+  one-to-one pairing of voices. `pitchClasses` may come in any order. With unequal voice counts, each voice left
+  over costs its distance to the nearest voice of the other chord. Ties, and
+  a null `previous`, go to the voicing centred in the range. When no close
+  voicing fits, each distinct pitch class goes to the first note at or above
+  `low`, moved into the range.
+- Pentatonic, named by `key` (the major pentatonic root, a MIDI note):
+  `pentatonicNote(key, degree)`, `pentatonicScale(degree)` and
+  `pentatonicMode(key, degree)` for the mode on degree 0–4 of the major
+  pentatonic scale (0 major pentatonic; 4, the major scale's sixth, minor
+  pentatonic), `PENTATONIC_CHORDS` (`I`, `I6no5`, `vi`, `Vsus2`, `Vsus4`,
+  `IIsus4`, `IIIquartal`) and `pentatonicChord(key, name)`. Their notes never
+  sit a semitone apart, so anything on the same key fits.
+- Pattern strings, one character per step (`stepBeats` option, default 0.25):
+  `parseHits` (`.` rest, `-` ghost 0.35, `x` 0.65, `X` accent 0.95; values in
+  `HIT_VELOCITIES`) → `{ step, beat, velocity }`. `parseRhythm` (`x` onset,
+  `_` hold, `.` rest) → `{ step, beat, steps, duration }`. `parseBassTones`
+  (`BassToneCode` letters: R root, T third, F fifth, O octave, L fifth an
+  octave down, S sixth, N step below the root, A approach to the next root;
+  lower case unaccented; `.` rest; a note lasts to the next letter) →
+  `{ step, beat, steps, duration, tone, accent }`.
+- `bassToneNote(tone, { chord, low, high, next?, tonality? })` gives the MIDI
+  note in the range. T is the chord tone a major or minor third above the
+  root; F a perfect, diminished or augmented fifth. A chord without one takes
+  it from `tonality` (two or four scale steps above the root), else a major
+  third or perfect fifth. Without `tonality`, S is root + 9 and N and A move a
+  whole step.
+- `generateMelody(options, chords, random)`: one 8-bar phrase
+  (`MELODY_BARS`): a two-bar motif, the motif from a new note, a contrasting
+  pair, the motif again; the last note lands on the root of the chord
+  sounding where it starts (else that chord's first tone in the scale, else
+  the scale note nearest the root) and is held to the phrase end. Options: `tonic`,
+  `scale` (the notes it walks), `low`, `high` (at least an octave apart),
+  `rhythms` (two-bar `parseRhythm` strings), `stepsPerBar` (16), `beatSteps`
+  (steps per beat, 4), `stepBeats` (0.25). Strong steps land on chord tones
+  and are louder: the bar's first step, plus the middle when the bar splits
+  into two equal halves of whole beats (4/4); otherwise every beat (3/4 with
+  `stepsPerBar: 12`: steps 0, 4, 8). Chord tones outside the scale are
+  skipped; a chord sharing no tone with the scale uses its own tones.
+  `chords`: one per bar, MIDI or pitch classes, a shorter list repeats.
+  `random` is `MelodyRandom = Pick<RandomService, "float">`, so pass
+  `createRandomService(seed)` or the scene's `RandomKey` service; the same
+  state gives the same notes. Returns `{ bar, step, beat, steps, duration,
+note, velocity }`, with `beat` from the bar start.
+
+An arranged song that writes its harmony, bass and melody as it plays, with
+the setup that registers its sounds and mounts the player:
+
+```ts yage-context="async"
+import { Engine, Scene } from "@yagejs/core";
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin } from "@yagejs-addons/synth";
+import { bass, electricPiano, flute } from "@yagejs-addons/synth/instruments";
+import {
+  MusicComponent,
+  type MusicArrangedSong,
+  type MusicBarNote,
+} from "@yagejs-addons/music";
+import {
+  MELODY_BARS,
+  SCALES,
+  bassToneNote,
+  chordOnDegree,
+  chordPitchClasses,
+  generateMelody,
+  parseBassTones,
+  voiceLead,
+  type MelodyNote,
+} from "@yagejs-addons/music/theory";
+
+const tonality = { tonic: 57, scale: SCALES.aeolian }; // A minor
+// One scale degree per bar: i, VI, III, VII, i, VI, iv, v.
+const chords = [0, 5, 2, 6, 0, 5, 3, 4].map((degree) =>
+  chordOnDegree(tonality.tonic, tonality.scale, degree),
+);
+
+// Each call returns a song with its own voicing and phrase, so give every
+// player its own song.
+function nightSong(): MusicArrangedSong {
+  let voicing: number[] | null = null;
+  let phrase: MelodyNote[] = [];
+  return {
+    id: "night",
+    bpm: 92,
+    instruments: {
+      keys: { samples: [{ source: "keys" }], sustain: true, release: 0.3 },
+      bass: { samples: [{ source: "bass" }] },
+      lead: { samples: [{ source: "lead" }], release: 0.2 },
+    },
+    arrange: (bar, _parameters, random) => {
+      const chord = chords[bar % chords.length]!;
+      const next = chords[(bar + 1) % chords.length]!;
+      if (bar === 0) voicing = null; // a restart begins a fresh voicing
+      voicing = voiceLead(voicing, chordPitchClasses(chord), 55, 72);
+      // A new eight-bar phrase every eight bars, from this bar's generator.
+      if (bar % MELODY_BARS === 0) {
+        phrase = generateMelody(
+          {
+            tonic: 57,
+            scale: SCALES.minorPentatonic,
+            low: 69,
+            high: 86,
+            rhythms: [
+              "x_x_x___x_x_x___x_x_x_x_x_______",
+              "..x_x_x_x___x___..x_x_x_x_______",
+            ],
+          },
+          chords,
+          random,
+        );
+      }
+      const notes: MusicBarNote[] = [
+        ...voicing.map((note) => ({
+          beat: 0,
+          instrument: "keys",
+          note,
+          duration: 4,
+          velocity: 0.45,
+        })),
+        ...parseBassTones("R.....F.R...A...").map((hit) => ({
+          beat: hit.beat,
+          instrument: "bass",
+          duration: hit.duration,
+          velocity: hit.accent ? 0.9 : 0.7,
+          note: bassToneNote(hit.tone, {
+            chord,
+            next,
+            low: 33,
+            high: 52,
+            tonality,
+          }),
+        })),
+        ...phrase
+          .filter((n) => n.bar === bar % MELODY_BARS)
+          .map((n) => ({
+            beat: n.beat,
+            instrument: "lead",
+            note: n.note,
+            duration: n.duration,
+            velocity: n.velocity,
+          })),
+      ];
+      return { harmony: [{ beat: 0, chord: voicing }], notes };
+    },
+  };
+}
+
+class NightScene extends Scene {
+  readonly name = "night";
+  onEnter(): void {
+    this.spawn("music").add(new MusicComponent(nightSong(), { seed: 7 }));
+  }
+}
+
+const engine = new Engine();
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    instruments: { electricPiano, bass, flute },
+    sounds: {
+      keys: electricPiano.sound(),
+      bass: bass.sound({ frequency: 65.406391 }),
+      lead: flute.sound({ volume: 0.15 }),
+    },
+  }),
+);
+await engine.start();
+await engine.scenes.push(new NightScene());
+```
+
+`arrange` runs once per bar in order, so the voicing and phrase live in the
+closure; build one song per player (`nightSong()`). Each phrase comes from the
+`random` of its first bar, so the same seed gives the same music, in the
+player and in `planMusic(nightSong(), { bars, seed })`.

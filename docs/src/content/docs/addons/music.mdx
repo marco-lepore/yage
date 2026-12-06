@@ -406,3 +406,282 @@ sources, and before the scene that plays the loop. Rendering takes time in
 proportion to the song's length. Notes that still ring at the end of the pass
 are cut where the loop restarts; a live player lets them carry into the next
 repeat. The loop has no parameters, transitions or cues.
+
+## Write songs with music theory
+
+`@yagejs-addons/music/theory` holds the music theory that songs written in code
+need: note names, scales and modes, chords, voice leading, pattern strings and
+a melody generator. It is plain functions over numbers, so it runs anywhere,
+including tests and tools, and it never touches audio.
+
+Pitches are MIDI note numbers: 60 is middle C (C4) and each step is a
+semitone. A pitch class is a note's position in the octave, 0 for C to 11 for
+B. A scale lists the semitones above its tonic: `SCALES.dorian` is
+`[0, 2, 3, 5, 7, 9, 10]`, and every scale starts at 0. Scale degrees count
+from 0, so degree 0 is the tonic and degree 4 is the fifth note of a
+seven-note scale. A chord is an array of notes with the root first. Functions
+that read a chord accept MIDI notes or pitch classes.
+
+Tonics, keys, degrees and chord tones must be whole numbers, and other notes
+and range bounds must be finite. A wrong value throws an error that names the
+function and the argument, such as
+`generateMelody.high: must be at least an octave above low (74 or more), got 70.`
+
+### Chords and voice leading
+
+`chordOnDegree(tonic, scale, degree)` builds the chord on a scale degree by
+stacking every other note of the scale. Degree 0 is the tonic chord. Pass a
+size of 4 to add the seventh. `voiceLead` then places each chord in a range so
+that it moves as little as possible from the one before. It pairs each voice
+of the previous chord with one voice of the new chord and picks the voicing
+with the smallest total movement, so notes the two chords share stay where
+they are. When two voicings move equally, it picks the one nearer the middle
+of the range. The pitch classes can come in any order. This example builds a pad part, one chord per bar:
+
+```ts
+import type { MusicNote } from "@yagejs-addons/music";
+import {
+  SCALES, chordOnDegree, chordPitchClasses, noteToMidi, voiceLead,
+} from "@yagejs-addons/music/theory";
+
+const tonic = noteToMidi("A3"); // 57
+// i, VI, iv and v in A minor (aeolian).
+const chords = [0, 5, 3, 4].map((d) => chordOnDegree(tonic, SCALES.aeolian, d));
+
+const pad: MusicNote[] = [];
+let voicing: number[] | null = null;
+chords.forEach((chord, bar) => {
+  voicing = voiceLead(voicing, chordPitchClasses(chord), 55, 72);
+  for (const note of voicing) {
+    pad.push({ beat: bar * 4, note, duration: 4, velocity: 0.5 });
+  }
+});
+```
+
+The other helpers for single notes:
+
+- `snapToScale(tonic, scale, note)` moves a note to the nearest note of the
+  scale, and `stepInScale` moves it up or down by scale steps. A fractional
+  note snaps to the nearer side: 61.4 goes to 62 in C major. An exact tie
+  goes down.
+- `fitToRange(note, low, high)` moves a note by octaves into an instrument's
+  range.
+- `nearestPitchClass(note, chord)` finds the nearest chord tone.
+- `noteName(60)` gives `"C4"`, and `noteToMidi("F#3")` gives 54.
+- `midiToHz` and `semitoneRatio` convert to a frequency and to a playback
+  rate. They do not check their input, so a non-finite note gives a
+  non-finite result. `hzToMidi` converts back and needs a frequency above 0.
+
+### Pattern strings
+
+A pattern string writes a bar as one character per step, sixteenth notes by
+default. Pass `{ stepBeats: 0.5 }` for eighth notes. Every parser returns
+`beat` positions in quarter notes, the unit a `MusicNote` uses.
+
+| Parser            | Characters                                                    | Each result                                     |
+| ----------------- | ------------------------------------------------------------- | ----------------------------------------------- |
+| `parseHits`       | `.` rest, `-` ghost, `x` hit, `X` accent                      | `step`, `beat`, `velocity`                      |
+| `parseRhythm`     | `x` starts a note, `_` holds it, `.` rest                     | `step`, `beat`, `steps`, `duration`             |
+| `parseBassTones`  | bass tone letters and `.` rests; lower case is not accented   | `step`, `beat`, `steps`, `duration`, `tone`, `accent` |
+
+The bass tone letters are R (root), T (third), F (fifth), O (the root an
+octave up), L (the fifth an octave down), S (the sixth), N (the scale step
+below the root) and A (a step that leads into the next chord's root).
+`bassToneNote(tone, { chord, low, high, next, tonality })` turns a letter into
+a note inside the bass range for the current chord. A chord without a third
+or a fifth, such as a power chord or a suspended chord, takes the missing note
+from `tonality`, two or four scale steps above the root. Without a tonality it
+uses a major third or a perfect fifth. Any other character in a pattern throws
+an error naming it.
+
+### Generate a melody
+
+`generateMelody(options, chords, random)` writes an eight-bar phrase over one
+chord per bar. It is shaped like a folk tune: a two-bar idea, the same idea
+starting from another note, two contrasting bars, and the idea again. The
+last note lands on the root of the chord sounding where it starts and is held
+to the end of the phrase. When that root is outside the melody's scale, the
+last note is the chord's first tone in the scale, or else the scale note
+nearest the root, so the phrase always ends in the scale. The melody moves mostly by scale step and stays
+inside `low` and `high`, which must be at least an octave apart.
+
+On strong steps the melody lands on a chord tone and plays louder. In 4/4 the
+strong steps are the first and third beats. In a meter whose bar does not
+split into two equal halves of whole beats, such as 3/4, every beat is
+strong. Chord tones outside the melody's scale are skipped. A chord that
+shares no tone with the scale uses its own tones.
+
+The only randomness is the `random` source you pass, any object with a
+`float()` method such as core's `createRandomService(seed)` or the scene's
+random service, including the generator an arranged song's `arrange`
+receives. The same seed always writes the same melody.
+
+This example is an arranged song that writes its own music as it plays. Each
+bar voices its chord with `voiceLead`, plays a bass line from a pattern
+string, and plays its part of an eight-bar melody. `SynthPlugin` registers
+the three sounds before the scene adds the music component:
+
+```ts yage-context="async"
+import { Engine, Scene } from "@yagejs/core";
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin } from "@yagejs-addons/synth";
+import { bass, electricPiano, flute } from "@yagejs-addons/synth/instruments";
+import {
+  MusicComponent,
+  type MusicArrangedSong,
+  type MusicBarNote,
+} from "@yagejs-addons/music";
+import {
+  MELODY_BARS,
+  SCALES,
+  bassToneNote,
+  chordOnDegree,
+  chordPitchClasses,
+  generateMelody,
+  parseBassTones,
+  voiceLead,
+  type MelodyNote,
+} from "@yagejs-addons/music/theory";
+
+const tonality = { tonic: 57, scale: SCALES.aeolian }; // A minor
+// One scale degree per bar: i, VI, III, VII, i, VI, iv, v.
+const chords = [0, 5, 2, 6, 0, 5, 3, 4].map((degree) =>
+  chordOnDegree(tonality.tonic, tonality.scale, degree),
+);
+
+// Each call returns a song with its own voicing and phrase, so give every
+// player its own song.
+function nightSong(): MusicArrangedSong {
+  let voicing: number[] | null = null;
+  let phrase: MelodyNote[] = [];
+  return {
+    id: "night",
+    bpm: 92,
+    instruments: {
+      keys: { samples: [{ source: "keys" }], sustain: true, release: 0.3 },
+      bass: { samples: [{ source: "bass" }] },
+      lead: { samples: [{ source: "lead" }], release: 0.2 },
+    },
+    arrange: (bar, _parameters, random) => {
+      const chord = chords[bar % chords.length]!;
+      const next = chords[(bar + 1) % chords.length]!;
+      if (bar === 0) voicing = null; // a restart begins a fresh voicing
+      voicing = voiceLead(voicing, chordPitchClasses(chord), 55, 72);
+      // A new eight-bar phrase every eight bars, from this bar's generator.
+      if (bar % MELODY_BARS === 0) {
+        phrase = generateMelody(
+          {
+            tonic: 57,
+            scale: SCALES.minorPentatonic,
+            low: 69,
+            high: 86,
+            rhythms: [
+              "x_x_x___x_x_x___x_x_x_x_x_______",
+              "..x_x_x_x___x___..x_x_x_x_______",
+            ],
+          },
+          chords,
+          random,
+        );
+      }
+      const notes: MusicBarNote[] = [
+        ...voicing.map((note) => ({
+          beat: 0, instrument: "keys", note, duration: 4, velocity: 0.45,
+        })),
+        ...parseBassTones("R.....F.R...A...").map((hit) => ({
+          beat: hit.beat,
+          instrument: "bass",
+          duration: hit.duration,
+          velocity: hit.accent ? 0.9 : 0.7,
+          note: bassToneNote(hit.tone, { chord, next, low: 33, high: 52, tonality }),
+        })),
+        ...phrase
+          .filter((n) => n.bar === bar % MELODY_BARS)
+          .map((n) => ({
+            beat: n.beat, instrument: "lead", note: n.note,
+            duration: n.duration, velocity: n.velocity,
+          })),
+      ];
+      return { harmony: [{ beat: 0, chord: voicing }], notes };
+    },
+  };
+}
+
+class NightScene extends Scene {
+  readonly name = "night";
+  onEnter(): void {
+    this.spawn("music").add(new MusicComponent(nightSong(), { seed: 7 }));
+  }
+}
+
+const engine = new Engine();
+engine.use(new AudioPlugin());
+engine.use(new SynthPlugin({
+  instruments: { electricPiano, bass, flute },
+  sounds: {
+    keys: electricPiano.sound(),
+    bass: bass.sound({ frequency: 65.406391 }),
+    lead: flute.sound({ volume: 0.15 }),
+  },
+}));
+await engine.start();
+await engine.scenes.push(new NightScene());
+```
+
+`arrange` runs once per bar, in order, so the song keeps the last voicing and
+the current phrase between calls. That state belongs to one player, which is
+why `nightSong()` makes a new song for each one. Every eight bars, the song
+writes a new phrase with that bar's generator, so the same seed plays the
+same music each time, and so does `planMusic(nightSong(), { bars, seed })`. The chords also
+go into each bar's `harmony`, where harmony-following cues read them.
+
+`rhythms` holds two-bar `parseRhythm` strings. The generator picks one for its
+main idea and another for the contrasting bars. A list of fewer than eight
+chords repeats. For another meter, set `stepsPerBar`, and `beatSteps` when a
+beat is not four steps: 12 sixteenths fill a bar of 3/4, and `beatSteps: 3`
+with `stepsPerBar: 6` and `stepBeats: 0.5` writes 6/8 in eighth notes. A minor
+pentatonic melody over minor-key chords never clashes,
+because the melody's strong beats land on the chord tones that the scale
+shares with each chord.
+
+### Pentatonic keys
+
+A major pentatonic scale has five notes and no two of them sit a semitone
+apart. The theory helpers name a pentatonic scale by its `key`, the MIDI note
+of its major pentatonic root. `pentatonicChord(key, name)` builds the chords
+in `PENTATONIC_CHORDS` (`I`, `I6no5`, `vi`, `Vsus2`, `Vsus4`, `IIsus4`,
+`IIIquartal`) from those five notes only. `pentatonicMode(key, degree)` gives
+the tonic and scale of the mode on degree 0 to 4 of the major pentatonic
+scale. Degree 0 is the major pentatonic scale. Degree 4 is the major scale's
+sixth, and its mode is the minor pentatonic scale on the same notes. A melody, a chord
+and a sound effect on the same key always sound in tune together.
+
+```ts
+import type { MusicHarmony } from "@yagejs-addons/music";
+import {
+  generateMelody, nearestTransposition, pentatonicChord, pentatonicMode,
+} from "@yagejs-addons/music/theory";
+import { createRandomService } from "@yagejs/core";
+
+const key = 62; // D major pentatonic
+const chords = (["I", "vi", "Vsus2", "I"] as const).map((name) =>
+  pentatonicChord(key, name),
+);
+const harmony: MusicHarmony[] = chords.map((chord, bar) => ({
+  beat: bar * 4,
+  chord,
+}));
+// B minor pentatonic: the same five notes, centred on B.
+const melody = generateMelody(
+  { ...pentatonicMode(key, 4), low: 71, high: 88,
+    rhythms: ["x___x_x_x___x___x_x_x___x_______"] },
+  chords,
+  createRandomService(3),
+);
+// A chime written in C sounds in this key when shifted by +2 semitones.
+const chimeShift = nearestTransposition(0, key);
+```
+
+`nearestTransposition(fromKey, toKey)` gives the smallest shift, from -6 to +5
+semitones, between two keys given as pitch classes. Use it to play a sound
+written in one key in another.
