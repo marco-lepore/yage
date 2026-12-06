@@ -592,13 +592,23 @@ it("answers queries ahead of the booked bars without calling arrange", () => {
   expect(p.harmonyAt(3600)).toEqual([62, 65, 69]);
   expect(p.quantize(64, 0.5)).toBeCloseTo(2 + (60 * 60) / 90);
   expect(calls).toEqual([0, 1]);
-  expect(() => p.harmonyAt(Infinity)).toThrow(
-    "MusicPlayer.harmonyAt.time: must be finite",
+  // Non-finite times give an undefined result, promptly and without a throw.
+  const started = performance.now();
+  expect(() => p.harmonyAt(Infinity)).not.toThrow();
+  expect(() => p.harmonyAt(NaN)).not.toThrow();
+  expect(() => p.quantize(1, Infinity)).not.toThrow();
+  expect(() => p.position(NaN)).not.toThrow();
+  expect(() => p.position(Infinity, { audible: true })).not.toThrow();
+  expect(() => p.keyAt(Infinity)).not.toThrow();
+  expect(performance.now() - started).toBeLessThan(100);
+  expect(calls).toEqual([0, 1]);
+  // Methods that book something still reject them.
+  expect(() => p.cue("keys", { grid: Infinity })).toThrow(
+    "MusicPlayer.cue.grid",
   );
-  expect(() => p.harmonyAt(NaN)).toThrow("MusicPlayer.harmonyAt.time");
-  expect(() => p.quantize(1, Infinity)).toThrow("MusicPlayer.quantize.time");
-  expect(() => p.quantize(0)).toThrow("MusicPlayer.quantize.grid");
-  expect(() => p.position(-1)).toThrow("MusicPlayer.position.time");
+  expect(() => p.transition(arranged(), { grid: NaN })).toThrow(
+    "MusicPlayer.transition.grid",
+  );
 });
 it("arranges the bars after a read-ahead with the parameters set later", () => {
   const seen: number[] = [];

@@ -307,8 +307,10 @@ No separate audio context, timer or music service is created.
   pitch class (0–11) set by the latest harmony entry with a `key`, or null.
   `quantize(grid?, time?)` returns an absolute audio time. These queries never
   call `arrange`; past the booked window they are estimates at the last
-  arranged tempo, chord and key. `time` must be finite and at least 0, and
-  `grid` finite and from 1/128 to 1024; otherwise they throw.
+  arranged tempo, chord and key. They are read-only and unguarded: a time or
+  grid that is not finite (or a grid of 0 or less) gives an undefined result,
+  without a throw. `cue`, `transition`, `phrase` and `play` validate their
+  times and grids and throw.
 - `getDiagnostics()`: state, song, position, parameters, scheduledNotes,
   droppedNotes, transitions. Seeded jitter stays reproducible after missed notes.
 

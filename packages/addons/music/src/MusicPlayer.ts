@@ -315,12 +315,11 @@ export class MusicPlayer {
   /**
    * The first grid line, `grid` quarter-note beats apart, at or after `time`.
    * Grid lines count from the song start. Past the arranged bars the answer
-   * is an estimate at the last arranged bar's tempo. Throws for a grid that
-   * is not finite and above 0, or a time that is not finite and at least 0.
+   * is an estimate at the last arranged bar's tempo. Read-only: for a grid
+   * that is not above 0, or a time or grid that is not finite, the result is
+   * undefined.
    */
   quantize(grid = 1, time = this.audio.currentTime): number {
-    finite("MusicPlayer.quantize.grid", grid, 1 / 128, 1024);
-    finite("MusicPlayer.quantize.time", time, 0);
     const session = this.current(time) ?? this.sessions[0];
     if (!session) return time;
     const { planner } = session;
@@ -333,13 +332,13 @@ export class MusicPlayer {
    * Frozen while paused. Past the arranged bars it is an estimate at the
    * last arranged bar's tempo. With `{ audible: true }` it is the position
    * the player hears: `audio.outputLatency` seconds earlier, also while
-   * paused. Throws for a time that is not finite and at least 0.
+   * paused. Read-only: for a time that is not finite the result is
+   * undefined.
    */
   position(
     time = this.audio.currentTime,
     options: MusicPositionOptions = {},
   ): MusicPosition | null {
-    finite("MusicPlayer.position.time", time, 0);
     const latency = options.audible ? this.audio.outputLatency : 0;
     const t = Math.max(0, (this.pauseTime ?? time) - latency);
     const session = this.current(t);
@@ -357,20 +356,19 @@ export class MusicPlayer {
   }
   /**
    * The chord at `time`, as MIDI pitches. Empty without harmony. Past the
-   * arranged bars the last arranged chord holds. Throws for a time that is
-   * not finite and at least 0.
+   * arranged bars the last arranged chord holds. Read-only: for a time that
+   * is not finite the result is undefined.
    */
   harmonyAt(time = this.audio.currentTime): readonly number[] {
-    finite("MusicPlayer.harmonyAt.time", time, 0);
     return [...this.chordAt(time).chord];
   }
   /**
    * The key at `time` (default now) as a pitch class, 0–11 (C = 0): the
    * `key` of the latest harmony entry that set one. Null without a song or
-   * before any entry sets a key.
+   * before any entry sets a key. Read-only: for a time that is not finite
+   * the result is undefined.
    */
   keyAt(time = this.audio.currentTime): number | null {
-    finite("MusicPlayer.keyAt.time", time, 0);
     return this.chordAt(time).key;
   }
   private chordAt(time: number): MusicChordState {

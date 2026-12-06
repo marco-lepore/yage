@@ -323,7 +323,9 @@ then recreate playback when loading. Audio nodes and players are transient.
 beats per bar, phase and the current bar's BPM. A beat display or a rhythm check reads it every
 frame. The speakers play a little after the audio clock. For visuals that
 pulse with what the player hears, read `position(undefined, { audible: true })`,
-which subtracts the device's reported output latency, also while paused. `harmonyAt(time)` reads a future chord. `getDiagnostics()` adds
+which subtracts the device's reported output latency, also while paused. `harmonyAt(time)` reads a future chord.
+These queries only read: a time that is not a finite number, such as
+`Infinity` or `NaN`, gives a meaningless result rather than an error. `getDiagnostics()` adds
 state, song, parameter values, scheduled notes, missed notes and transitions.
 If the main thread misses a scheduling window, the player skips those notes
 and increments `droppedNotes` rather than producing a catch-up burst.
