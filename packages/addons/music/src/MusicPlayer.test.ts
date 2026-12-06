@@ -731,3 +731,27 @@ it("plays a pattern song through the same planner", () => {
     [],
   );
 });
+it("arranges a late bar with the parameter value at its start", () => {
+  const seen: number[] = [];
+  const p = new MusicPlayer(audio.asManager(), {
+    parameters: { intensity: 0 },
+  });
+  p.play(
+    {
+      instruments: { piano: { samples: [{ source: "keys" }] } },
+      arrange: (_bar, parameters) => {
+        seen.push(parameters["intensity"]!);
+        return { notes: [{ beat: 0, instrument: "piano", note: 60 }] };
+      },
+    },
+    { at: 0 },
+  );
+  // The scheduler misses bar 1's start at 2 s; the game sets the value at
+  // 2.1 s, before the late tick.
+  audio.currentTime = 2.1;
+  p.setParameter("intensity", 1, { duration: 0 });
+  audio.tick(2.1);
+  expect(seen).toEqual([0, 0]);
+  audio.tick(4);
+  expect(seen).toEqual([0, 0, 1]);
+});
