@@ -656,8 +656,12 @@ kept and the rest render on the main thread.
 and failure. Worker transport errors or inactivity (default `workerTimeout:
 5000` ms) fall back to main-thread rendering with an explicit reason. Invalid
 sound data throws at construction. Destruction cancels pending work and
-removes registered aliases. A disposed plugin cannot be installed again; a
-failed install can be retried.
+removes registered aliases. A plugin installs once: `getDiagnostics().state`
+moves `idle` → `rendering` → `ready`, or to `failed`, and `failed` and
+`disposed` are final. A second `install()` throws
+`SynthPlugin.install: the plugin is <state>; a plugin installs once.` A
+renderer that destroys the plugin stops rendering; nothing it returned is
+registered.
 
 ## Render order and background startup
 
@@ -683,7 +687,9 @@ interface Entry extends SynthVariantEntry {
 - `"background"`: `install` resolves after checking the config, without
   rendering. Sounds then render in priority order, the main-thread path
   yielding to the event loop before each one, and each alias registers as it
-  finishes. A failure stops rendering; aliases already registered stay. It is
+  finishes. A failure stops rendering and the plugin moves to `failed`;
+  aliases already registered stay until destroy and their `whenReady` still
+  resolves. It is
   reported through the error boundary (`kind: "SynthPlugin background
 render"`, unless an instrument or recipe threw and is already recorded) and
   in `getDiagnostics().failure`.
@@ -799,8 +805,10 @@ interface Spec extends SynthReverbSpec {
   t60Low?: number; // low-band decay to -60 dB, (0, 60], default 1.3
   t60High?: number; // high-band decay, default 0.7
   crossover?: number; // Hz between the bands, default 1800
-  lowpass?: number; // Hz, default 6500
-  highpass?: number; // Hz, default 160 (each frequency below sampleRate/2)
+  lowpass?: number; // Hz, default 6500, or 0.45 × the sample rate when that is lower
+  highpass?: number; // Hz, default 160
+  // A band you set must be below sampleRate/2; a default band is lowered to
+  // 0.45 × sampleRate when it would not fit, so `{}` renders at every rate.
   early?: { count?: number; window?: number; level?: number }; // 8, 0.05 s, 0.5
 }
 ```
@@ -812,8 +820,8 @@ plugin's `sampleRate`, and registers a stereo buffer. Impulses render
 synchronously during `install` in either startup mode, before the other
 sounds: roughly 15–150 ms each, longer for a longer room. They take no
 `variants`, `priority` or `sampleRate`. A bad seed or spec field throws at
-construction; a band frequency at or above half the context's rate throws
-at install, before anything registers. A spec that renders silence (a
+construction; a band frequency you set at or above half the context's rate
+throws at install, before anything registers. A spec that renders silence (a
 pre-delay that fills the impulse with no early reflections) throws.
 
 The `@yagejs/audio` convolver insert normalises any impulse to an even level

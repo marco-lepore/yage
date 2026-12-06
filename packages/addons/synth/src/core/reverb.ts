@@ -18,11 +18,11 @@ export interface SynthReverbSpec {
   t60Low?: number;
   /** Seconds for the high band to fall by 60 dB. Lower than `t60Low` darkens the tail. Default 0.7. */
   t60High?: number;
-  /** Frequency in Hz that splits the low and high bands. Default 1800. */
+  /** Frequency in Hz that splits the low and high bands. Default 1800, or 0.45 × the sample rate when that is lower. */
   crossover?: number;
-  /** Low-pass over the whole tail, in Hz. Default 6500. */
+  /** Low-pass over the whole tail, in Hz. Default 6500, or 0.45 × the sample rate when that is lower. */
   lowpass?: number;
-  /** High-pass over the whole tail, in Hz. Default 160. */
+  /** High-pass over the whole tail, in Hz. Default 160, or 0.45 × the sample rate when that is lower. */
   highpass?: number;
   /** Early reflections: sparse echoes at the start of the tail. */
   early?: {
@@ -70,15 +70,16 @@ export function renderReverbImpulse(
     );
   const room = checkReverbSpec(spec);
   const nyquist = sampleRate / 2;
-  for (const [name, value] of [
-    ["crossover", room.crossover],
-    ["lowpass", room.lowpass],
-    ["highpass", room.highpass],
-  ] as const)
-    if (value >= nyquist)
+  for (const name of ["crossover", "lowpass", "highpass"] as const) {
+    // A default band comes down to 0.45 × the rate at a low rate; a band the
+    // game set must already fit.
+    if (spec[name] === undefined)
+      room[name] = Math.min(room[name], 0.45 * sampleRate);
+    else if (room[name] >= nyquist)
       throw new Error(
-        `${METHOD}: ${name} must be greater than 0 and below half the sample rate (${nyquist}), got ${value}.`,
+        `${METHOD}: ${name} must be greater than 0 and below half the sample rate (${nyquist}), got ${room[name]}.`,
       );
+  }
   checkSeed(METHOD, seed);
   return {
     channels: [

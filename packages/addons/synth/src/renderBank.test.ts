@@ -52,7 +52,7 @@ it("returns worker samples in authored order with the same seeded samples and su
   expect(await pending).toEqual(
     sounds.map((s) => renderSynthSample(s, 8000, instruments)),
   );
-  expect(bank.diagnostics).toMatchObject({
+  expect(bank.progress).toMatchObject({
     mode: "worker",
     completed: 2,
     fallbackReason: null,
@@ -69,7 +69,7 @@ it("falls back after a stalled worker and exposes the reason", async () => {
   expect(await pending).toEqual(
     sounds.map((s) => renderSynthSample(s, 8000, instruments)),
   );
-  expect(bank.diagnostics).toMatchObject({
+  expect(bank.progress).toMatchObject({
     mode: "main",
     completed: 2,
     fallbackReason: "Worker render timed out.",
@@ -81,7 +81,7 @@ it("reports transport failure before falling back", async () => {
   const pending = bank.render(jobs(sounds, 8000));
   worker.dispatchEvent(new Event("messageerror"));
   expect(await pending).toHaveLength(2);
-  expect(bank.diagnostics.fallbackReason).toBe("Worker messageerror");
+  expect(bank.progress.fallbackReason).toBe("Worker messageerror");
 });
 it("rejects authored render errors instead of concealing them with fallback", async () => {
   const worker = new TestWorker();
@@ -92,7 +92,7 @@ it("rejects authored render errors instead of concealing them with fallback", as
     new MessageEvent("message", { data: { id: 0, error: "bad patch" } }),
   );
   await assertion;
-  expect(bank.diagnostics.fallbackReason).toBeNull();
+  expect(bank.progress.fallbackReason).toBeNull();
 });
 it("records a game instrument that throws in the worker on the error boundary", async () => {
   const boundary = new ErrorBoundary(new Logger({ level: LogLevel.None }));
@@ -119,7 +119,21 @@ it("cancels pending rendering on disposal", async () => {
   const assertion = expect(pending).rejects.toThrow("disposed");
   bank.dispose();
   await assertion;
-  expect(bank.diagnostics.state).toBe("disposed");
+});
+it("publishes nothing when a renderer disposes the bank", async () => {
+  const ref: { bank?: RenderBank } = {};
+  const killer = defineRecipe("killer", () => {
+    ref.bank!.dispose();
+    return new Float32Array([0.1]);
+  });
+  const bank = (ref.bank = new RenderBank(undefined, 500, {}, { killer }));
+  const published: number[] = [];
+  await expect(
+    bank.render(jobs([killer.sound()], 8000), {
+      onSample: (index) => published.push(index),
+    }),
+  ).rejects.toThrow("disposed during rendering");
+  expect(published).toEqual([]);
 });
 it("rejects a missing fallback instrument before sending worker messages", async () => {
   const worker = new TestWorker();
@@ -160,7 +174,7 @@ it("yields before each main-thread render in the background", async () => {
   );
   await Promise.resolve();
   expect(finished).toEqual([]);
-  expect(bank.diagnostics.completed).toBe(0);
+  expect(bank.progress.completed).toBe(0);
   await pending;
   expect(finished).toEqual([0, 1]);
 });

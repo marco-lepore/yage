@@ -340,7 +340,7 @@ thread using the same seeded functions.
 and failure. Worker transport errors or inactivity (default `workerTimeout:
 5000` ms) fall back to main-thread rendering with an explicit reason. Invalid
 sound data throws when the plugin is created. Destruction cancels pending work and removes
-registered aliases. A disposed plugin cannot be installed again.
+registered aliases. A plugin installs once: after a failed install it stays failed, and a failed or destroyed plugin cannot be installed again.
 
 ## Portable sound data
 

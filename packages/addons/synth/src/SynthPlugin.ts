@@ -24,7 +24,7 @@ import {
   type SynthReverbSpec,
 } from "./core/reverb.js";
 import { parseSynthSound } from "./core/parse.js";
-import { checkSeed } from "./core/result.js";
+import { checkSeed, offsetSeed } from "./core/result.js";
 import { checkKeymap, midiFrequency, synthAlias } from "./core/keymap.js";
 import { synthVariants } from "./core/variants.js";
 import type { SynthSound } from "./core/types.js";
@@ -192,12 +192,21 @@ export class SynthPlugin<
   private readonly takes: readonly Take[];
   private readonly impulses: readonly Impulse[];
   private waiters: Waiter[] = [];
+  /**
+   * The lifecycle: idle → rendering → ready, or → failed; any state but
+   * disposed → disposed. Only `install`, `finish`, `fail` and `onDestroy`
+   * write it; failed and disposed are terminal.
+   */
+  private state: SynthRenderDiagnostics["state"] = "idle";
+  /** Set once, by the move to "failed". */
   private failure: Error | undefined;
-  private installed = false;
-  private disposed = false;
 
   getDiagnostics(): Readonly<SynthRenderDiagnostics> {
-    return { ...this.bank.diagnostics };
+    return {
+      ...this.bank.progress,
+      state: this.state,
+      failure: this.failure?.message ?? null,
+    };
   }
 
   constructor(config: SynthPluginConfig<Bank, Recipes>) {
@@ -300,7 +309,7 @@ export class SynthPlugin<
                 synthAlias(alias, { root, variant }),
                 {
                   ...sound,
-                  seed: ((sound.seed ?? 1) + variant - 1) >>> 0,
+                  seed: offsetSeed(where, sound.seed ?? 1, variant - 1),
                 },
                 root,
               );
@@ -444,30 +453,25 @@ export class SynthPlugin<
         throw new Error(
           `SynthPlugin.whenReady: "${name}" is not an alias this plugin renders.`,
         );
-    if (this.disposed)
-      return Promise.reject(new Error("SynthPlugin: plugin is disposed."));
+    if (this.state === "disposed") return Promise.reject(disposedError());
     const remaining = new Set(names.filter((name) => !this.ready.has(name)));
     if (remaining.size === 0) return Promise.resolve();
-    if (this.failure) return Promise.reject(this.failure);
+    if (this.state === "failed") return Promise.reject(this.failure!);
     return new Promise((resolve, reject) =>
       this.waiters.push({ remaining, resolve, reject }),
     );
   }
 
   async install(context: EngineContext): Promise<void> {
-    if (this.disposed) throw new Error("SynthPlugin: plugin is disposed.");
-    if (this.installed)
+    if (this.state !== "idle")
       throw new Error(
-        "SynthPlugin: install() called while its aliases are still registered.",
+        `SynthPlugin.install: the plugin is ${this.state}; a plugin installs once.`,
       );
-    this.installed = true;
-    this.failure = undefined;
+    this.state = "rendering";
     try {
       await this.installSounds(context);
     } catch (error) {
-      // Nothing stays registered after a failed install, so it may run again.
-      this.installed = this._aliases.length > 0;
-      this.fail(this.recordFailure(error));
+      this.fail(asError(error));
       throw error;
     }
   }
@@ -493,21 +497,22 @@ export class SynthPlugin<
           boundary,
           background: true,
           onSample: (index, sample) => {
-            const alias = this.takes[index]!.alias;
-            // registerSound keeps only the loop points and rootNote.
-            registerSound(alias, sampleBuffer(sample), sample);
-            this._aliases.push(alias);
-            this.ready.add(alias);
+            this.registerAll([
+              {
+                alias: this.takes[index]!.alias,
+                buffer: sampleBuffer(sample),
+                metadata: sample,
+              },
+            ]);
             this.notify();
           },
         })
         .then(
-          () => {
-            if (!this.disposed) this.bank.diagnostics.state = "ready";
-          },
+          () => this.finish(),
           (error: unknown) => {
-            if (this.disposed) return;
-            const failure = this.recordFailure(error);
+            // Destroy wins: a rejection after it reports nothing.
+            if (this.state !== "rendering") return;
+            const failure = asError(error);
             // Startup has already finished, so the failure is reported here;
             // an instrument or recipe that threw is already recorded.
             boundary.reportLifecycleError(failure, {
@@ -520,7 +525,7 @@ export class SynthPlugin<
     }
 
     const samples = await this.bank.render(this.takes, { boundary });
-    if (this.disposed)
+    if (this.state !== "rendering")
       throw new Error("SynthPlugin: disposed during rendering.");
     const buffers = new Map<
       string,
@@ -538,17 +543,17 @@ export class SynthPlugin<
     this.registerAll(
       this.planned.map((alias) => ({ alias, ...buffers.get(alias)! })),
     );
-    this.bank.diagnostics.state = "ready";
-    this.notify();
+    this.finish();
   }
 
   onDestroy(): void {
-    this.disposed = true;
+    if (this.state === "disposed") return;
+    this.state = "disposed";
     this.bank.dispose();
     for (const alias of this._aliases) unregisterSound(alias);
     this._aliases.length = 0;
     this.ready.clear();
-    this.fail(new Error("SynthPlugin: plugin is disposed."));
+    this.rejectWaiters(disposedError());
   }
 
   /**
@@ -579,13 +584,6 @@ export class SynthPlugin<
     }
   }
 
-  private recordFailure(error: unknown): Error {
-    const failure = error instanceof Error ? error : new Error(String(error));
-    this.bank.diagnostics.state = this.disposed ? "disposed" : "failed";
-    this.bank.diagnostics.failure = failure.message;
-    return failure;
-  }
-
   /** Resolve every waiter whose aliases have all registered, in call order. */
   private notify(): void {
     const waiting: Waiter[] = [];
@@ -598,12 +596,34 @@ export class SynthPlugin<
     this.waiters = waiting;
   }
 
+  /** rendering → ready, once every take is registered. */
+  private finish(): void {
+    if (this.state !== "rendering") return;
+    this.state = "ready";
+    this.notify();
+  }
+
+  /** rendering → failed, for good. Registered aliases stay until destroy. */
   private fail(error: Error): void {
-    this.failure ??= error;
+    if (this.state !== "rendering") return;
+    this.state = "failed";
+    this.failure = error;
+    this.rejectWaiters(error);
+  }
+
+  private rejectWaiters(error: Error): void {
     const waiters = this.waiters;
     this.waiters = [];
     for (const waiter of waiters) waiter.reject(error);
   }
+}
+
+function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+function disposedError(): Error {
+  return new Error("SynthPlugin: plugin is disposed.");
 }
 
 /** Run `check`, prefixing any error it throws with `where`. */

@@ -785,15 +785,134 @@ describe("SynthPlugin review round: failed installs", () => {
     await expect(ready).rejects.toThrow("lowpass");
   });
 
-  it("can install again after a failed install", async () => {
+  it("fails for good: a second install rejects and the failure stays", async () => {
     audio.registerSound.mockImplementationOnce(() => {
       throw new Error("alias already used by a loaded sound");
     });
     const plugin = new SynthPlugin({ sounds: { a: synthPresets.uiClick() } });
     await expect(plugin.install(context)).rejects.toThrow("loaded sound");
+    await expect(plugin.install(context)).rejects.toThrow(/installs once/);
+    expect(plugin.getDiagnostics()).toMatchObject({
+      state: "failed",
+      failure: "alias already used by a loaded sound",
+    });
+    expect(plugin.aliases).toEqual([]);
+  });
+});
+
+describe("SynthPlugin lifecycle (review round 2)", () => {
+  it("registers nothing when a recipe destroys the plugin during a background render", async () => {
+    const ref: { plugin?: SynthPlugin } = {};
+    const killer = defineRecipe("killer", () => {
+      ref.plugin!.onDestroy();
+      return new Float32Array([0.1]);
+    });
+    const plugin = (ref.plugin = new SynthPlugin({
+      startup: "background",
+      recipes: { killer },
+      sounds: { a: killer.sound() },
+    }));
     await plugin.install(context);
-    expect(plugin.aliases).toEqual(["a"]);
-    await expect(plugin.whenReady()).resolves.toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(audio.registerSound).not.toHaveBeenCalled();
+    expect(plugin.aliases).toEqual([]);
+    expect(plugin.getDiagnostics()).toMatchObject({
+      state: "disposed",
+      failure: null,
+    });
+  });
+
+  it("stops an awaited render when a recipe destroys the plugin", async () => {
+    const ref: { plugin?: SynthPlugin } = {};
+    let counted = 0;
+    const killer = defineRecipe("killer", () => {
+      ref.plugin!.onDestroy();
+      return new Float32Array([0.1]);
+    });
+    const counter = defineRecipe("counter", () => {
+      counted++;
+      return new Float32Array([0.1]);
+    });
+    const plugin = (ref.plugin = new SynthPlugin({
+      recipes: { killer, counter },
+      sounds: { a: killer.sound(), b: counter.sound() },
+    }));
+    await expect(plugin.install(context)).rejects.toThrow("disposed");
+    expect(counted).toBe(0);
+    expect(audio.registerSound).not.toHaveBeenCalled();
+    expect(plugin.getDiagnostics().state).toBe("disposed");
+  });
+
+  it("reports no failure after a destroy in either mode", async () => {
+    const awaited = new SynthPlugin({ sounds: { a: synthPresets.uiClick() } });
+    await awaited.install(context);
+    awaited.onDestroy();
+    awaited.onDestroy();
+    expect(awaited.getDiagnostics()).toMatchObject({
+      state: "disposed",
+      failure: null,
+    });
+    const background = new SynthPlugin({
+      startup: "background",
+      sounds: { a: synthPresets.uiClick(), b: synthPresets.uiBlip() },
+    });
+    await background.install(context);
+    background.onDestroy();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(background.getDiagnostics()).toMatchObject({
+      state: "disposed",
+      failure: null,
+    });
+  });
+
+  it("refuses to install a destroyed plugin with the state in the message", async () => {
+    const plugin = new SynthPlugin({ sounds: {} });
+    plugin.onDestroy();
+    await expect(plugin.install(context)).rejects.toThrow(
+      "SynthPlugin.install: the plugin is disposed; a plugin installs once.",
+    );
+  });
+});
+
+describe("SynthPlugin variant seeds (review round 2)", () => {
+  it("wraps variant seeds past uint32 for patches and jingles", () => {
+    expect(
+      () =>
+        new SynthPlugin({
+          sounds: {
+            n: { sound: { wave: "noise", seed: 0xffffffff }, variants: 2 },
+            j: {
+              sound: { notes: [440], voice: { seed: 0xffffffff } },
+              variants: 2,
+            },
+          },
+        }),
+    ).not.toThrow();
+  });
+
+  it.each([
+    [
+      "an instrument",
+      { sound: { instrument: "harp", seed: 1.5 }, variants: 2 },
+    ],
+    ["a recipe", { sound: { recipe: "blip", seed: 2 ** 32 }, variants: 2 }],
+    [
+      "a keymap",
+      {
+        sound: { instrument: "harp", seed: Number.NaN },
+        roots: [60],
+        variants: 2,
+      },
+    ],
+  ])("rejects an invalid base seed on %s with variants", (_kind, entry) => {
+    expect(
+      () =>
+        new SynthPlugin({
+          instruments: { harp },
+          recipes: { blip },
+          sounds: { x: entry as SynthSoundEntry<"harp", "blip"> },
+        }),
+    ).toThrow(/seed must be uint32/);
   });
 });
 

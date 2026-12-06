@@ -1,4 +1,5 @@
 import { isPatchStack, isSynthInstrument, isSynthRecipe } from "./render.js";
+import { offsetSeed } from "./result.js";
 import type { SynthPatch, SynthSound } from "./types.js";
 
 /** Pitch spread `synthVariants` uses when the caller doesn't pick one: ±6%. */
@@ -70,11 +71,14 @@ function shiftSound(
     return {
       ...sound,
       frequency: (sound.frequency ?? 261.625565) * factor,
-      seed: ((sound.seed ?? 1) + seedOffset) >>> 0,
+      seed: offsetSeed("synthVariants", sound.seed ?? 1, seedOffset),
     };
   // A recipe has no pitch to spread: each take is a different seed.
   if (isSynthRecipe(sound))
-    return { ...sound, seed: ((sound.seed ?? 1) + seedOffset) >>> 0 };
+    return {
+      ...sound,
+      seed: offsetSeed("synthVariants", sound.seed ?? 1, seedOffset),
+    };
   if (isPatchStack(sound)) {
     return sound.map((patch) => shiftPatch(patch, factor, seedOffset));
   }
@@ -86,7 +90,10 @@ function shiftSound(
           ? note * factor
           : { ...note, frequency: note.frequency * factor },
       ),
-      voice: { ...sound.voice, seed: (sound.voice?.seed ?? 1) + seedOffset },
+      voice: {
+        ...sound.voice,
+        seed: offsetSeed("synthVariants", sound.voice?.seed ?? 1, seedOffset),
+      },
     };
   }
   return shiftPatch(sound, factor, seedOffset);
@@ -99,7 +106,7 @@ function shiftPatch(
 ): SynthPatch {
   const shifted: SynthPatch = {
     ...patch,
-    seed: (patch.seed ?? 1) + seedOffset,
+    seed: offsetSeed("synthVariants", patch.seed ?? 1, seedOffset),
   };
   // Materialize the default pitch: a tonal patch that leaves `frequency`
   // unset must still land on a different pitch per take.

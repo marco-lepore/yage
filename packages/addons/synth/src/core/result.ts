@@ -51,3 +51,17 @@ export function checkSeed(method: string, seed: number): void {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
     throw new Error(`${method}: seed must be uint32, got ${seed}.`);
 }
+
+/**
+ * @internal A variant's seed: `seed` checked as a uint32, plus `offset`,
+ * wrapped to a uint32. Every variant site goes through here, so a bad base
+ * seed throws instead of wrapping into a valid one.
+ */
+export function offsetSeed(
+  method: string,
+  seed: number,
+  offset: number,
+): number {
+  checkSeed(method, seed);
+  return (seed + offset) >>> 0;
+}

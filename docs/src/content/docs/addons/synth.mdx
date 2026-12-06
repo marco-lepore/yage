@@ -613,6 +613,10 @@ throws there, before the engine starts, rather than during a background
 render. An option that does not apply to an entry, such as `steps` on a
 keymap, throws too.
 
+A plugin installs once. If its install fails, it stays failed: there is no
+second attempt. Destroying the plugin, even from inside a recipe, stops
+rendering, and nothing more is registered.
+
 A failure in the background cannot reject the engine's startup, which has
 already finished. The plugin reports it on the error boundary instead,
 rejects `whenReady` for the aliases that never registered, and stops
@@ -666,7 +670,9 @@ Play the song with a `MusicComponent` once the engine has started.
 needs, so a game gets a room without an audio file. A spec describes the
 room: its length, how fast the low and high frequencies die away, a
 pre-delay and early echoes. Every field has a default, a medium room with a
-1.6 second tail.
+1.6 second tail. At a low sample rate, the default filters come down to fit
+under it, so the default room works at every rate. A filter frequency you set
+yourself must be below half the sample rate.
 
 A convolver can only use an impulse at its audio context's sample rate. The
 plugin entry `{ impulse: spec, seed }` renders at that rate for you, in
