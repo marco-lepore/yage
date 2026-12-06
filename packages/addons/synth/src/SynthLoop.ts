@@ -173,9 +173,10 @@ let nextLoop = 1;
 /**
  * One playing loop: a private child channel with the definition's filter
  * inserts, and its voices looping in it. `set(value)` moves gain, filters,
- * volumes and speeds together. Pausing the parent channel pauses the loop,
- * its fades and its `tick` hook. `stop()` fades out and then removes the
- * channel.
+ * volumes and speeds together. Pausing the parent channel pauses the loop
+ * and its `tick` hook. `stop()` fades out and then removes the channel. When
+ * every voice has ended some other way (such as `stopAll`), the loop removes
+ * itself and counts as stopped.
  */
 export class SynthLoop {
   /** The loop's private channel: play one-shots here to stop them with the loop. */
@@ -191,8 +192,9 @@ export class SynthLoop {
 
   /**
    * Start `definition` on `audio`. Throws for a value out of range, an
-   * unknown parent channel or a voice with no registered sound, before
-   * anything is created.
+   * unknown parent channel, a voice with no registered sound or a
+   * `randomStart` not shorter than its sound, or a filter frequency above
+   * half the audio sample rate, before anything is created.
    */
   constructor(
     private readonly audio: AudioManager,
@@ -200,13 +202,29 @@ export class SynthLoop {
     options: SynthLoopOptions = {},
   ) {
     const value = options.value ?? 0;
-    assertValue("SynthLoop", value);
+    assertLoopValue("SynthLoop", value);
     const parent = definition.channel ?? "sfx";
     if (!audio.getChannelNames().includes(parent))
       throw new Error(`SynthLoop: unknown parent channel "${parent}".`);
-    for (const voice of definition.voices)
-      if (!audio.hasSound(voice.sound))
+    for (const [i, voice] of definition.voices.entries()) {
+      const duration = audio.getSoundDuration(voice.sound);
+      if (duration === undefined)
         throw new Error(`SynthLoop: no sound registered as "${voice.sound}".`);
+      const start = voice.randomStart ?? 0;
+      if (start >= duration)
+        throw new Error(
+          `SynthLoop: voices[${i}].randomStart must be shorter than "${voice.sound}" (${duration} s), got ${start}.`,
+        );
+    }
+    const nyquist = audio.sampleRate / 2;
+    for (const [i, filter] of (definition.filters ?? []).entries())
+      for (const frequency of typeof filter.frequency === "number"
+        ? [filter.frequency]
+        : filter.frequency)
+        if (frequency > nyquist)
+          throw new Error(
+            `SynthLoop: filters[${i}].frequency must be <= ${nyquist} Hz, half the audio sample rate, got ${frequency}.`,
+          );
     this.boundary = options.errorBoundary ?? new ErrorBoundary(new Logger());
     this.current = value;
     const names = audio.getChannelNames();
@@ -228,27 +246,19 @@ export class SynthLoop {
     });
     if (definition.fadeIn > 0)
       audio.setChannelVolume(name, 1, { duration: definition.fadeIn });
-    try {
-      definition.voices.forEach((voice, i) => {
-        const start = voice.randomStart ?? 0;
-        this.voiceHandles.push(
-          audio.play(voice.sound, {
-            channel: name,
-            loop: true,
-            volume: settings.voices[i]!.volume,
-            speed: settings.voices[i]!.speed,
-            pan: voice.pan ?? 0,
-            offset: start > 0 ? audio.random.range(0, start) : 0,
-          }),
-        );
-      });
-    } catch (error) {
-      // A voice the audio manager refused (an offset past the end of its
-      // sound): start nothing, as for the checks above.
-      audio.removeChannel(name);
-      this.removed = true;
-      throw error;
-    }
+    definition.voices.forEach((voice, i) => {
+      const start = voice.randomStart ?? 0;
+      this.voiceHandles.push(
+        audio.play(voice.sound, {
+          channel: name,
+          loop: true,
+          volume: settings.voices[i]!.volume,
+          speed: settings.voices[i]!.speed,
+          pan: voice.pan ?? 0,
+          offset: start > 0 ? audio.random.range(0, start) : 0,
+        }),
+      );
+    });
     this.unsubscribePause = audio.onChannelPause(name, (paused) => {
       this.paused = paused;
     });
@@ -260,7 +270,7 @@ export class SynthLoop {
     return this.current;
   }
 
-  /** True once `stop()` was called. */
+  /** True once `stop()` was called, or once the loop ended some other way. */
   get stopped(): boolean {
     return this.stopping;
   }
@@ -277,19 +287,30 @@ export class SynthLoop {
 
   /**
    * Move every setting to `value` (0–1), ramping over `duration` seconds
-   * (default: the definition's `smoothing`). A stopped loop ignores it.
-   * Throws for a value or duration out of range.
+   * (default: the definition's `smoothing`). Without a `duration`, the
+   * current value changes nothing. A stopped loop ignores it; so does a loop
+   * whose parent channel was removed or whose voices have all ended, which
+   * then counts as stopped. Throws for a value or duration out of range.
    */
-  set(value: number, duration = this.definition.smoothing): void {
-    assertValue("SynthLoop.set", value);
-    if (!Number.isFinite(duration) || duration < 0)
-      throw new Error(
-        `SynthLoop.set: duration must be finite and >= 0, got ${duration}.`,
-      );
+  set(value: number, duration?: number): void {
+    assertLoopValue("SynthLoop.set", value);
+    if (duration !== undefined) assertLoopDuration("SynthLoop.set", duration);
     if (this.stopping) return;
+    if (!this.audio.getChannelNames().includes(this.channel)) {
+      // The audio manager or the parent channel is already gone.
+      this.stopping = true;
+      this.release();
+      return;
+    }
+    if (this.ended()) {
+      this.stopping = true;
+      this.remove();
+      return;
+    }
+    if (duration === undefined && value === this.current) return;
     this.current = value;
     const settings = mapSynthLoop(this.definition, value);
-    const ramp = { duration };
+    const ramp = { duration: duration ?? this.definition.smoothing };
     this.audio.setChannelGain(this.channel, settings.gain, ramp);
     for (const [id, values] of Object.entries(settings.filters))
       this.audio.setInsert(this.channel, id, values, ramp);
@@ -302,8 +323,9 @@ export class SynthLoop {
 
   /**
    * Fade out over `fade` seconds (default: the definition's `fadeOut`), then
-   * remove the loop's channel and everything in it. A pause of the parent
-   * channel holds the fade. A fade of 0 removes it now.
+   * remove the loop's channel and everything in it. A fade of 0, or a stop
+   * while the loop's channel is paused (nothing is audible to fade), removes
+   * it now.
    */
   stop(fade = this.definition.fadeOut): void {
     if (!Number.isFinite(fade) || fade < 0)
@@ -317,7 +339,7 @@ export class SynthLoop {
       this.release();
       return;
     }
-    if (fade === 0) {
+    if (fade === 0 || this.paused) {
       this.remove();
       return;
     }
@@ -327,8 +349,12 @@ export class SynthLoop {
   }
 
   private onTick(now: number): void {
-    if (this.stopping) {
-      if (this.voiceHandles.every((handle) => !handle.playing)) this.remove();
+    if (this.stopping || this.ended()) {
+      // Every voice has ended, by the fade-out or from outside: clean up.
+      if (this.ended()) {
+        this.stopping = true;
+        this.remove();
+      }
       return;
     }
     const tick = this.definition.tick;
@@ -337,6 +363,10 @@ export class SynthLoop {
       () => tick({ loop: this, audio: this.audio, now }),
       { kind: "Synth loop tick", event: this.channel },
     );
+  }
+
+  private ended(): boolean {
+    return this.voiceHandles.every((handle) => !handle.playing);
   }
 
   private remove(): void {
@@ -353,9 +383,18 @@ export class SynthLoop {
   }
 }
 
-function assertValue(where: string, value: number): void {
+/** @internal Throw unless `value` is a loop value from 0 to 1. */
+export function assertLoopValue(where: string, value: number): void {
   if (!Number.isFinite(value) || value < 0 || value > 1)
     throw new Error(
       `${where}: value must be a finite number from 0 to 1, got ${value}.`,
+    );
+}
+
+/** @internal Throw unless `duration` is a ramp length in seconds. */
+export function assertLoopDuration(where: string, duration: number): void {
+  if (!Number.isFinite(duration) || duration < 0)
+    throw new Error(
+      `${where}: duration must be finite and >= 0, got ${duration}.`,
     );
 }

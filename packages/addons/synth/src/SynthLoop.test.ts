@@ -14,7 +14,7 @@ import {
 } from "@yagejs/core";
 import { defineLoop, SynthLoop, type SynthLoopTick } from "./SynthLoop.js";
 import { LoopSound } from "./LoopSound.js";
-import { FakeAudioContext, fakeBuffer } from "./test-audio.js";
+import { FakeAudioContext, fakeBuffer } from "@yagejs/audio/testing";
 
 let context: FakeAudioContext;
 let audio: AudioManager;
@@ -153,7 +153,7 @@ describe("loop lifecycle", () => {
     expect(audio.getDiagnostics().schedulerCount).toBe(0);
   });
 
-  it("pauses with its parent channel: voices, fade and tick hook", () => {
+  it("pauses its voices and tick hook with its parent channel", () => {
     let ticks = 0;
     const loop = new SynthLoop(
       audio,
@@ -168,18 +168,98 @@ describe("loop lifecycle", () => {
     expect(loop.voices[0]!.paused).toBe(true);
     audio.updateSchedule(0.5);
     expect(ticks).toBe(0);
+    audio.resumeChannel("sfx");
+    audio.updateSchedule(0.6);
+    expect(ticks).toBe(1);
+  });
+
+  it("removes itself at once when stopped while its channel is paused", () => {
+    const before = audio.getChannelNames();
+    const loop = new SynthLoop(audio, drill);
+    audio.pauseChannel("sfx");
     context.currentTime = 1;
     loop.stop(0.2);
-    context.currentTime = 10;
-    audio.updateSchedule(10);
-    // The fade waits for the resume.
-    expect(audio.getChannelNames()).toContain(loop.channel);
+    expect(audio.getChannelNames()).toEqual(before);
+    expect(context.filters[0]!.disconnected).toBe(true);
+    expect(loop.voices.every((v) => !v.playing)).toBe(true);
+    expect(audio.getDiagnostics().schedulerCount).toBe(0);
+    const sources = context.sources.length;
+    context.currentTime = 5;
     audio.resumeChannel("sfx");
-    expect(context.sources.at(-1)!.stopTime).toBeCloseTo(10.2, 9);
-    context.currentTime = 10.2;
-    endSources();
-    audio.updateSchedule(10.2);
+    expect(context.sources).toHaveLength(sources);
+    expect(audio.getDiagnostics().activeVoices).toBe(0);
+  });
+
+  it("stops and removes itself once every voice ended from outside", () => {
+    const before = audio.getChannelNames();
+    const loop = new SynthLoop(audio, drill);
+    audio.stopAll();
+    audio.updateSchedule(0.1);
+    expect(loop.stopped).toBe(true);
+    expect(audio.getChannelNames()).toEqual(before);
+    expect(audio.getDiagnostics().schedulerCount).toBe(0);
+    loop.set(1);
+    expect(loop.value).toBe(0);
+  });
+
+  it("notices ended voices on set before the next tick", () => {
+    const before = audio.getChannelNames();
+    const loop = new SynthLoop(audio, drill);
+    audio.stopAll();
+    loop.set(1);
+    expect(loop.stopped).toBe(true);
+    expect(loop.value).toBe(0);
+    expect(audio.getChannelNames()).toEqual(before);
+  });
+
+  it("does not recreate its channel when set after the parent channel is gone", () => {
+    audio.createChannel("world");
+    const loop = new SynthLoop(
+      audio,
+      defineLoop({ channel: "world", voices: [{ sound: "bed" }] }),
+    );
+    audio.removeChannel("world");
+    loop.set(0.5);
     expect(audio.getChannelNames()).not.toContain(loop.channel);
+    expect(loop.stopped).toBe(true);
+    expect(audio.getDiagnostics().schedulerCount).toBe(0);
+  });
+
+  it("changes nothing when set to its current value without a duration", () => {
+    const loop = new SynthLoop(audio, drill, { value: 0.5 });
+    const events = context.filters[0]!.frequency.events.length;
+    loop.set(0.5);
+    expect(context.filters[0]!.frequency.events).toHaveLength(events);
+    loop.set(0.5, 0.2);
+    expect(context.filters[0]!.frequency.events.length).toBeGreaterThan(events);
+  });
+
+  it("checks randomStart against the sound's length and filters against the sample rate", () => {
+    const channels = audio.getChannelNames();
+    expect(
+      () =>
+        new SynthLoop(
+          audio,
+          defineLoop({ voices: [{ sound: "hum", randomStart: 2 }] }),
+        ),
+    ).toThrow(
+      'SynthLoop: voices[0].randomStart must be shorter than "hum" (2 s), got 2.',
+    );
+    expect(
+      () =>
+        new SynthLoop(
+          audio,
+          defineLoop({
+            voices: [{ sound: "bed" }],
+            filters: [{ id: "air", kind: "highpass", frequency: [100, 23000] }],
+          }),
+        ),
+    ).toThrow(
+      "SynthLoop: filters[0].frequency must be <= 22050 Hz, half the audio sample rate, got 23000.",
+    );
+    expect(audio.getChannelNames()).toEqual(channels);
+    expect(context.sources).toHaveLength(0);
+    expect(context.filters).toHaveLength(0);
   });
 
   it("checks the definition, the value and the sounds before creating anything", () => {
@@ -232,6 +312,19 @@ describe("LoopSound", () => {
     endSources();
     audio.updateSchedule(0.1);
     expect(audio.getChannelNames()).not.toContain(loop.channel);
+  });
+
+  it("checks a ramp duration before keeping a value", () => {
+    const { entity, context: engine } = createMockEntity();
+    engine.register(AudioManagerKey, audio);
+    const sound = entity.add(new LoopSound(drill, { value: 0.2 }));
+    expect(() => sound.set(0.9, Number.NaN)).toThrow(
+      "LoopSound.set: duration must be finite and >= 0, got NaN.",
+    );
+    expect(sound.value).toBe(0.2);
+    sound.enabled = false;
+    expect(() => sound.set(0.9, -1)).toThrow("LoopSound.set: duration");
+    expect(sound.value).toBe(0.2);
   });
 
   it("fades out when disabled and starts again from its value", () => {

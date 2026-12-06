@@ -741,6 +741,8 @@ metadata with the buffer. The loop points become the sustain loop that
 `loop: true` plays. `rootNote` is the MIDI pitch the recording sounds at its
 original rate. The [music addon](/addons/music/) transposes notes against it.
 `audio.getSoundMetadata(ref)` returns a copy of both.
+`audio.getSoundDuration(ref)` returns the sound's length in seconds, or
+`undefined` when nothing is registered under the alias.
 `sound(path, { loopStart, loopEnd, rootNote })` sets the same metadata for a
 recorded file. Handles for one file must agree on their metadata.
 

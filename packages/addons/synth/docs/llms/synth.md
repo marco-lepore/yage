@@ -548,48 +548,69 @@ class Drill extends Entity {
 
 ```ts
 import type { AudioManager, FilterKind, SoundHandle } from "@yagejs/audio";
-import type { ErrorBoundary } from "@yagejs/core";
-import type { SynthLoopRange, SynthLoopSettings } from "@yagejs-addons/synth";
+import type { Component, ErrorBoundary } from "@yagejs/core";
 
-type Range = SynthLoopRange; // number | readonly [at0, at1]
-interface Spec {
-  channel?: string; // parent channel, must exist; default "sfx"
-  gain?: Range; // loop channel gain, 0–16, linear; default 1
-  filters?: readonly {
-    id: string; // unique in the loop
-    kind: FilterKind;
-    frequency: Range; // Hz, > 0, log scale
-    q?: Range; // 0.0001–1000, linear
-    gainDb?: Range; // −40–40, linear
-  }[];
-  voices: readonly {
-    sound: string; // registered alias: noise bed or seamless tone
-    volume?: Range; // 0–1, linear; default 1
-    speed?: Range; // > 0, log scale; default 1
-    pan?: number; // −1–1
-    randomStart?: number; // s: random start offset up to this (from audio.random); < sound length
-  }[]; // at least one
-  smoothing?: number; // s each set() ramps over, default 0.06
-  fadeIn?: number; // s, default 0.05
-  fadeOut?: number; // s, stop() default, default 0.1
-  tick?: (tick: { loop: SynthLoop; audio: AudioManager; now: number }) => void;
+type SynthLoopRange = number | readonly [number, number]; // [at value 0, at value 1]
+interface SynthLoopFilter {
+  id: string; // unique in the loop
+  kind: FilterKind;
+  frequency: SynthLoopRange; // Hz, > 0, log scale; <= audio.sampleRate / 2 at start
+  q?: SynthLoopRange; // 0.0001–1000, linear
+  gainDb?: SynthLoopRange; // −40–40, linear
 }
+interface SynthLoopVoice {
+  sound: string; // registered alias: noise bed or seamless tone
+  volume?: SynthLoopRange; // 0–1, linear; default 1
+  speed?: SynthLoopRange; // > 0, log scale; default 1
+  pan?: number; // −1–1
+  randomStart?: number; // s: random start offset up to this (audio.random); < the sound's length
+}
+interface SynthLoopTick {
+  loop: SynthLoop;
+  audio: AudioManager;
+  now: number;
+}
+interface SynthLoopSpec {
+  channel?: string; // parent channel, must exist at start; default "sfx"
+  gain?: SynthLoopRange; // loop channel gain, 0–16, linear; default 1
+  filters?: readonly SynthLoopFilter[];
+  voices: readonly SynthLoopVoice[]; // at least one
+  smoothing?: number; // s each set() ramps over, 0–10, default 0.06
+  fadeIn?: number; // s, 0–60, default 0.05
+  fadeOut?: number; // s, stop() default, 0–60, default 0.1
+  tick?: (tick: SynthLoopTick) => void;
+}
+interface SynthLoopDefinition extends SynthLoopSpec {
+  readonly smoothing: number;
+  readonly fadeIn: number;
+  readonly fadeOut: number;
+}
+interface SynthLoopSettings {
+  gain: number;
+  filters: Record<string, { frequency: number; q?: number; gainDb?: number }>;
+  voices: { volume: number; speed: number }[];
+}
+declare function defineLoop(spec: SynthLoopSpec): SynthLoopDefinition;
+declare function mapSynthLoop(
+  definition: SynthLoopDefinition,
+  value: number,
+): SynthLoopSettings;
 declare class SynthLoop {
   constructor(
     audio: AudioManager,
-    definition: Spec,
+    definition: SynthLoopDefinition,
     options?: { value?: number; errorBoundary?: ErrorBoundary },
   );
   readonly channel: string; // private channel, e.g. "synth-loop-3"
   readonly value: number;
   readonly stopped: boolean;
   readonly voices: readonly SoundHandle[];
-  set(value: number, duration?: number): void; // ignored once stopped
-  stop(fade?: number): void; // fade, then remove the channel; 0 = now
+  set(value: number, duration?: number): void;
+  stop(fade?: number): void;
   settingsAt(value: number): SynthLoopSettings;
 }
-declare class LoopSoundShape {
-  constructor(definition: Spec, options?: { value?: number });
+declare class LoopSound extends Component {
+  constructor(definition: SynthLoopDefinition, options?: { value?: number });
   readonly loop: SynthLoop | undefined; // undefined while disabled
   readonly value: number;
   set(value: number, duration?: number): void; // kept while disabled
@@ -600,15 +621,26 @@ declare class LoopSoundShape {
   destroy; enabling again starts a new loop from the kept value.
 - `stop(fade)` fades the channel and stops everything in it at the end of
   the fade, then removes the channel, its inserts and the scheduler hook on
-  the next audio tick. One-shots played on `loop.channel` go with it.
-- Pausing the parent channel pauses the voices, holds the fade, and skips
-  `tick`. `tick` runs on the audio scheduler (every ~25 ms while audio is
-  unlocked), through `ErrorBoundary.wrapCallback` (kind `Synth loop tick`); a
-  throw is recorded and rethrown, and the next tick calls it again.
-- `defineLoop`, `new SynthLoop` and `set` throw an authored error before
-  anything is created or changed: a field out of range, a value outside 0–1,
-  an unknown parent channel, an alias with no registered sound.
-- `mapSynthLoop(definition, value)` is the pure mapping, for tests.
+  the next audio tick. One-shots played on `loop.channel` go with it. A fade
+  of 0, or a stop while the loop's channel is paused, removes it at once.
+- `set(value)` without `duration` does nothing when `value` equals the
+  current value. It does nothing on a stopped loop. When the parent channel
+  was removed, or every voice ended from outside (`stopAll`, `stopChannel`),
+  the loop removes what is left, `stopped` turns true, and `set` does nothing;
+  a scheduler tick notices ended voices too.
+- Pausing the parent channel pauses the voices and skips `tick`. `tick` runs
+  on the audio scheduler (every ~25 ms while audio is unlocked), through
+  `ErrorBoundary.wrapCallback` (kind `Synth loop tick`); a throw is recorded
+  and rethrown, and the next tick calls it again.
+- Authored errors, each before anything is created or changed: `defineLoop`
+  for a field out of range; `new SynthLoop` for a value outside 0–1, an
+  unknown parent channel, an alias with no registered sound, a `randomStart`
+  not shorter than its sound (`audio.getSoundDuration`), or a filter
+  frequency above `audio.sampleRate / 2`; `set` and `LoopSound.set` for a
+  value outside 0–1 or a negative or non-finite duration; `stop` for a
+  negative or non-finite fade.
+- `mapSynthLoop(definition, value)` returns the settings at a value without
+  audio.
 
 ## Save
 

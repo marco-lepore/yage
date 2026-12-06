@@ -1,6 +1,11 @@
 import { Component, ErrorBoundaryKey } from "@yagejs/core";
 import { AudioManagerKey } from "@yagejs/audio";
-import { SynthLoop, type SynthLoopDefinition } from "./SynthLoop.js";
+import {
+  assertLoopDuration,
+  assertLoopValue,
+  SynthLoop,
+  type SynthLoopDefinition,
+} from "./SynthLoop.js";
 
 /** Options for `LoopSound`. */
 export interface LoopSoundOptions {
@@ -23,7 +28,7 @@ export class LoopSound extends Component {
   ) {
     super();
     const value = options.value ?? 0;
-    assertValue("LoopSound", value);
+    assertLoopValue("LoopSound", value);
     this.current = value;
   }
 
@@ -42,7 +47,8 @@ export class LoopSound extends Component {
    * the loop's `smoothing`). Kept while disabled.
    */
   set(value: number, duration?: number): void {
-    assertValue("LoopSound.set", value);
+    assertLoopValue("LoopSound.set", value);
+    if (duration !== undefined) assertLoopDuration("LoopSound.set", duration);
     this.current = value;
     this.playing?.set(value, duration);
   }
@@ -65,11 +71,4 @@ export class LoopSound extends Component {
     this.playing?.stop();
     this.playing = undefined;
   }
-}
-
-function assertValue(where: string, value: number): void {
-  if (!Number.isFinite(value) || value < 0 || value > 1)
-    throw new Error(
-      `${where}: value must be a finite number from 0 to 1, got ${value}.`,
-    );
 }
