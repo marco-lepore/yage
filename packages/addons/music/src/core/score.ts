@@ -83,7 +83,7 @@ function validateSwing(
     throw new Error(`${name}: ${what} must contain whole subdivision pairs.`);
   return { subdivision: swing.subdivision, amount: swing.amount };
 }
-function validateNote(name: string, note: MusicNote): void {
+export function validateNote(name: string, note: MusicNote): void {
   if (note.note !== undefined) finite(`${name}.note`, note.note, 0, 127);
   finite(`${name}.duration`, note.duration ?? 1, 1 / 128, 1024);
   finite(`${name}.velocity`, note.velocity ?? 1, 0, 1);
@@ -104,13 +104,70 @@ function validateLayer(name: string, layer: MusicLayer): MusicLayer {
         `${name}: parameterRange requires a parameter and low < high.`,
       );
   }
-  return {
-    ...(layer.gain === undefined ? {} : { gain: layer.gain }),
-    ...(layer.parameter === undefined ? {} : { parameter: layer.parameter }),
-    ...(layer.parameterRange
-      ? { parameterRange: [...layer.parameterRange] as [number, number] }
-      : {}),
-  };
+  if ((layer.on === undefined) !== (layer.off === undefined))
+    throw new Error(`${name}: on and off must be set together.`);
+  if (layer.on !== undefined && layer.off !== undefined) {
+    if (!layer.parameter)
+      throw new Error(`${name}: on and off require a parameter.`);
+    finite(`${name}.on`, layer.on, 0, 1);
+    finite(`${name}.off`, layer.off, 0, layer.on);
+  }
+  if (layer.fadeIn !== undefined) finite(`${name}.fadeIn`, layer.fadeIn, 0, 64);
+  if (layer.fadeOut !== undefined)
+    finite(`${name}.fadeOut`, layer.fadeOut, 0, 64);
+  if (
+    layer.move !== undefined &&
+    layer.move !== "beat" &&
+    layer.move !== "fade"
+  )
+    throw new Error(
+      `${name}.move: expected "beat" or "fade", got ${String(layer.move)}.`,
+    );
+  const copy: MusicLayer = {};
+  for (const key of [
+    "gain",
+    "parameter",
+    "on",
+    "off",
+    "fadeIn",
+    "fadeOut",
+  ] as const)
+    if (layer[key] !== undefined) Object.assign(copy, { [key]: layer[key] });
+  if (layer.move !== undefined) copy.move = layer.move;
+  if (layer.parameterRange)
+    copy.parameterRange = [...layer.parameterRange] as [number, number];
+  return copy;
+}
+/**
+ * Whether a layer changes on beats (hysteresis, fades or a move style) rather
+ * than following its parameter continuously.
+ */
+export function musicLayerQuantized(layer: MusicLayer): boolean {
+  return (
+    layer.on !== undefined ||
+    layer.fadeIn !== undefined ||
+    layer.fadeOut !== undefined ||
+    layer.move !== undefined
+  );
+}
+/**
+ * Whether a quantized layer plays after reading `value`: it comes in at `on`
+ * and leaves only below `off`. Without thresholds it plays while its linear
+ * gain is above zero.
+ */
+export function musicLayerActive(
+  layer: MusicLayer,
+  value: number,
+  active: boolean,
+): boolean {
+  if (layer.on !== undefined && layer.off !== undefined)
+    return active ? value >= layer.off : value >= layer.on;
+  return musicLayerGain(layer, { [layer.parameter ?? ""]: value }) > 0;
+}
+/** A quantized layer's gain for `value` while it plays. */
+export function musicLayerLevel(layer: MusicLayer, value: number): number {
+  if (layer.on !== undefined && !layer.parameterRange) return layer.gain ?? 1;
+  return musicLayerGain(layer, { [layer.parameter ?? ""]: value });
 }
 function compileVoicing(
   name: string,
@@ -131,7 +188,7 @@ function compileVoicing(
     humanize: voicing.humanize ?? 1,
   };
 }
-function compileInstrument(
+export function compileInstrument(
   name: string,
   instrument: MusicInstrument,
 ): CompiledInstrument {
@@ -150,7 +207,7 @@ function compileInstrument(
     pitched: instrument.pitched ?? true,
   };
 }
-function validateHarmony(
+export function validateHarmony(
   name: string,
   harmony: readonly MusicHarmony[] | undefined,
   beats: number,
@@ -164,7 +221,22 @@ function validateHarmony(
           `${name}: chord must be non-empty and before ${what} end.`,
         );
       for (const note of point.chord) finite(`${name}.chord`, note, 0, 127);
-      return { beat: point.beat, chord: [...point.chord] };
+      for (const field of ["root", "key"] as const) {
+        const value = point[field];
+        if (
+          value !== undefined &&
+          (!Number.isInteger(value) || value < 0 || value > 11)
+        )
+          throw new Error(
+            `${name}.${field}: expected a pitch class 0..11, got ${value}.`,
+          );
+      }
+      return {
+        beat: point.beat,
+        chord: [...point.chord],
+        ...(point.root === undefined ? {} : { root: point.root }),
+        ...(point.key === undefined ? {} : { key: point.key }),
+      };
     })
     .sort((a, b) => a.beat - b.beat);
 }

@@ -2,7 +2,10 @@ import { Component, ErrorBoundaryKey } from "@yagejs/core";
 import { AudioManagerKey } from "@yagejs/audio";
 import { MusicPlayer } from "./MusicPlayer.js";
 import type { MusicOptions, MusicSong } from "./core/types.js";
-/** Owns music for an entity. Scene pause leaves the audio clock running; disable/destroy stops it. */
+/**
+ * Owns music for an entity. Scene pause leaves the audio clock running;
+ * disable and destroy stop the song and its phrases.
+ */
 export class MusicComponent extends Component {
   private transport: MusicPlayer | undefined;
   constructor(
@@ -30,6 +33,7 @@ export class MusicComponent extends Component {
   }
   onDisable(): void {
     this.player.stop();
+    this.player.stopPhrases();
   }
   onDestroy(): void {
     // Absent when onAdd threw; the entity still destroys the component.

@@ -34,8 +34,9 @@ music.player.setParameter("intensity", 0.8);
 Sources must exist before playback. Unknown aliases, parameters and invalid
 numeric inputs throw before replacing playback. `MusicComponent.player` is
 available after attachment. A configured song starts on enable, stops on
-disable, and restarts from beat zero when enabled again. Destroy disposes the
-player, child channels, booked voices and scheduler subscription.
+disable (with the player's phrases), and restarts from beat zero when enabled
+again. Destroy disposes the player, child channels, booked voices, phrases and
+scheduler subscription.
 
 ## Pattern songs (`MusicPatternSong`)
 
@@ -48,17 +49,19 @@ player, child channels, booked voices and scheduler subscription.
   Delay the second subdivision by amount × subdivision. Eighth swing uses 0.5;
   amount 1/3 gives 2:1. Pattern length must contain whole subdivision pairs.
 - Track: source, notes, rootNote (default: the sound's registered root note
-  from `getSoundMetadata`, else MIDI 60), gain (1), parameter?,
-  parameterRange? ([0,1]), plus the voicing fields below. The parameter maps
-  linearly from silence to track gain, clamped at its endpoints. Each track is
-  one layer: a child channel of the song.
+  from `getSoundMetadata`, else MIDI 60), plus the layer fields (gain,
+  parameter, parameterRange, on/off, fadeIn/fadeOut, move; see `MusicLayer`)
+  and the voicing fields below. Each track is one layer: a child channel of
+  the song.
 - Note (`MusicNote`): beat, optional MIDI note (omit for original sample rate),
   duration (1), velocity (0–1, default 1), bend (semitones -48–48, default 0),
   bendTime (quarter beats, default the duration). A bend ramps the playback
   rate from the note start. `sustain` loops the source's registered region
   until release; otherwise a short recording may finish before the authored
   duration.
-- Harmony entries: beat and chord (MIDI pitches); first entry must start at 0.
+- Harmony entries (`MusicHarmony`): beat, chord (MIDI pitches), root? (pitch
+  class 0–11, default the lowest chord tone's), key? (pitch class 0–11; holds
+  until a later entry sets another). First entry must start at 0.
   Harmony repeats with the pattern. It affects harmony-following cues, not
   track note pitches.
 
@@ -154,9 +157,9 @@ console.log(plan.notes.length, plan.duration);
   to choose one, as a drum kit), plus voicing fields. A note plays the sample
   whose root is nearest its pitch (the first on a tie; without a pitch, the
   first sample's root). Samples sharing that root take turns in order.
-- `MusicLayer`: gain (0–1), parameter?, parameterRange?, as a track's layer.
-  Every instrument has a layer of its own name; a `layers` entry with that name
-  configures it. Each layer is a child channel of the song.
+- `MusicLayer`: see "Layers" below. Every instrument has a layer of its own
+  name; a `layers` entry with that name configures it. Each layer is a child
+  channel of the song.
 - `MusicBar`: bpm? (20–400, default the song's), swing?, harmony? (chords that
   start in this bar; beats from the bar start; without one the previous chord
   holds), notes (`MusicBarNote`: a `MusicNote` with beat 0 ≤ beat < beats per
@@ -195,6 +198,79 @@ without it unset roots count as 60). Returns `{ bars, notes, duration }`:
   same seed, humanize, humanizeVelocity and constant parameters books these
   notes at `at + time`, with the same volume, rate, release and bend.
 
+## Layers (`MusicLayer`, also the fields of a track)
+
+- gain (0–1, 1), parameter?, parameterRange? ([0,1]). With only these, the
+  gain follows the parameter at once and linearly, clamped at the range
+  endpoints, including notes already booked.
+- on/off (0–1, off ≤ on, together, need a parameter): hysteresis. A silent
+  layer comes in when the parameter reaches `on`; a playing one leaves only
+  when it falls below `off`, so a value hovering at a threshold never
+  flickers. While playing it is at `gain`, or along `parameterRange` when set.
+- fadeIn (beats 0–64, 1), fadeOut (beats 0–64, default two bars), move
+  (`"beat" | "fade"`, default `"fade"`).
+- Any of on/off/fadeIn/fadeOut/move makes the layer change on beats: each
+  beat line of the song reads the parameter at that beat and starts the
+  change there. Such a layer starts silent; beat 0 reads the parameter at the
+  song's start (`on` applies) and sets the layer at once, so a song queued by
+  `transition` is judged from its own start. Coming in takes `fadeIn` beats,
+  leaving takes `fadeOut`. A
+  move between two audible gains takes one beat with `"beat"`, or `fadeIn`
+  (rise) / `fadeOut` (fall) with `"fade"`. Beats already inside the
+  lookahead have been read, so a `setParameter` lands on the first beat after
+  it. Beat lines count whole quarter notes from the song start, as
+  `quantize(1)` does, not from each bar start: in 7/8 (3.5 beats a bar) every
+  other bar starts halfway between two beat lines, and its downbeat is not
+  one.
+
+## Phrases
+
+`phrase(notes, options?): MusicPhrase` plays a stinger or fill on the song's
+grid, at the song's tempo, through the song's or its own instruments.
+
+```ts yage-context="component"
+import { MusicComponent } from "@yagejs-addons/music";
+const music = this.entity.get(MusicComponent).player;
+music.phrase(
+  (harmony) =>
+    harmony.chord.map((note, i) => ({
+      beat: i / 2,
+      instrument: "bell",
+      note: note + 12,
+      duration: 0.5,
+    })),
+  {
+    grid: 4,
+    instruments: { bell: { samples: [{ source: "bell", rootNote: 72 }] } },
+    duck: { amountDb: -6, release: 0.5 },
+  },
+);
+```
+
+- `notes`: `MusicBarNote[]` (beats from the phrase start, 0–1024; `layer` is
+  ignored) or `(harmony: MusicChordState, secondsPerBeat) => MusicBarNote[]`.
+  `MusicChordState` is `{ chord, root, key }` at the phrase start (chord MIDI
+  pitches, root and key pitch classes or null).
+- Options: grid (quarter beats of the song, 1), channel (default the player's
+  channel; must exist), instruments (default the instruments of the song playing at the phrase start, not one queued by `transition`; a pattern song's tracks
+  are its instruments), bpm (with no song, 20–400, default 120), harmony (with
+  no song: `{ chord, root?, key? }`), duck `{ amountDb, attack?, release?,
+target? }`.
+- With a song: starts on the next grid line beyond the lookahead; the tempo
+  and harmony are that bar's. When that bar is not arranged yet (a grid line
+  further ahead than the lookahead), they are the estimate the queries give:
+  the last arranged bar's tempo and chord. With no song: starts after the lookahead at `bpm`, over
+  `harmony`.
+- `duck` calls `audio.duck` on the playing song's channel (or `target`) from
+  the phrase start, held for its length; with no song and no target it does
+  nothing.
+- Notes are booked at once. Returns `{ at, duration, stop() }`; `duration`
+  runs to the end of the last release. Phrases do not stop with the song
+  (`stop()`, `transition`); `stopPhrases()` and `dispose()` stop them, and
+  `MusicComponent` stops them on disable and destroy. Throws while paused, for an unknown instrument, a
+  missing sound (also one of the song's instruments removed since `play`) or
+  invalid notes and options, before booking anything.
+
 ## Player controls
 
 `new MusicPlayer(audio, options?)` can also be owned directly. Options: channel
@@ -223,13 +299,22 @@ No separate audio context, timer or music service is created.
   future cue time. Cue belongs to that song and stops with it.
 - `pause()` cancels sounding/booked notes and holds the beat. `resume()` resumes
   with the next note; it does not reconstruct notes that were already sounding.
-  Cue and transition reject while paused. `stop()` clears playback and pending
-  intent and keeps an explicit pause.
-- `position(time?)`: beat, zero-based bar, beatInBar, beatsPerBar, phase, bpm
-  (of the current bar), or null before start. `harmonyAt(time?)` gives MIDI chord tones. `quantize(grid?, time?)`
-  returns an absolute audio time. These queries never call `arrange`; past the booked
-  window they are estimates at the last arranged tempo. `time` must be finite and
-  at least 0, and `grid` finite and from 1/128 to 1024; otherwise they throw.
+  Cue and transition reject while paused. `stop()` clears the song's playback
+  and pending intent, leaves phrases sounding and keeps an explicit pause.
+  `stopPhrases()` stops every phrase.
+- `position(time?, { audible? }?)`: beat, zero-based bar, beatInBar,
+  beatsPerBar, phase, bpm (of the current bar), or null before start.
+  `audible: true` reads `audio.outputLatency` seconds earlier, also while
+  paused and just after a transition (an ended song stays readable for the
+  latency): the beat the player hears, for visuals on the beat.
+  `harmonyAt(time?)` gives MIDI chord tones. `keyAt(time?)` gives the key
+  pitch class (0–11) set by the latest harmony entry with a `key`, or null.
+  `quantize(grid?, time?)` returns an absolute audio time. These queries never
+  call `arrange`; past the booked window they are estimates at the last
+  arranged tempo, chord and key. They are read-only and unguarded: a time or
+  grid that is not finite (or a grid of 0 or less) gives an undefined result,
+  without a throw. `cue`, `transition`, `phrase` and `play` validate their
+  times and grids and throw.
 - `getDiagnostics()`: state, song, position, parameters, scheduledNotes,
   droppedNotes, transitions. Seeded jitter stays reproducible after missed notes.
 
