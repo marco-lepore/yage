@@ -467,15 +467,26 @@ export class MusicPlayer {
       (source) => this.audio.getSoundMetadata(source)?.rootNote,
     );
     const channel = options.channel ?? this.options.channel ?? "music";
+    // Voice every note and check its sample before booking any, so a sound
+    // removed since the song started fails the whole phrase up front.
+    const voicedNotes = [...list]
+      .sort((a, b) => a.beat - b.beat)
+      .map((note) =>
+        voicer.voice(
+          note,
+          at + note.beat * secondsPerBeat,
+          secondsPerBeat,
+          note.velocity ?? 1,
+        ),
+      );
+    for (const voiced of voicedNotes)
+      if (!this.audio.hasSound(voiced.source))
+        throw new Error(
+          `${method} ${voiced.instrument}: missing sound "${typeof voiced.source === "string" ? voiced.source : voiced.source.path}".`,
+        );
     const handles: SoundHandle[] = [];
     let end = at;
-    for (const note of [...list].sort((a, b) => a.beat - b.beat)) {
-      const voiced = voicer.voice(
-        note,
-        at + note.beat * secondsPerBeat,
-        secondsPerBeat,
-        note.velocity ?? 1,
-      );
+    for (const voiced of voicedNotes) {
       const handle = this.audio.play(voiced.source, {
         channel,
         at: voiced.time,
@@ -646,10 +657,10 @@ export class MusicPlayer {
       layers[name] = id;
       let volume = musicLayerGain(layer, values);
       if (musicLayerQuantized(layer)) {
-        const value = values[layer.parameter ?? ""] ?? 0;
-        const active = musicLayerActive(layer, value, false);
-        volume = active ? musicLayerLevel(layer, value) : 0;
-        quantized[name] = { active, level: volume };
+        // Silent until beat 0 reads the parameter at the song's start: a
+        // queued song judges its layers from then, not from now.
+        volume = 0;
+        quantized[name] = { active: false, level: 0 };
       }
       this.audio.createChannel(id, { parent: channel, volume });
       if (!quantized[name]) this.applyParameter(id, layer);
@@ -836,12 +847,15 @@ export class MusicPlayer {
         const level = active ? musicLayerLevel(layer, value) : 0;
         state.active = active;
         if (Math.abs(level - state.level) < 1e-6) continue;
+        // Beat 0 sets where the song starts, without a fade.
         const beats =
-          layer.move === "beat" && level > 0 && state.level > 0
-            ? 1
-            : level > state.level
-              ? (layer.fadeIn ?? 1)
-              : (layer.fadeOut ?? 2 * bar.beatsPerBar);
+          session.layerBeat === 0
+            ? 0
+            : layer.move === "beat" && level > 0 && state.level > 0
+              ? 1
+              : level > state.level
+                ? (layer.fadeIn ?? 1)
+                : (layer.fadeOut ?? 2 * bar.beatsPerBar);
         this.audio.setChannelVolume(session.layers[name]!, level, {
           at: Math.max(now, time),
           duration: beats * secondsPerBeat,

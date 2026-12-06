@@ -850,6 +850,8 @@ it("moves an audible layer over one beat with move: beat", () => {
       .filter((c) => c.name === strings)
       .map((c) => [c.value, c.at, c.duration]),
   ).toEqual([
+    // Beat 0 reads danger 1 at the song's start and sets the layer at once.
+    [1, 0, 0],
     [0.5, 0.5, 0.5],
     // Silence is a fade out: two bars of 4/4 at 120 bpm.
     [0, 1, 4],
@@ -1097,4 +1099,58 @@ it("answers the audible position just after a cut transition", () => {
   audio.tick(1.61);
   expect(p.position(1.65, { audible: true })!.beat).toBeCloseTo(0.1);
   expect(audio.channels.size).toBe(3);
+});
+it("judges a queued song's thresholds from its own first beat", () => {
+  const p = new MusicPlayer(audio.asManager(), {
+    parameters: { danger: 0.8 },
+  });
+  const threshold = {
+    strings: { parameter: "danger", on: 0.6, off: 0.4 },
+  };
+  p.play(layered(threshold), { at: 0 });
+  audio.tick(0);
+  audio.currentTime = 0.3;
+  // Queued while danger is 0.8; lowered to 0.5 before the song starts at 2 s.
+  const at = p.transition({ ...layered(threshold), id: "next" });
+  expect(at).toBe(2);
+  const next = [...audio.channels.keys()].at(-1)!;
+  expect(next.endsWith("/strings")).toBe(true);
+  audio.currentTime = 1;
+  p.setParameter("danger", 0.5, { duration: 0 });
+  for (let t = 1; t < 3; t += 0.025) audio.tick(t);
+  // 0.5 is below `on` for a layer that starts silent: it stays out.
+  expect(audio.timelines.get(next)!.valueAt(2.5)).toBe(0);
+  expect(
+    audio.volumeCalls.filter((c) => c.name === next && c.value > 0),
+  ).toEqual([]);
+});
+it("fails a phrase whose inherited sound is gone before booking any note", () => {
+  const p = new MusicPlayer(audio.asManager());
+  p.play(
+    {
+      instruments: {
+        piano: {
+          samples: [
+            { source: "keys", rootNote: 60 },
+            { source: "keys-high", rootNote: 72 },
+          ],
+        },
+      },
+      arrange: () => ({ notes: [] }),
+    },
+    { at: 0 },
+  );
+  audio.tick(0);
+  const before = audio.notes.length;
+  const hasSound = audio.hasSound.bind(audio);
+  audio.hasSound = (source) => source !== "keys-high" && hasSound(source);
+  expect(() =>
+    p.phrase([
+      { beat: 0, instrument: "piano", note: 60 },
+      { beat: 1, instrument: "piano", note: 72 },
+    ]),
+  ).toThrow('MusicPlayer.phrase piano: missing sound "keys-high"');
+  expect(audio.notes).toHaveLength(before);
+  p.dispose();
+  expect(audio.notes).toHaveLength(before);
 });

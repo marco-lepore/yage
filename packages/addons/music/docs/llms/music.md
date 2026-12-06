@@ -211,7 +211,10 @@ without it unset roots count as 60). Returns `{ bars, notes, duration }`:
   (`"beat" | "fade"`, default `"fade"`).
 - Any of on/off/fadeIn/fadeOut/move makes the layer change on beats: each
   beat line of the song reads the parameter at that beat and starts the
-  change there. Coming in takes `fadeIn` beats, leaving takes `fadeOut`. A
+  change there. Such a layer starts silent; beat 0 reads the parameter at the
+  song's start (`on` applies) and sets the layer at once, so a song queued by
+  `transition` is judged from its own start. Coming in takes `fadeIn` beats,
+  leaving takes `fadeOut`. A
   move between two audible gains takes one beat with `"beat"`, or `fadeIn`
   (rise) / `fadeOut` (fall) with `"fade"`. Beats already inside the
   lookahead have been read, so a `setParameter` lands on the first beat after
@@ -265,7 +268,8 @@ target? }`.
   runs to the end of the last release. Phrases do not stop with the song
   (`stop()`, `transition`); `stopPhrases()` and `dispose()` stop them, and
   `MusicComponent` stops them on disable and destroy. Throws while paused, for an unknown instrument, a
-  missing sound or invalid notes and options, before booking anything.
+  missing sound (also one of the song's instruments removed since `play`) or
+  invalid notes and options, before booking anything.
 
 ## Player controls
 

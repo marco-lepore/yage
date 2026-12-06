@@ -235,7 +235,9 @@ playing layer's gain follows the range.
 bed that steps back when danger rises. `"beat"` moves it over one beat.
 `"fade"` (the default) moves it like a fade: up over `fadeIn`, down over
 `fadeOut`. A layer with only `move`, `fadeIn` or `fadeOut` also changes on
-beats, and plays while its gain is above zero.
+beats, and plays while its gain is above zero. Such a layer starts silent, and the song's first beat sets it from the
+parameter at that moment, so a song that `transition` queues is judged when it
+starts.
 
 ### Phrases
 
