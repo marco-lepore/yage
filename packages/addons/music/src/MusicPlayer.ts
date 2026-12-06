@@ -195,7 +195,14 @@ export class MusicPlayer {
     const effectiveAt = at - (this.audio.currentTime - this.controlTime);
     const timeline = this.parameters.get(name) ?? new AudioTimeline(0);
     timeline.set(value, effectiveAt, duration);
-    timeline.prune(this.controlTime);
+    // Keep the history a bar not yet arranged still reads: after a late tick,
+    // a bar that started before now is arranged with the value at its start.
+    timeline.prune(
+      Math.min(
+        this.controlTime,
+        ...this.sessions.map((s) => s.start + s.planner.end),
+      ),
+    );
     this.parameters.set(name, timeline);
     for (const session of this.sessions)
       for (const [id, layer] of Object.entries(session.score.layers))
