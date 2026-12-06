@@ -74,7 +74,7 @@ export class MusicPlayer {
   private dropped = 0;
   private transitionCount = 0;
   /** Phrases that may still sound; `dispose` stops them. */
-  private readonly phrases = new Set<{ end: number; handles: SoundHandle[] }>();
+  private readonly phrases = new Set<SoundHandle[]>();
   constructor(
     private readonly audio: AudioManager,
     private readonly options: MusicOptions = {},
@@ -195,20 +195,32 @@ export class MusicPlayer {
     const effectiveAt = at - (this.audio.currentTime - this.controlTime);
     const timeline = this.parameters.get(name) ?? new AudioTimeline(0);
     timeline.set(value, effectiveAt, duration);
-    // Keep the history a bar not yet arranged still reads: after a late tick,
-    // a bar that started before now is arranged with the value at its start.
-    timeline.prune(
-      Math.min(
-        this.controlTime,
-        ...this.sessions.map((s) => s.start + s.planner.end),
-      ),
-    );
+    timeline.prune(this.historyNeededFrom());
     this.parameters.set(name, timeline);
     for (const session of this.sessions)
       for (const [id, layer] of Object.entries(session.score.layers))
         if (layer.parameter === name)
           if (!musicLayerQuantized(layer))
             this.applyParameter(session.layers[id]!, layer);
+  }
+  /**
+   * The earliest time a reader of parameter history still needs: a bar not
+   * yet arranged reads the value at its start, and a quantized layer the
+   * value at its next unread beat. After a late tick either can be before
+   * now. Every later time is still needed too, so history before this time
+   * can go.
+   */
+  private historyNeededFrom(): number {
+    let from = this.controlTime;
+    for (const session of this.sessions) {
+      from = Math.min(from, session.start + session.planner.end);
+      if (Object.keys(session.quantized).length)
+        from = Math.min(
+          from,
+          session.start + session.planner.timeOfBeat(session.layerBeat),
+        );
+    }
+    return from;
   }
   private get controlTime(): number {
     return this.pauseTime ?? this.audio.currentTime;
@@ -520,10 +532,11 @@ export class MusicPlayer {
           release: options.duck.release ?? 0.3,
         });
     }
-    const now = this.audio.currentTime;
+    // A phrase stays tracked while any of its voices plays. A pause moves
+    // their end, so the booked end time cannot tell.
     for (const phrase of this.phrases)
-      if (phrase.end < now) this.phrases.delete(phrase);
-    const entry = { end, handles };
+      if (!phrase.some((handle) => handle.playing)) this.phrases.delete(phrase);
+    const entry = handles;
     this.phrases.add(entry);
     return {
       at,
@@ -585,7 +598,7 @@ export class MusicPlayer {
   /** Stop every phrase that may still sound. */
   stopPhrases(): void {
     for (const phrase of this.phrases)
-      for (const handle of phrase.handles) handle.stop();
+      for (const handle of phrase) handle.stop();
     this.phrases.clear();
   }
   /** Stop playback and phrases and release the scheduler and pause subscriptions. */

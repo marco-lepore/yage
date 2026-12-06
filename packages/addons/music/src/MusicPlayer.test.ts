@@ -44,6 +44,8 @@ class AudioPort {
     setSpeed: ReturnType<typeof vi.fn>;
     handleStop: ReturnType<typeof vi.fn>;
   }> = [];
+  /** Every handle `play` returned; set `ended` to end one naturally. */
+  handles: Array<{ ended: boolean }> = [];
   sends: Array<{ name: string; target: string; level: number; at?: number }> =
     [];
   scheduler: ((now: number, horizon: number) => void) | undefined;
@@ -124,7 +126,17 @@ class AudioPort {
     const setSpeed = vi.fn();
     const handleStop = vi.fn();
     this.notes.push({ source, options, release, setSpeed, handleStop });
-    return { release, setSpeed, stop: handleStop } as unknown as SoundHandle;
+    const handle = {
+      release,
+      setSpeed,
+      stop: handleStop,
+      get playing() {
+        return handleStop.mock.calls.length === 0 && !this.ended;
+      },
+      ended: false,
+    };
+    this.handles.push(handle);
+    return handle as unknown as SoundHandle;
   }
   asManager(): AudioManager {
     return this as unknown as AudioManager;
@@ -1153,4 +1165,52 @@ it("fails a phrase whose inherited sound is gone before booking any note", () =>
   expect(audio.notes).toHaveLength(before);
   p.dispose();
   expect(audio.notes).toHaveLength(before);
+});
+it("lets a quantized layer read a beat the late tick has not reached", () => {
+  const p = new MusicPlayer(audio.asManager(), {
+    parameters: { danger: 0 },
+  });
+  p.play(layered({ strings: { parameter: "danger", on: 0.6, off: 0.4 } }), {
+    at: 0,
+  });
+  const strings = [...audio.channels.keys()].find((n) =>
+    n.endsWith("/strings"),
+  )!;
+  audio.tick(0);
+  // Danger is 1 at beat 1 (0.5 s), but the next tick only runs at 0.7 s,
+  // after danger has dropped to 0.5 (between off and on).
+  audio.currentTime = 0.4;
+  p.setParameter("danger", 1, { duration: 0 });
+  audio.currentTime = 0.7;
+  p.setParameter("danger", 0.5, { duration: 0 });
+  audio.tick(0.7);
+  // Beat 1 read 1, so the layer came in; 0.5 then keeps it playing.
+  expect(
+    audio.volumeCalls.filter((c) => c.name === strings).map((c) => c.value),
+  ).toEqual([1]);
+});
+it("tracks a phrase until its voices end, across a pause", () => {
+  const p = new MusicPlayer(audio.asManager());
+  const bell = { bell: { samples: [{ source: "keys" }] } };
+  const first = p.phrase([{ beat: 0, instrument: "bell" }], {
+    instruments: bell,
+  });
+  const firstHandle = audio.notes.at(-1)!;
+  // Paused during the phrase, resumed well after its booked end: the
+  // audio manager moved the voice's end, so it still sounds.
+  audio.currentTime = first.at + 0.1;
+  p.pause();
+  audio.currentTime = first.at + first.duration + 5;
+  p.resume();
+  p.phrase([{ beat: 0, instrument: "bell" }], { instruments: bell });
+  p.stopPhrases();
+  expect(firstHandle.handleStop).toHaveBeenCalled();
+  // A phrase whose voices have ended is no longer tracked.
+  p.phrase([{ beat: 0, instrument: "bell" }], { instruments: bell });
+  const finished = audio.notes.at(-1)!;
+  audio.handles.at(-1)!.ended = true;
+  p.phrase([{ beat: 0, instrument: "bell" }], { instruments: bell });
+  p.stopPhrases();
+  expect(finished.handleStop).not.toHaveBeenCalled();
+  expect(audio.notes.at(-1)!.handleStop).toHaveBeenCalled();
 });

@@ -263,11 +263,15 @@ target? }`.
   `harmony`.
 - `duck` calls `audio.duck` on the playing song's channel (or `target`) from
   the phrase start, held for its length; with no song and no target it does
-  nothing.
+  nothing. The duck follows the audio clock like any core duck: if the
+  phrase's channel is paused mid-phrase, the phrase resumes later but the duck
+  does not wait for it.
 - Notes are booked at once. Returns `{ at, duration, stop() }`; `duration`
   runs to the end of the last release. Phrases do not stop with the song
   (`stop()`, `transition`); `stopPhrases()` and `dispose()` stop them, and
-  `MusicComponent` stops them on disable and destroy. Throws while paused, for an unknown instrument, a
+  `MusicComponent` stops them on disable and destroy. A phrase is tracked
+  for these until its voices have ended, including when a pause moves their
+  end. Throws while paused, for an unknown instrument, a
   missing sound (also one of the song's instruments removed since `play`) or
   invalid notes and options, before booking anything.
 
