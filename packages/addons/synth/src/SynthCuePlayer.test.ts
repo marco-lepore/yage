@@ -7,14 +7,15 @@ import {
   LogLevel,
 } from "@yagejs/core";
 import { SynthCuePlayer, type SynthCue } from "./SynthCuePlayer.js";
-import { FakeAudioContext, fakeBuffer } from "./test-audio.js";
+import { FakeAudioContext, fakeBuffer } from "@yagejs/audio/testing";
 
-const ALIASES = ["hit", "coin", "step.1", "step.2", "step.3", "chime"];
+const ALIASES = ["hit", "coin", "step.1", "step.2", "step.3", "chime", "tick"];
 let context: FakeAudioContext;
 let audio: AudioManager;
 
 beforeEach(() => {
-  for (const alias of ALIASES) registerSound(alias, fakeBuffer(1));
+  for (const alias of ALIASES)
+    registerSound(alias, fakeBuffer(alias === "tick" ? 0.01 : 1));
   context = new FakeAudioContext();
   audio = new AudioManager(context.asContext(), {}, createRandomService(1));
 });
@@ -30,6 +31,7 @@ const player = (
 
 describe("SynthCuePlayer", () => {
   it("plays the cue's sound on its channel with its level", () => {
+    audio.createChannel("ui");
     const cues = player({ hit: { gain: 0.5, channel: "ui" } });
     const handle = cues.play("hit", { gain: 0.5, pan: -0.25 })!;
     expect(handle.alias).toBe("hit");
@@ -125,28 +127,24 @@ describe("SynthCuePlayer", () => {
 
   it("staggers plays that arrive together", () => {
     const cues = player({ coin: { stagger: 0.05, voices: 8 } });
-    const starts = Array.from(
-      { length: 7 },
-      () => cues.play("coin")?.startTime,
-    );
-    expect(starts.slice(0, 6).map((s) => +s!.toFixed(6))).toEqual([
+    const plays = Array.from({ length: 7 }, () => cues.play("coin"));
+    expect(context.sources.map((s) => +s.startTime.toFixed(6))).toEqual([
       0, 0.05, 0.1, 0.15, 0.2, 0.25,
     ]);
     // A seventh would start more than a quarter second late.
-    expect(starts[6]).toBeUndefined();
+    expect(plays[6]).toBeUndefined();
   });
 
   it("keeps a stagger across a channel pause on the audio manager's timing", () => {
     const cues = player({ coin: { stagger: 0.05 } });
-    const first = cues.play("coin")!;
+    cues.play("coin");
     context.currentTime = 0.01;
     audio.pauseChannel("sfx");
     context.currentTime = 5;
     // Paused 0.01 s after the first start: the next waits 0.04 s of playing.
-    const second = cues.play("coin")!;
+    expect(cues.play("coin")).toBeDefined();
     context.currentTime = 9;
     audio.resumeChannel("sfx");
-    expect(second.startTime - first.startTime).toBeCloseTo(0.05, 9);
     expect(context.sources.at(-1)!.startTime).toBeCloseTo(9.04, 9);
   });
 
@@ -163,6 +161,64 @@ describe("SynthCuePlayer", () => {
     expect(cues.play("hit")).toBeUndefined();
     context.currentTime = 30.08;
     expect(cues.play("hit")).toBeDefined();
+  });
+
+  it("holds the interval across a pause after the last voice has ended", () => {
+    const cues = player({ tick: { minInterval: 0.1 } });
+    cues.play("tick");
+    context.currentTime = 0.01;
+    context.sources[0]!.end();
+    context.currentTime = 0.02;
+    audio.pauseChannel("sfx");
+    context.currentTime = 30;
+    expect(cues.play("tick")).toBeUndefined();
+    audio.resumeChannel("sfx");
+    context.currentTime = 30.08;
+    expect(cues.play("tick")).toBeDefined();
+  });
+
+  it("is not held back by a voice the game paused itself", () => {
+    const cues = player({ hit: { minInterval: 0.1 } });
+    const first = cues.play("hit")!;
+    context.currentTime = 0.01;
+    first.paused = true;
+    context.currentTime = 0.2;
+    expect(cues.play("hit")).toBeDefined();
+  });
+
+  it("does not space plays from a booked voice that was stopped before it started", () => {
+    const cues = player({ coin: { stagger: 0.05 } });
+    cues.play("coin");
+    cues.play("coin");
+    cues.play("coin");
+    cues.stop("coin", 0);
+    cues.play("coin");
+    expect(context.sources.at(-1)!.startTime).toBe(0);
+  });
+
+  it("lets every voice of a staggered burst sound before it is stolen", () => {
+    const cues = player({ coin: { stagger: 0.04, voices: 4 } });
+    for (let i = 0; i < 6; i++) cues.play("coin");
+    const [first, second, third] = context.sources;
+    // The fifth and sixth plays fade the first two out from their own starts.
+    expect(first!.stopTime).toBeCloseTo(0.175, 9);
+    expect(second!.startTime).toBeCloseTo(0.04, 9);
+    expect(second!.stopTime).toBeCloseTo(0.215, 9);
+    expect(third!.stopTime).toBeUndefined();
+  });
+
+  it("keeps the voice limit while the channel is paused", () => {
+    const cues = player({ hit: { voices: 2 } });
+    audio.pauseChannel("sfx");
+    for (let i = 0; i < 100; i++) cues.play("hit");
+    expect(audio.getDiagnostics().activeVoices).toBeLessThanOrEqual(2);
+    expect(cues.getVoices("hit")).toHaveLength(2);
+  });
+
+  it("checks that each cue's channel exists", () => {
+    expect(() => player({ hit: { channel: "ui" } })).toThrow(
+      'SynthCuePlayer cue "hit": unknown channel "ui".',
+    );
   });
 
   it("fades out every voice of a cue on stop", () => {

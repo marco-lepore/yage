@@ -500,9 +500,6 @@ sc.volume;
 - `play(ref, { at, offset, stopAt, loopStart, loopEnd, pan, ... })`: absolute start,
   buffer offset, absolute stop, loop region in seconds, stereo pan −1..1.
   Past starts begin now and increment `lateStarts`. `stop()` cancels booked starts.
-- `handle.startTime`: audio time the sound starts or started; each pause moves
-  it later, and while paused it moves with the clock, so
-  `audio.currentTime - handle.startTime` is time played (held during a pause).
 - `audio.random`: the `RandomService` `playRandom` picks with (global live, the
   seeded one an offline render passes).
 - `handle.scheduled`: active start lies in the future; `playing` includes paused
@@ -613,6 +610,13 @@ parents. It calls the callback immediately and on changes, and returns an
 unsubscribe function. A sequencer can hold its transport while that channel is
 paused. Callbacks use the audio error boundary.
 
+`channelTime(name): number` is the seconds the channel has run since it was
+created, not counting time paused by its own pause or an ancestor's. It holds
+still while paused (and while the audio clock is suspended). Store a start in
+it and compare later readings to space sounds across pauses; book with
+`at: currentTime + (target - channelTime(name))`. Read-only: an unknown channel
+reports 0 and is not created.
+
 `AudioTimeline` is the shared numeric automation planner used by audio controls
 and the music addon. Construct it with an initial finite value. `set(value, at,
 duration?, curve?)` replaces automation from `at`; `valueAt(time)`, `integral(from,
@@ -622,6 +626,34 @@ to)`, and `events(from)` query its value, area and detached future points.
 `apply(param, now)` submits the timeline to an AudioParam. Queries require valid
 finite times; results outside retained history are undefined. This planner does
 not create an audio context or timer.
+
+## Testing with fake audio
+
+`@yagejs/audio/testing` (ESM only) runs a real `AudioManager` in Node, where
+there is no Web Audio. `FakeAudioContext` records what the manager asks of its
+nodes; it checks scheduling and wiring, not sound. Exports: `FakeAudioContext`,
+`fakeBuffer(duration = 2)`, and the node doubles `FakeNode`, `FakeParam`,
+`FakeSource`, `FakeBiquad`, `FakeCompressor`, `FakeConvolver`.
+
+```ts yage-context="vitest"
+import { AudioManager, registerSound } from "@yagejs/audio";
+import { FakeAudioContext, fakeBuffer } from "@yagejs/audio/testing";
+
+test("books a delayed start", () => {
+  registerSound("blip", fakeBuffer(0.5));
+  const context = new FakeAudioContext();
+  const audio = new AudioManager(context.asContext());
+  audio.play("blip", { at: 0.25 });
+  expect(context.sources[0]!.startTime).toBe(0.25);
+  context.currentTime = 1; // the test moves the clock
+  context.sources[0]!.end(); // finish the source as the browser would
+  audio.dispose();
+});
+```
+
+`context.currentTime` is set by the test; sources record `startTime`, `offset`
+and `stopTime`; `end()` fires a source's `onended`. `asContext()` returns the
+fake typed as a `BaseAudioContext`.
 
 ## Recorded sound metadata and shared files
 

@@ -339,6 +339,36 @@ makes `engine.start()` throw an error that starts with `PhysicsPlugin: the
 Rapier WebAssembly module did not load correctly` and names
 `physicsTestConfig()`.
 
+## Testing with Audio
+
+Node has no Web Audio, so `@yagejs/audio/testing` provides a stand-in context
+for a real `AudioManager`. The fake records what the manager asks of each
+node, so a test can check when a sound starts, stops or fades. It does not
+produce sound. The entry is an ES module, like the physics one.
+
+```typescript
+import { describe, it, expect } from "vitest";
+import { AudioManager, registerSound } from "@yagejs/audio";
+import { FakeAudioContext, fakeBuffer } from "@yagejs/audio/testing";
+
+describe("door sound", () => {
+  it("starts a quarter second late", () => {
+    registerSound("door", fakeBuffer(0.5));
+    const context = new FakeAudioContext();
+    const audio = new AudioManager(context.asContext());
+
+    audio.play("door", { at: 0.25 });
+
+    expect(context.sources[0]!.startTime).toBe(0.25);
+    audio.dispose();
+  });
+});
+```
+
+The test owns the clock: set `context.currentTime` to move it. Each source
+records its `startTime`, `offset` and `stopTime`, and `end()` finishes it as
+the browser would when the sound runs out.
+
 ## Testing Processes and Tweens
 
 The engine ticks an entity's processes every frame, so a test engine plus

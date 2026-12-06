@@ -514,3 +514,31 @@ describe("levels and latency", () => {
     expect(audio.outputLatency).toBe(0.04);
   });
 });
+describe("channel time", () => {
+  it("counts a channel's unpaused seconds through nested pauses", () => {
+    context.currentTime = 1;
+    audio.createChannel("world");
+    audio.createChannel("steps", { parent: "world" });
+    context.currentTime = 3;
+    expect(audio.channelTime("steps")).toBe(2);
+    audio.pauseChannel("world");
+    context.currentTime = 5;
+    expect(audio.channelTime("steps")).toBe(2);
+    audio.pauseChannel("steps");
+    context.currentTime = 6;
+    audio.resumeChannel("world");
+    // Still held by its own pause.
+    context.currentTime = 7;
+    expect(audio.channelTime("steps")).toBe(2);
+    expect(audio.channelTime("world")).toBe(3);
+    audio.resumeChannel("steps");
+    context.currentTime = 8.5;
+    expect(audio.channelTime("steps")).toBe(3.5);
+    expect(audio.channelTime("world")).toBe(4.5);
+  });
+  it("reports 0 for an unknown channel without creating it", () => {
+    context.currentTime = 4;
+    expect(audio.channelTime("nowhere")).toBe(0);
+    expect(audio.getChannelNames()).not.toContain("nowhere");
+  });
+});

@@ -90,11 +90,17 @@ export const SynthCuePlayerKey = new ServiceKey<SynthCuePlayer>(
 /** Seconds a stolen voice fades out over. */
 const STEAL_FADE = 0.015;
 
+interface CueVoice {
+  handle: SoundHandle;
+  /** Its booked start in the cue channel's `channelTime`. */
+  start: number;
+}
+
 interface CueState {
   /** Voices of this cue that may still sound, oldest first; at most `voices`. */
-  voices: SoundHandle[];
+  voices: CueVoice[];
   /** The most recent play, whose start spaces the next one. */
-  last: SoundHandle | undefined;
+  last: CueVoice | undefined;
   /** The variant the most recent play picked, from 0. */
   variant: number | undefined;
 }
@@ -109,8 +115,9 @@ export type ResolvedCue = Required<
  * Plays registered sounds by cue id with a policy per cue: takes picked at
  * random, a voice limit, a minimum interval, a stagger, random pitch and
  * gain, a pitch ladder and transposition into the music's key. It works for
- * any registered sound, synthesized or loaded from a file. Timing reads the
- * start of each cue's latest voice, so a channel pause holds it too.
+ * any registered sound, synthesized or loaded from a file. The interval and
+ * the stagger count on the cue channel's `channelTime`, so they hold still
+ * while the channel is paused.
  */
 export class SynthCuePlayer {
   /**
@@ -128,8 +135,16 @@ export class SynthCuePlayer {
     private readonly audio: AudioManager,
     options: SynthCuePlayerOptions,
   ) {
-    for (const [id, cue] of Object.entries(options.cues))
-      this.cues.set(id, validateSynthCue(id, cue));
+    const channels = audio.getChannelNames();
+    for (const [id, cue] of Object.entries(options.cues)) {
+      const resolved = validateSynthCue(id, cue);
+      const channel = resolved.channel ?? "sfx";
+      if (!channels.includes(channel))
+        throw new Error(
+          `SynthCuePlayer cue "${id}": unknown channel "${channel}".`,
+        );
+      this.cues.set(id, resolved);
+    }
     this.keyShift = options.keyShift ?? (() => 0);
     this.random = options.random ?? audio.random;
     this.boundary = options.errorBoundary ?? new ErrorBoundary(new Logger());
@@ -144,7 +159,9 @@ export class SynthCuePlayer {
    * Play cue `id` and return its voice, or `undefined` when the cue's
    * `minInterval` or `stagger` drops this play. Throws for an unknown cue,
    * an option out of range, a `keyShift` that returns a non-finite number, or
-   * an alias with no registered sound, before any voice changes.
+   * an alias with no registered sound, before any voice changes. A play over
+   * the voice limit fades the oldest voice out from the new voice's start; a
+   * paused voice, or one booked to start no earlier, stops at once.
    */
   play(id: string, options: SynthCuePlayOptions = {}): SoundHandle | undefined {
     if (this.disposed)
@@ -153,15 +170,19 @@ export class SynthCuePlayer {
     if (!cue) throw new Error(`SynthCuePlayer.play: unknown cue "${id}".`);
     validatePlayOptions(options);
     const state = this.stateOf(id);
-    state.voices = state.voices.filter((voice) => voice.playing);
+    state.voices = state.voices.filter((voice) => voice.handle.playing);
+    const channel = cue.channel ?? "sfx";
     const now = this.audio.currentTime;
-    const start = cueStart(
-      now,
-      state.last?.startTime,
-      cue.stagger,
-      cue.minInterval,
-    );
+    const clock = this.audio.channelTime(channel);
+    const last = state.last;
+    // A voice stopped before its booked start never sounded: it spaces nothing.
+    const lastStart =
+      last && (last.handle.playing || last.start <= clock)
+        ? last.start
+        : undefined;
+    const start = cueStart(clock, lastStart, cue.stagger, cue.minInterval);
     if (start === null) return undefined;
+    const at = now + (start - clock);
     const keyShift = cue.musical ? this.readKeyShift() : 0;
     const variant =
       cue.variants > 1
@@ -188,17 +209,27 @@ export class SynthCuePlayer {
           (1 + gainJitter * cue.gainJitter),
       ),
     );
-    for (let n = cueVoicesToSteal(state.voices.length, cue.voices); n > 0; n--)
-      state.voices.shift()!.release({ duration: STEAL_FADE });
+    for (
+      let n = cueVoicesToSteal(state.voices.length, cue.voices);
+      n > 0;
+      n--
+    ) {
+      const oldest = state.voices.shift()!;
+      // Nothing is audible to fade from a paused voice or one that would
+      // only start once the new one has.
+      if (oldest.handle.paused || oldest.start >= start) oldest.handle.stop();
+      else oldest.handle.release({ at, duration: STEAL_FADE });
+    }
     const handle = this.audio.play(alias, {
-      channel: cue.channel ?? "sfx",
+      channel,
       volume,
       speed: Math.pow(2, pitch.semitones / 12),
       pan: options.pan ?? 0,
-      ...(start > now ? { at: start } : {}),
+      ...(at > now ? { at } : {}),
     });
-    state.voices.push(handle);
-    state.last = handle;
+    const voice = { handle, start };
+    state.voices.push(voice);
+    state.last = voice;
     state.variant = variant;
     return handle;
   }
@@ -216,8 +247,8 @@ export class SynthCuePlayer {
       );
     const state = this.states.get(id);
     if (!state) return;
-    for (const voice of state.voices)
-      if (voice.playing) voice.release({ duration: fade });
+    for (const { handle } of state.voices)
+      if (handle.playing) handle.release({ duration: fade });
     state.voices = [];
   }
 
@@ -226,7 +257,9 @@ export class SynthCuePlayer {
    * returns an empty list.
    */
   getVoices(id: string): readonly SoundHandle[] {
-    return (this.states.get(id)?.voices ?? []).filter((v) => v.playing);
+    return (this.states.get(id)?.voices ?? [])
+      .map((voice) => voice.handle)
+      .filter((handle) => handle.playing);
   }
 
   /** Forget every voice. Voices already playing continue. */

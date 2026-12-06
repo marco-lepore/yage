@@ -169,6 +169,13 @@ export class SynthPlugin<
     if (this.disposed)
       throw new Error("SynthPlugin: disposed during rendering.");
 
+    // The cue player checks its channels against the audio manager, so it is
+    // built before anything registers.
+    const cuePlayer = new SynthCuePlayer(context.resolve(AudioManagerKey), {
+      cues: this._config.cues ?? {},
+      errorBoundary: context.resolve(ErrorBoundaryKey),
+    });
+
     // Register as one unit: if the audio package rejects an alias (already
     // used by a loaded file asset), roll the earlier ones back.
     try {
@@ -187,11 +194,8 @@ export class SynthPlugin<
       this._aliases.length = 0;
       throw error;
     }
-    this.cuePlayer = new SynthCuePlayer(context.resolve(AudioManagerKey), {
-      cues: this._config.cues ?? {},
-      errorBoundary: context.resolve(ErrorBoundaryKey),
-    });
-    context.register(SynthCuePlayerKey, this.cuePlayer);
+    context.register(SynthCuePlayerKey, cuePlayer);
+    this.cuePlayer = cuePlayer;
     this.context = context;
   }
 

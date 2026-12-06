@@ -321,8 +321,8 @@ What each cue field does:
   the cue picks `step.1`, `step.2` or `step.3`, the aliases a variants entry
   registers, and never the same one twice in a row. A function can name the
   alias instead. It receives the variant, and the play's `step` and `family`.
-- `voices`: how many of the cue's sounds can play at once. Another play stops
-  the oldest one with a short fade. The default is 4.
+- `voices`: how many of the cue's sounds can play at once. Another play fades
+  out the oldest one, starting when the new one starts. The default is 4.
 - `minInterval`: a play sooner than this many seconds after the previous one
   is dropped, and `play` returns `undefined`.
 - `stagger`: plays that arrive together start this many seconds apart, so
@@ -331,7 +331,7 @@ What each cue field does:
 - `pitchJitter` and `gainJitter`: random variation per play, in semitones and
   as a fraction of the level.
 - `gain` and `channel`: the cue's level from 0 to 1, and the channel it plays
-  through (default `sfx`).
+  through (default `sfx`). The channel must exist when the plugin installs.
 - `ladder`: semitones per rung, and gains per rung. A play's `step` picks the
   rung, counted from `base`. Past the top rung, `wrap` cycles the last few
   rungs instead of staying on the top one.
@@ -343,9 +343,10 @@ the cue's gain, the play's gain, the rung's gain and the jitter, and is
 capped at 1.
 
 <Aside type="note">
-The interval and the stagger count from the start of the cue's latest sound,
-as the audio manager reports it. Pausing the channel pauses that count too,
-so a burst of plays during a pause is still thinned out.
+The interval and the stagger count on the cue channel's own clock,
+`audio.channelTime(channel)`, which stops while the channel is paused. A
+burst of plays during a pause is still thinned out, and spacing holds across
+a pause even after the earlier sound has ended.
 </Aside>
 
 The random choices use the audio manager's random service. An offline render
@@ -372,8 +373,14 @@ class SoundtrackKey extends Component {
       return key > 6 ? key - 12 : key; // move to the nearest key
     };
   }
+  override onDestroy(): void {
+    this.use(SynthCuePlayerKey).keyShift = () => 0;
+  }
 }
 ```
+
+The cue player belongs to the plugin and outlives the entity, so
+`onDestroy` puts `keyShift` back to no transposition.
 
 `play` throws before anything changes for an unknown cue, an option out of
 range, an alias with no registered sound, or a `keyShift` that returns
