@@ -371,7 +371,21 @@ describe("fx block band limits (review round)", () => {
         gain: 0.5,
         vibrato: { rate: 5, depth: 600 },
       }),
-    ).toThrow("addTone: the highest pitch with vibrato");
+    ).toThrow(
+      "addTone: the highest pitch with vibrato, 26931.47 Hz, must be below half the sample rate (22050)",
+    );
+    expect(() =>
+      addChirp(out, SR, {
+        at: 0,
+        duration: 0.2,
+        frequency: 15000,
+        glideTo: 1000,
+        gain: 0.5,
+        trill: { rate: 30, depth: 0.5 },
+      }),
+    ).toThrow(
+      "addChirp: the highest pitch with the trill, 22500.00 Hz, must be below half the sample rate (22050)",
+    );
     expect(() =>
       addChirp(out, SR, {
         at: 0,

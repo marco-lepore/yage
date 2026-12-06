@@ -125,7 +125,7 @@ export function renderBowed(
     (1 + (Math.max(0, scoopCents) + Math.abs(vibratoCents)) * CENT);
   if (!(top < sampleRate * 0.45))
     throw new Error(
-      `renderBowed: the highest pitch with the scoop and vibrato, ${top} Hz, must be below 0.45 × sampleRate`,
+      `renderBowed: the highest pitch with the scoop and vibrato, ${top.toFixed(2)} Hz, must be below 0.45 × sampleRate`,
     );
   if (loopEndSeconds > 60)
     throw new Error(

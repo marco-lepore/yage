@@ -175,7 +175,7 @@ export function addTone(
     const top = Math.max(o.frequency, glideTo) * (1 + depth * CENT);
     if (!(top < sampleRate / 2))
       throw new Error(
-        `addTone: the highest pitch with vibrato, ${top} Hz, must be below half the sample rate (${sampleRate / 2})`,
+        `addTone: the highest pitch with vibrato, ${top.toFixed(2)} Hz, must be below half the sample rate (${sampleRate / 2})`,
       );
   }
   const start = startIndex(o.at, sampleRate);
@@ -585,7 +585,7 @@ export function addChirp(
     const top = Math.max(o.frequency, o.glideTo) * (1 + depth);
     if (!(top < sampleRate / 2))
       throw new Error(
-        `addChirp: the highest pitch with the trill, ${top} Hz, must be below half the sample rate (${sampleRate / 2})`,
+        `addChirp: the highest pitch with the trill, ${top.toFixed(2)} Hz, must be below half the sample rate (${sampleRate / 2})`,
       );
   }
   const start = startIndex(o.at, sampleRate);

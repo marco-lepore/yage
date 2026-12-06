@@ -119,5 +119,10 @@ describe("renderBowed limits (review round)", () => {
     expect(() => renderBowed({ frequency: 440, scoopCents: 5000 }, SR)).toThrow(
       "renderBowed: scoopCents must be -1200..1200, got 5000",
     );
+    expect(() =>
+      renderBowed({ frequency: 15000, scoopCents: 600, vibratoCents: 0 }, SR),
+    ).toThrow(
+      "renderBowed: the highest pitch with the scoop and vibrato, 20198.60 Hz, must be below 0.45 × sampleRate",
+    );
   });
 });
