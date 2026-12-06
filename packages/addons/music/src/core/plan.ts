@@ -10,12 +10,27 @@ import {
   type ValidBar,
 } from "./score.js";
 import type {
+  MusicBarNote,
+  MusicChordState,
+  MusicHarmony,
   MusicPlan,
   MusicPlanOptions,
   MusicPlannedBar,
   MusicPlannedNote,
   MusicSong,
 } from "./types.js";
+/** The chord state of a harmony entry, with the key that holds. */
+export function musicChordState(
+  entry: Omit<MusicHarmony, "beat"> | undefined,
+  key: number | null,
+): MusicChordState {
+  if (!entry) return { chord: [], root: null, key };
+  return {
+    chord: [...entry.chord],
+    root: entry.root ?? Math.min(...entry.chord) % 12,
+    key: entry.key ?? key,
+  };
+}
 /** Seed and humanize settings a plan shares with the player. */
 export interface PlanSettings {
   seed: number;
@@ -23,13 +38,19 @@ export interface PlanSettings {
   humanizeVelocity: number;
   rootNoteOf: ((source: SoundRef) => number | undefined) | undefined;
 }
+/** A harmony entry that holds, and the key that holds with it. */
+interface HarmonyHold {
+  entry: MusicHarmony | undefined;
+  key: number | null;
+}
+const NO_HARMONY: HarmonyHold = { entry: undefined, key: null };
 interface BarState extends MusicPlannedBar {
   end: number;
   endBeat: number;
-  /** The chord that holds at the start of the bar, before its own entries. */
-  chordBefore: readonly number[];
-  /** The chord that holds at the end of the bar. */
-  chordAtEnd: readonly number[];
+  /** The chord entry and key that hold at the start of the bar, before its own entries. */
+  chordBefore: HarmonyHold;
+  /** The chord entry and key that hold at the end of the bar. */
+  chordAtEnd: HarmonyHold;
 }
 /** Bars kept before the bar at the playhead, for queries about the recent past. */
 const BARS_BEHIND = 4;
@@ -45,6 +66,76 @@ function barSeed(seed: number, bar: number): number {
     0
   );
 }
+/** What a note sounds like, apart from its place in the song. */
+export type VoicedNote = Omit<MusicPlannedNote, "bar" | "index" | "layer">;
+/**
+ * Turns notes into samples, rates and volumes: the nearest root, variants
+ * that take turns, velocity curve, holds and bends. Planners and phrases each
+ * keep their own, so variant turns stay reproducible.
+ */
+export class MusicVoicer {
+  private readonly turns = new Map<string, number>();
+  private readonly roots: Record<string, number[]> = {};
+  constructor(
+    private readonly instruments: CompiledSong["instruments"],
+    rootNoteOf: ((source: SoundRef) => number | undefined) | undefined,
+  ) {
+    for (const [name, instrument] of Object.entries(instruments))
+      this.roots[name] = instrument.samples.map(
+        (sample) => sample.rootNote ?? rootNoteOf?.(sample.source) ?? 60,
+      );
+  }
+  /**
+   * Voice `note` starting at `time` seconds, with `secondsPerBeat` for its
+   * duration and bend, and `velocity` after any humanize.
+   */
+  voice(
+    note: MusicBarNote,
+    time: number,
+    secondsPerBeat: number,
+    velocity: number,
+  ): VoicedNote {
+    const instrument = this.instruments[note.instrument]!;
+    const roots = this.roots[note.instrument]!;
+    // The nearest root; samples that share it take turns.
+    const target = note.note ?? roots[0]!;
+    let root = roots[0]!;
+    for (const candidate of roots)
+      if (Math.abs(candidate - target) < Math.abs(root - target))
+        root = candidate;
+    const variants = roots.flatMap((r, i) => (r === root ? [i] : []));
+    const key = `${note.instrument}\u0000${root}`;
+    const turn = this.turns.get(key) ?? 0;
+    this.turns.set(key, turn + 1);
+    const sample = instrument.samples[variants[turn % variants.length]!]!;
+    const speed =
+      instrument.pitched && note.note !== undefined
+        ? 2 ** ((note.note - root) / 12)
+        : 1;
+    const duration = note.duration ?? 1;
+    const held = Math.min(duration * secondsPerBeat, instrument.maxHold);
+    return {
+      time,
+      instrument: note.instrument,
+      source: sample.source,
+      volume: instrument.gain * velocity ** instrument.velocityCurve,
+      pan: instrument.pan,
+      speed,
+      ...(note.bend
+        ? {
+            bend: {
+              speed: speed * 2 ** (note.bend / 12),
+              at: time,
+              duration: (note.bendTime ?? duration) * secondsPerBeat,
+            },
+          }
+        : {}),
+      releaseAt: time + held,
+      release: instrument.release,
+      loop: instrument.sustain,
+    };
+  }
+}
 /**
  * Arranges a song one bar at a time, in order, and turns each bar into the
  * notes the player books. `planMusic` and `MusicPlayer` share it, so a plan
@@ -57,8 +148,7 @@ export class MusicPlanner {
   /** Index of `notes[0]` among every note of the song. */
   private base = 0;
   private count = 0;
-  private readonly turns = new Map<string, number>();
-  private readonly roots: Record<string, number[]> = {};
+  private readonly voicer: MusicVoicer;
   private readonly parameterNames: string[];
   constructor(
     readonly score: CompiledSong,
@@ -70,11 +160,7 @@ export class MusicPlanner {
     private readonly call: (run: () => ValidBar) => ValidBar = (run) => run(),
     private readonly check?: (bar: ValidBar) => void,
   ) {
-    for (const [name, instrument] of Object.entries(score.instruments))
-      this.roots[name] = instrument.samples.map(
-        (sample) =>
-          sample.rootNote ?? settings.rootNoteOf?.(sample.source) ?? 60,
-      );
+    this.voicer = new MusicVoicer(score.instruments, settings.rootNoteOf);
     this.parameterNames = Object.values(score.layers).flatMap((layer) =>
       layer.parameter === undefined ? [] : [layer.parameter],
     );
@@ -133,8 +219,14 @@ export class MusicPlanner {
       ...(bar.sends ? { sends: bar.sends } : {}),
       end: start + (beatsPerBar * 60) / bar.bpm,
       endBeat: beat + beatsPerBar,
-      chordBefore: previous?.chordAtEnd ?? [],
-      chordAtEnd: bar.harmony.at(-1)?.chord ?? previous?.chordAtEnd ?? [],
+      chordBefore: previous?.chordAtEnd ?? NO_HARMONY,
+      chordAtEnd: {
+        entry: bar.harmony.at(-1) ?? previous?.chordAtEnd.entry,
+        key:
+          bar.harmony.findLast((h) => h.key !== undefined)?.key ??
+          previous?.chordAtEnd.key ??
+          null,
+      },
     };
     this.bars.push(state);
     const order = bar.notes
@@ -143,22 +235,10 @@ export class MusicPlanner {
     for (const { note } of order) this.notes.push(this.planNote(state, note));
     return state;
   }
-  private planNote(bar: BarState, note: ValidBar["notes"][number]): NoteState {
+  private planNote(bar: BarState, note: MusicBarNote): NoteState {
     const { seed, humanize, humanizeVelocity } = this.settings;
     const instrument = this.score.instruments[note.instrument]!;
-    const roots = this.roots[note.instrument]!;
     const index = this.count++;
-    // The nearest root; samples that share it take turns.
-    const target = note.note ?? roots[0]!;
-    let root = roots[0]!;
-    for (const candidate of roots)
-      if (Math.abs(candidate - target) < Math.abs(root - target))
-        root = candidate;
-    const variants = roots.flatMap((r, i) => (r === root ? [i] : []));
-    const key = `${note.instrument}\u0000${root}`;
-    const turn = this.turns.get(key) ?? 0;
-    this.turns.set(key, turn + 1);
-    const sample = instrument.samples[variants[turn % variants.length]!]!;
     const nominal = bar.start + (note.beat * 60) / bar.bpm;
     const time = Math.max(
       0,
@@ -174,35 +254,12 @@ export class MusicPlanner {
             (1 + musicJitter(seed ^ 0x9e3779b9, index) * humanizeVelocity),
         ),
       );
-    const speed =
-      instrument.pitched && note.note !== undefined
-        ? 2 ** ((note.note - root) / 12)
-        : 1;
-    const duration = note.duration ?? 1;
-    const held = Math.min((duration * 60) / bar.bpm, instrument.maxHold);
     return {
+      ...this.voicer.voice(note, time, 60 / bar.bpm, velocity),
       bar: bar.bar,
       index,
-      time,
       nominal,
-      instrument: note.instrument,
       layer: note.layer ?? note.instrument,
-      source: sample.source,
-      volume: instrument.gain * velocity ** instrument.velocityCurve,
-      pan: instrument.pan,
-      speed,
-      ...(note.bend
-        ? {
-            bend: {
-              speed: speed * 2 ** (note.bend / 12),
-              at: time,
-              duration: ((note.bendTime ?? duration) * 60) / bar.bpm,
-            },
-          }
-        : {}),
-      releaseAt: time + held,
-      release: instrument.release,
-      loop: instrument.sustain,
     };
   }
   /**
@@ -215,7 +272,8 @@ export class MusicPlanner {
     const beatsPerBar = this.score.beatsPerBar;
     const first = this.bars[0];
     const last = this.bars.at(-1);
-    if (!first || !last) return this.estimate(0, 0, 0, this.score.bpm, [], t);
+    if (!first || !last)
+      return this.estimate(0, 0, 0, this.score.bpm, NO_HARMONY, t);
     if (t >= last.end - 1e-9)
       return this.estimate(
         last.bar + 1,
@@ -247,7 +305,7 @@ export class MusicPlanner {
     start: number,
     beat: number,
     bpm: number,
-    chord: readonly number[],
+    chord: HarmonyHold,
     time: number,
   ): BarState {
     const beatsPerBar = this.score.beatsPerBar;
@@ -296,13 +354,16 @@ export class MusicPlanner {
     }
     return bar.start + ((beat - bar.beat) * 60) / bar.bpm;
   }
-  /** The chord holding at `time`, as MIDI pitches. Empty without harmony. */
-  harmonyAt(time: number): readonly number[] {
+  /** The chord, root and key holding at `time`. */
+  harmonyAt(time: number): MusicChordState {
     const t = Math.max(0, time);
     const bar = this.barAt(t);
     const inBar = ((t - bar.start) * bar.bpm) / 60;
-    const point = bar.harmony.filter((h) => h.beat <= inBar + 1e-8).at(-1);
-    return point?.chord ?? bar.chordBefore;
+    const sounding = bar.harmony.filter((h) => h.beat <= inBar + 1e-8);
+    return musicChordState(
+      sounding.at(-1) ?? bar.chordBefore.entry,
+      sounding.findLast((h) => h.key !== undefined)?.key ?? bar.chordBefore.key,
+    );
   }
   /** The arranged note at `index`, or undefined when its bar is not arranged. */
   note(index: number): NoteState | undefined {
@@ -343,7 +404,7 @@ function publicBar(bar: MusicPlannedBar): MusicPlannedBar {
     bpm: bar.bpm,
     beat: bar.beat,
     beatsPerBar: bar.beatsPerBar,
-    harmony: bar.harmony.map((h) => ({ beat: h.beat, chord: [...h.chord] })),
+    harmony: bar.harmony.map((h) => ({ ...h, chord: [...h.chord] })),
     ...(bar.sends ? { sends: { ...bar.sends } } : {}),
   };
 }
