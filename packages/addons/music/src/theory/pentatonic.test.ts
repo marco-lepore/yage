@@ -68,7 +68,9 @@ describe("pentatonic chords", () => {
   it("rejects an unknown chord name", () => {
     expect(() =>
       pentatonicChord(62, "toString" as PentatonicChordName),
-    ).toThrow(/unknown chord name "toString"/);
+    ).toThrow(
+      /pentatonicChord\.name: must be one of I, I6no5, .*, got "toString"/,
+    );
   });
 
   it("walks the scale with pentatonicNote", () => {
@@ -101,5 +103,20 @@ describe("pentatonic chords", () => {
       expect(n).toBeLessThanOrEqual(71);
     }
     expect(bm[bm.length - 1]! - bm[0]!).toBeLessThan(12);
+  });
+});
+
+describe("pentatonic input checks", () => {
+  it("rejects a non-finite or fractional key", () => {
+    expect(() => pentatonicChord(NaN, "I")).toThrow(
+      "pentatonicChord.key: must be a whole number, got NaN.",
+    );
+    expect(() => pentatonicMode(62.5, 0)).toThrow(/pentatonicMode\.key/);
+    expect(() => pentatonicNote(Infinity, 0)).toThrow(/pentatonicNote\.key/);
+    expect(() => pentatonicNote(62, 0.5)).toThrow(/pentatonicNote\.degree/);
+  });
+
+  it("names the sixth-less major chord I6no5", () => {
+    expect(pentatonicChord(60, "I6no5")).toEqual([60, 64, 69]);
   });
 });

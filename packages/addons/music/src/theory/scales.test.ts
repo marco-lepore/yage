@@ -72,11 +72,13 @@ describe("scales and degrees", () => {
   });
 
   it("rejects malformed scales and fractional degrees", () => {
-    expect(() => degreeToMidi(60, [], 0)).toThrow(/scale must not be empty/);
+    expect(() => degreeToMidi(60, [], 0)).toThrow(
+      /degreeToMidi\.scale: must not be empty/,
+    );
     expect(() => inScale(60, [0, 4, 2], 60)).toThrow(/ascending/);
     expect(() => snapToScale(60, [0, 12], 60)).toThrow(/ascending/);
     expect(() => degreeToMidi(60, SCALES.ionian, 1.5)).toThrow(
-      /degree must be a whole number/,
+      /degreeToMidi\.degree: must be a whole number, got 1\.5/,
     );
     expect(() => snapToScale(60, SCALES.ionian, Infinity)).toThrow(
       /snapToScale\.midi/,
@@ -157,5 +159,138 @@ describe("chords and voicing", () => {
   it("rejects an empty chord and an inverted range", () => {
     expect(() => voiceLead(null, [], 48, 72)).toThrow(/must not be empty/);
     expect(() => voiceLead(null, [0, 4, 7], 72, 48)).toThrow(/voiceLead\.high/);
+  });
+});
+
+describe("scale input checks", () => {
+  it("rejects a non-finite or fractional tonic", () => {
+    expect(() => degreeToMidi(NaN, SCALES.ionian, 0)).toThrow(
+      "degreeToMidi.tonic: must be a whole number, got NaN.",
+    );
+    expect(() => chordOnDegree(NaN, SCALES.ionian, 0)).toThrow(
+      /chordOnDegree\.tonic/,
+    );
+    expect(() => snapToScale(NaN, SCALES.ionian, 60)).toThrow(
+      /snapToScale\.tonic/,
+    );
+    expect(() => inScale(60.5, SCALES.ionian, 60)).toThrow(/inScale\.tonic/);
+    expect(() => midiToDegree(60, SCALES.ionian, NaN)).toThrow(
+      /midiToDegree\.midi/,
+    );
+    expect(() => stepInScale(60, SCALES.ionian, 60, 0.5)).toThrow(
+      /stepInScale\.steps/,
+    );
+  });
+
+  it("names the called function for a bad scale", () => {
+    expect(() => chordOnDegree(60, [0, 4, 2], 0)).toThrow(
+      /^chordOnDegree\.scale: must be ascending whole semitones/,
+    );
+  });
+
+  it("requires a scale to start at its tonic", () => {
+    expect(() => inScale(60, [2, 4, 7], 60)).toThrow(
+      "inScale.scale: must be a scale that starts at 0, its tonic, got [2, 4, 7].",
+    );
+  });
+
+  it("rejects non-whole chord tones", () => {
+    expect(() => chordPitchClasses([60, NaN])).toThrow(
+      /chordPitchClasses\.chord\[1\]/,
+    );
+  });
+
+  it("rejects a non-finite previous voice", () => {
+    expect(() => voiceLead([60, NaN, 67], [0, 4, 7], 48, 72)).toThrow(
+      "voiceLead.previous[1]: must be a whole number, got NaN.",
+    );
+    expect(() => voiceLead(null, [0, Infinity], 48, 72)).toThrow(
+      /voiceLead\.pitchClasses\[1\]/,
+    );
+  });
+});
+
+/** Every close-position voicing of `pcs` in the range, found the slow way. */
+function allClose(
+  pcs: readonly number[],
+  low: number,
+  high: number,
+): number[][] {
+  const out: number[][] = [];
+  const target = [...new Set(pcs.map((p) => ((p % 12) + 12) % 12))].sort();
+  const n = target.length;
+  const pick = (start: number, chosen: number[]): void => {
+    if (chosen.length === n) {
+      const classes = chosen.map((m) => m % 12).sort();
+      if (classes.join() === target.join() && chosen[n - 1]! - chosen[0]! < 12)
+        out.push([...chosen]);
+      return;
+    }
+    for (let m = start; m <= high; m++) pick(m + 1, [...chosen, m]);
+  };
+  pick(low, []);
+  return out;
+}
+
+function permutations<T>(items: readonly T[]): T[][] {
+  if (items.length <= 1) return [items.slice()];
+  return items.flatMap((item, i) =>
+    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [
+      item,
+      ...rest,
+    ]),
+  );
+}
+
+function pairedMovement(a: readonly number[], b: readonly number[]): number {
+  return Math.min(
+    ...permutations(b).map((p) =>
+      p.reduce((sum, note, i) => sum + Math.abs(note - a[i]!), 0),
+    ),
+  );
+}
+
+describe("voiceLead finds the least total movement", () => {
+  it("matches a brute-force search over triads in 48-72", () => {
+    const qualities = [
+      [0, 4, 7],
+      [0, 3, 7],
+      [0, 3, 6],
+    ];
+    const triads = [];
+    for (let root = 0; root < 12; root++)
+      for (const q of qualities) triads.push(q.map((s) => (root + s) % 12));
+    const starts = [
+      [52, 55, 60],
+      [60, 64, 67],
+      [55, 59, 62],
+      [57, 60, 64],
+    ];
+    for (const previous of starts) {
+      for (const triad of triads) {
+        const best = Math.min(
+          ...allClose(triad, 48, 72).map((c) => pairedMovement(previous, c)),
+        );
+        const got = voiceLead(previous, triad, 48, 72);
+        expect(pairedMovement(previous, got), `${previous} -> ${triad}`).toBe(
+          best,
+        );
+      }
+    }
+  });
+
+  it("moves C (E G C) to G (D G B) by three semitones", () => {
+    expect(voiceLead([52, 55, 60], [7, 11, 2], 48, 72)).toEqual([50, 55, 59]);
+  });
+
+  it("handles a previous chord with more or fewer voices", () => {
+    expect(voiceLead([48, 52, 55, 58], [0, 4, 7], 48, 72)).toEqual([
+      48, 52, 55,
+    ]);
+    expect(voiceLead([60, 67], [0, 4, 7], 48, 72)).toEqual([60, 64, 67]);
+  });
+
+  it("removes repeated pitch classes in the fallback", () => {
+    expect(voiceLead(null, [0, 12, 4, 7], 60, 64)).toEqual([60, 64, 67]);
   });
 });

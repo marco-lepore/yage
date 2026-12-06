@@ -135,10 +135,12 @@ player, component, channel, SoundHandle or AudioBuffer.
 
 Pure functions for writing songs in code: no audio, no engine state, no
 `Math.random`. Pitches are MIDI note numbers (60 = C4). A pitch class is 0–11
-(C–B). A scale is ascending semitones from its tonic, 0–11. Chords are arrays
+(C–B). A scale is ascending whole semitones from its tonic, starting at 0 and
+ending at 11 or below. Degrees count from 0 (the tonic). Chords are arrays
 with the root first; functions that read chords accept MIDI notes or pitch
-classes. Bad input (empty scale or chord, fractional degree, inverted range,
-non-finite note, unknown pattern character) throws naming the argument.
+classes.
+
+Every whole-number argument (a tonic, a key, a degree, a chord tone, a `previous` voice, the note `fitToRange` moves) must be an integer, every other note and range bound must be finite, and `hzToMidi` needs a finite frequency above 0. Bad input, including an empty scale or chord and an unknown pattern character, throws before any work with an error that starts `<function>.<argument>:` and states the constraint. `midiToHz` and `semitoneRatio` are unchecked conversions: non-finite input gives a non-finite result.
 
 ```ts
 import type { MusicNote } from "@yagejs-addons/music";
@@ -161,48 +163,63 @@ chords.forEach((chord, bar) => {
 - Pitch: `midiToHz(midi)`, `hzToMidi(hz)`, `semitoneRatio(semitones)` (a
   playback-rate ratio), `pitchClass(midi)`, `noteName(midi)` ("F#4", sharps),
   `noteToMidi(name)` ("C4", "F#3", "Bb2", "C-1"; throws on other text).
+  Functions that read a single note round it, except `fitToRange`.
 - `fitToRange(midi, low, high)`: move by octaves into the range; a range under
   an octave without that pitch class gives the first one above `low`.
-  `pitchClassAtOrAbove(pc, low)`, `nearestPitchClass(midi, pitchClasses)`
-  (nearest chord tone, ties down), `nearestTransposition(fromKey, toKey)`
-  (-6..+5 semitones between two key pitch classes).
+  `pitchClassAtOrAbove(pc, low)` (rounds `low` up first),
+  `nearestPitchClass(midi, pitchClasses)` (nearest chord tone, ties down),
+  `nearestTransposition(fromKey, toKey)` (-6..+5 semitones between two key
+  pitch classes).
 - Scales: `SCALES` (ionian, dorian, phrygian, lydian, mixolydian, aeolian,
   locrian, harmonicMinor, majorPentatonic, minorPentatonic), `Scale`,
-  `ScaleName`, `Tonality { tonic, scale }`. Degree functions count from the
-  tonic and wrap octaves: `degreeToMidi(tonic, scale, degree)`,
-  `midiToDegree(tonic, scale, midi)` (null outside the scale),
-  `inScale(tonic, scale, midi)`, `snapToScale(tonic, scale, midi)`,
+  `ScaleName`, `Tonality { tonic, scale }`. Degree functions wrap octaves:
+  `degreeToMidi(tonic, scale, degree)`, `midiToDegree(tonic, scale, midi)`
+  (null outside the scale), `inScale(tonic, scale, midi)`,
+  `snapToScale(tonic, scale, midi)` (ties down),
   `stepInScale(tonic, scale, midi, steps)`.
 - Chords: `chordOnDegree(tonic, scale, degree, size = 3)` stacks scale thirds
   (size 4 adds the seventh). `chordPitchClasses(chord)` removes repeats.
   `voiceLead(previous | null, pitchClasses, low, high)`: the close-position
-  voicing in the range that moves least from `previous`; with null, the
-  inversion centred in the range.
+  voicing in the range with the least total movement from `previous`, over a
+  one-to-one pairing of voices. With unequal voice counts, each voice left
+  over costs its distance to the nearest voice of the other chord. Ties, and
+  a null `previous`, go to the voicing centred in the range. When no close
+  voicing fits, each distinct pitch class goes to the first note at or above
+  `low`, moved into the range.
 - Pentatonic, named by `key` (the major pentatonic root, a MIDI note):
   `pentatonicNote(key, degree)`, `pentatonicScale(degree)` and
-  `pentatonicMode(key, degree)` for the mode on degree 0–4 (0 major
-  pentatonic, 4 minor pentatonic), `PENTATONIC_CHORDS` (`I`, `Iadd6`, `vi`,
-  `Vsus2`, `Vsus4`, `IIsus4`, `IIIquartal`) and `pentatonicChord(key, name)`.
-  Their notes never sit a semitone apart, so anything on the same key fits.
+  `pentatonicMode(key, degree)` for the mode on degree 0–4 of the major
+  pentatonic scale (0 major pentatonic; 4, the major scale's sixth, minor
+  pentatonic), `PENTATONIC_CHORDS` (`I`, `I6no5`, `vi`, `Vsus2`, `Vsus4`,
+  `IIsus4`, `IIIquartal`) and `pentatonicChord(key, name)`. Their notes never
+  sit a semitone apart, so anything on the same key fits.
 - Pattern strings, one character per step (`stepBeats` option, default 0.25):
   `parseHits` (`.` rest, `-` ghost 0.35, `x` 0.65, `X` accent 0.95; values in
   `HIT_VELOCITIES`) → `{ step, beat, velocity }`. `parseRhythm` (`x` onset,
-  `_` hold, `.` rest) → `{ step, beat, steps, duration }`. `parseChordTones`
-  (letters R root, T second chord tone, F third chord tone, O octave, L third
-  tone an octave down, S sixth, N step below the root, A approach to the next
-  root; lower case unaccented; `.` rest; a note lasts to the next letter) →
+  `_` hold, `.` rest) → `{ step, beat, steps, duration }`. `parseBassTones`
+  (`BassToneCode` letters: R root, T third, F fifth, O octave, L fifth an
+  octave down, S sixth, N step below the root, A approach to the next root;
+  lower case unaccented; `.` rest; a note lasts to the next letter) →
   `{ step, beat, steps, duration, tone, accent }`.
-  `chordToneNote(tone, { chord, low, high, next?, tonality? })` gives the
-  MIDI note in the range. Without `tonality`, S is root + 9 and N and A move a
+- `bassToneNote(tone, { chord, low, high, next?, tonality? })` gives the MIDI
+  note in the range. T is the chord tone a major or minor third above the
+  root; F a perfect, diminished or augmented fifth. A chord without one takes
+  it from `tonality` (two or four scale steps above the root), else a major
+  third or perfect fifth. Without `tonality`, S is root + 9 and N and A move a
   whole step.
 - `generateMelody(options, chords, random)`: one 8-bar phrase
   (`MELODY_BARS`): a two-bar motif, the motif from a new note, a contrasting
-  pair, the motif again ending on the last chord's root held to the phrase
-  end. Options: `tonic`, `scale` (the notes it walks), `low`, `high` (at least
-  an octave apart), `rhythms` (two-bar `parseRhythm` strings), `stepsPerBar`
-  (16), `stepBeats` (0.25). `chords`: one per bar, MIDI or pitch classes, a
-  shorter list repeats. Strong steps (downbeat and mid-bar) land on chord
-  tones. `random` is `MelodyRandom = Pick<RandomService, "float">`, so pass
+  pair, the motif again; the last note lands on the root of the chord
+  sounding where it starts and is held to the phrase end. Options: `tonic`,
+  `scale` (the notes it walks), `low`, `high` (at least an octave apart),
+  `rhythms` (two-bar `parseRhythm` strings), `stepsPerBar` (16), `beatSteps`
+  (steps per beat, 4), `stepBeats` (0.25). Strong steps land on chord tones
+  and are louder: the bar's first step, plus the middle when the bar splits
+  into two equal halves of whole beats (4/4); otherwise every beat (3/4 with
+  `stepsPerBar: 12`: steps 0, 4, 8). Chord tones outside the scale are
+  skipped; a chord sharing no tone with the scale uses its own tones.
+  `chords`: one per bar, MIDI or pitch classes, a shorter list repeats.
+  `random` is `MelodyRandom = Pick<RandomService, "float">`, so pass
   `createRandomService(seed)` or the scene's `RandomKey` service; the same
   state gives the same notes. Returns `{ bar, step, beat, steps, duration,
 note, velocity }`, with `beat` from the bar start.
@@ -218,21 +235,21 @@ import {
 } from "@yagejs-addons/music";
 import {
   SCALES,
+  bassToneNote,
   chordOnDegree,
-  chordToneNote,
   generateMelody,
-  parseChordTones,
+  parseBassTones,
 } from "@yagejs-addons/music/theory";
 const tonality = { tonic: 57, scale: SCALES.aeolian };
 const chords = [0, 5, 2, 6, 0, 5, 3, 4].map((d) =>
   chordOnDegree(tonality.tonic, tonality.scale, d),
 );
 const bass: MusicNote[] = chords.flatMap((chord, bar) =>
-  parseChordTones("R.....F.R...A...").map((hit) => ({
+  parseBassTones("R.....F.R...A...").map((hit) => ({
     beat: bar * 4 + hit.beat,
     duration: hit.duration,
     velocity: hit.accent ? 0.9 : 0.7,
-    note: chordToneNote(hit.tone, {
+    note: bassToneNote(hit.tone, {
       chord,
       next: chords[(bar + 1) % chords.length],
       low: 33,

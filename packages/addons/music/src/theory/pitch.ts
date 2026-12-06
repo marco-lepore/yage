@@ -1,4 +1,11 @@
-import { finite } from "../core/score.js";
+import {
+  fail,
+  finiteNumber,
+  notEmpty,
+  range,
+  wholeNumber,
+  wholeNumbers,
+} from "./guard.js";
 
 const SHARP_NAMES = [
   "C",
@@ -29,31 +36,44 @@ const NOTE_PATTERN = /^([A-Ga-g])(#{1,2}|b{1,2})?(-?\d+)$/;
 
 /**
  * Frequency in hertz of a MIDI note. A4 (69) is 440 Hz. Fractional notes give
- * the frequency between semitones.
+ * the frequency between semitones. This conversion is not checked: a
+ * non-finite note gives a non-finite frequency.
  */
 export function midiToHz(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-/** Fractional MIDI note of a frequency in hertz. */
+/** Fractional MIDI note of a frequency in hertz. Throws unless `hz` is finite and above 0. */
 export function hzToMidi(hz: number): number {
+  if (!Number.isFinite(hz) || hz <= 0)
+    throw fail("hzToMidi.hz", "finite and greater than 0", hz);
   return 69 + 12 * Math.log2(hz / 440);
 }
 
-/** Playback-rate ratio that shifts a sound by `semitones`. */
+/**
+ * Playback-rate ratio that shifts a sound by `semitones`. This conversion is
+ * not checked: non-finite input gives a non-finite ratio.
+ */
 export function semitoneRatio(semitones: number): number {
   return Math.pow(2, semitones / 12);
 }
 
-/** Pitch class, 0 (C) to 11 (B), of a MIDI note. Negative notes wrap. */
+/** Pitch class, 0 (C) to 11 (B). Rounds `midi` to the nearest note; negative notes wrap. */
 export function pitchClass(midi: number): number {
+  finiteNumber("pitchClass.midi", midi);
+  return pc(midi);
+}
+
+/** Unchecked pitch class for callers that validated their input. */
+export function pc(midi: number): number {
   return ((Math.round(midi) % 12) + 12) % 12;
 }
 
-/** Scientific pitch name of a MIDI note with sharps: 60 is `"C4"`, 66 `"F#4"`. */
+/** Scientific pitch name with sharps, of `midi` rounded: 60 is `"C4"`, 66 `"F#4"`. */
 export function noteName(midi: number): string {
+  finiteNumber("noteName.midi", midi);
   const m = Math.round(midi);
-  return `${SHARP_NAMES[pitchClass(m)]}${Math.floor(m / 12) - 1}`;
+  return `${SHARP_NAMES[pc(m)]}${Math.floor(m / 12) - 1}`;
 }
 
 /**
@@ -64,27 +84,21 @@ export function noteName(midi: number): string {
 export function noteToMidi(name: string): number {
   const match = NOTE_PATTERN.exec(name);
   if (!match)
-    throw new Error(
-      `noteToMidi: expected a note name such as "C4", "F#3" or "Bb2", got "${name}".`,
+    throw fail(
+      "noteToMidi.name",
+      'a note name such as "C4", "F#3" or "Bb2"',
+      `"${name}"`,
     );
   const letter = match[1]!.toUpperCase();
   const accidental = match[2] ?? "";
   const shift = accidental.startsWith("#")
     ? accidental.length
     : -accidental.length;
-  const octave = Number(match[3]);
-  return (octave + 1) * 12 + NATURALS[letter]! + shift;
+  return (Number(match[3]) + 1) * 12 + NATURALS[letter]! + shift;
 }
 
-/**
- * Move `midi` by whole octaves into `[low, high]`. When the range is narrower
- * than an octave and holds no note of that pitch class, the result is the
- * first one above `low`.
- */
-export function fitToRange(midi: number, low: number, high: number): number {
-  finite("fitToRange.midi", midi, -Number.MAX_VALUE);
-  finite("fitToRange.low", low, -Number.MAX_VALUE);
-  finite("fitToRange.high", high, low);
+/** Unchecked `fitToRange`. */
+export function fit(midi: number, low: number, high: number): number {
   let m = midi;
   if (m < low) m += 12 * Math.ceil((low - m) / 12);
   if (m > high) m -= 12 * Math.ceil((m - high) / 12);
@@ -92,31 +106,55 @@ export function fitToRange(midi: number, low: number, high: number): number {
   return m;
 }
 
-/** The lowest note at or above `low` with pitch class `pc`. */
+/**
+ * Move the whole-number note `midi` by octaves into `[low, high]`. When the
+ * range is narrower than an octave and holds no note of that pitch class,
+ * the result is the first one above `low`.
+ */
+export function fitToRange(midi: number, low: number, high: number): number {
+  wholeNumber("fitToRange.midi", midi);
+  range("fitToRange", low, high);
+  return fit(midi, low, high);
+}
+
+/** Unchecked `pitchClassAtOrAbove`. */
+export function atOrAbove(pitch: number, low: number): number {
+  const floor = Math.ceil(low);
+  const base = floor - pc(floor) + pc(pitch);
+  return base < floor ? base + 12 : base;
+}
+
+/** The lowest note at or above `low` with the pitch class of `pc`. */
 export function pitchClassAtOrAbove(pc: number, low: number): number {
-  const base = low - pitchClass(low) + pitchClass(pc);
-  return base < low ? base + 12 : base;
+  wholeNumber("pitchClassAtOrAbove.pc", pc);
+  finiteNumber("pitchClassAtOrAbove.low", low);
+  return atOrAbove(pc, low);
+}
+
+/** Unchecked `nearestPitchClass`. */
+export function nearest(midi: number, pitchClasses: readonly number[]): number {
+  const classes = pitchClasses.map(pc);
+  const m = Math.round(midi);
+  for (let d = 0; d < 12; d++) {
+    if (classes.includes(pc(m - d))) return m - d;
+    if (classes.includes(pc(m + d))) return m + d;
+  }
+  return m;
 }
 
 /**
- * The note nearest `midi` whose pitch class is in `pitchClasses`. Ties go
- * down. Pass a chord as MIDI notes or pitch classes to find its nearest
- * chord tone. Throws when `pitchClasses` is empty.
+ * The note nearest `midi` (rounded) whose pitch class is in `pitchClasses`.
+ * Ties go down. Pass a chord as MIDI notes or pitch classes to find its
+ * nearest chord tone.
  */
 export function nearestPitchClass(
   midi: number,
   pitchClasses: readonly number[],
 ): number {
-  if (pitchClasses.length === 0)
-    throw new Error("nearestPitchClass: pitchClasses must not be empty.");
-  finite("nearestPitchClass.midi", midi, -Number.MAX_VALUE);
-  const classes = pitchClasses.map(pitchClass);
-  const m = Math.round(midi);
-  for (let d = 0; d < 12; d++) {
-    if (classes.includes(pitchClass(m - d))) return m - d;
-    if (classes.includes(pitchClass(m + d))) return m + d;
-  }
-  return m;
+  finiteNumber("nearestPitchClass.midi", midi);
+  notEmpty("nearestPitchClass.pitchClasses", pitchClasses);
+  wholeNumbers("nearestPitchClass.pitchClasses", pitchClasses);
+  return nearest(midi, pitchClasses);
 }
 
 /**
@@ -124,6 +162,8 @@ export function nearestPitchClass(
  * the key with pitch class `fromKey` into the key with pitch class `toKey`.
  */
 export function nearestTransposition(fromKey: number, toKey: number): number {
-  const d = pitchClass(toKey - fromKey);
+  wholeNumber("nearestTransposition.fromKey", fromKey);
+  wholeNumber("nearestTransposition.toKey", toKey);
+  const d = pc(toKey - fromKey);
   return d > 5 ? d - 12 : d;
 }

@@ -34,16 +34,16 @@ export {
   HIT_VELOCITIES,
   parseHits,
   parseRhythm,
-  parseChordTones,
-  chordToneNote,
+  parseBassTones,
+  bassToneNote,
 } from "./theory/patterns.js";
 export type {
   PatternOptions,
   PatternHit,
   PatternNote,
-  ChordToneCode,
-  ChordToneHit,
-  ChordToneContext,
+  BassToneCode,
+  BassToneHit,
+  BassToneContext,
 } from "./theory/patterns.js";
 export { MELODY_BARS, generateMelody } from "./theory/melody.js";
 export type {

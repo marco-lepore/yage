@@ -53,7 +53,9 @@ describe("pitch conversion", () => {
 
   it("rejects text that is not a note name", () => {
     for (const bad of ["", "H4", "C", "C#b4", "C4.5", "C 4", "Cbbb4"])
-      expect(() => noteToMidi(bad)).toThrow(/noteToMidi: expected a note name/);
+      expect(() => noteToMidi(bad)).toThrow(
+        /noteToMidi\.name: must be a note name such as "C4"/,
+      );
   });
 });
 
@@ -98,5 +100,47 @@ describe("ranges and nearest notes", () => {
     expect(nearestTransposition(2, 3)).toBe(1);
     expect(nearestTransposition(2, 9)).toBe(-5);
     expect(nearestTransposition(0, 6)).toBe(-6);
+  });
+});
+
+describe("input checks", () => {
+  it("rejects non-finite notes under the called function's name", () => {
+    expect(() => noteName(NaN)).toThrow(
+      "noteName.midi: must be a finite number, got NaN.",
+    );
+    expect(() => pitchClass(Infinity)).toThrow(/pitchClass\.midi/);
+    expect(() => nearestPitchClass(NaN, [0])).toThrow(
+      /nearestPitchClass\.midi/,
+    );
+    expect(() => nearestPitchClass(60, [NaN])).toThrow(
+      "nearestPitchClass.pitchClasses[0]: must be a whole number, got NaN.",
+    );
+    expect(() => nearestPitchClass(60, [0, 4.5])).toThrow(
+      /nearestPitchClass\.pitchClasses\[1\]/,
+    );
+    expect(() => nearestTransposition(NaN, 2)).toThrow(
+      /nearestTransposition\.fromKey/,
+    );
+    expect(() => pitchClassAtOrAbove(0, NaN)).toThrow(
+      /pitchClassAtOrAbove\.low/,
+    );
+  });
+
+  it("requires a whole-number note for fitToRange", () => {
+    expect(() => fitToRange(60.5, 40, 52)).toThrow(
+      "fitToRange.midi: must be a whole number, got 60.5.",
+    );
+  });
+
+  it("rejects frequencies that are not above 0", () => {
+    for (const hz of [0, -1, NaN, Infinity])
+      expect(() => hzToMidi(hz)).toThrow(
+        `hzToMidi.hz: must be finite and greater than 0, got ${hz}.`,
+      );
+  });
+
+  it("rounds a fractional low up in pitchClassAtOrAbove", () => {
+    expect(pitchClassAtOrAbove(0, 60.6)).toBe(72);
+    expect(pitchClassAtOrAbove(1, 60.2)).toBe(61);
   });
 });

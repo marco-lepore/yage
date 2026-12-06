@@ -158,15 +158,23 @@ describe("generateMelody", () => {
     ).toThrow(/rhythms: must not be empty/);
     expect(() =>
       generateMelody({ ...options, rhythms: ["........"] }, chords, r),
-    ).toThrow(/at least one rhythm must hold a note/);
+    ).toThrow(
+      /generateMelody\.rhythms: must be a list where at least one rhythm holds a note/,
+    );
     expect(() =>
       generateMelody({ ...options, rhythms: ["x".repeat(33)] }, chords, r),
-    ).toThrow(/longer than two bars/);
-    expect(() => generateMelody({ ...options, high: 70 }, chords, r)).toThrow(
-      /generateMelody\.high/,
+    ).toThrow(
+      /generateMelody\.rhythms: must be at most two bars \(32 steps\) long/,
     );
-    expect(() => generateMelody(options, [], r)).toThrow(/at least one chord/);
-    expect(() => generateMelody(options, [[]], r)).toThrow(/at least one note/);
+    expect(() => generateMelody({ ...options, high: 70 }, chords, r)).toThrow(
+      "generateMelody.high: must be at least an octave above low (74 or more), got 70.",
+    );
+    expect(() => generateMelody(options, [], r)).toThrow(
+      /generateMelody\.chords: must not be empty/,
+    );
+    expect(() => generateMelody(options, [[]], r)).toThrow(
+      /generateMelody\.chords\[0\]: must not be empty/,
+    );
     expect(() =>
       generateMelody({ ...options, stepsPerBar: 0 }, chords, r),
     ).toThrow(/stepsPerBar/);
@@ -176,7 +184,9 @@ describe("generateMelody", () => {
     for (const value of [1, -0.1, NaN])
       expect(() =>
         generateMelody(options, chords, { float: () => value }),
-      ).toThrow(/random\.float\(\) must return a number in \[0, 1\)/);
+      ).toThrow(
+        /generateMelody\.random\.float\(\): must be a number in \[0, 1\)/,
+      );
   });
 });
 
@@ -241,5 +251,102 @@ describe("generateMelody in the pentatonic modes", () => {
     const last = notes[notes.length - 1]!;
     expect(pitchClass(last.note)).toBe(pitchClass(chords[7]![0]!));
     expect(last.bar * 16 + last.step + last.steps).toBe(MELODY_BARS * 16);
+  });
+});
+
+describe("generateMelody input checks", () => {
+  const options: MelodyOptions = {
+    tonic: 62,
+    scale: SCALES.dorian,
+    low: 62,
+    high: 81,
+    rhythms: ["x_x_x___x_x_x___x_x_x_x_x_______"],
+  };
+  const chords = [[62, 65, 69]];
+
+  it("rejects non-finite chord tones and a fractional tonic", () => {
+    expect(() => generateMelody(options, [[62, NaN, 69]], random(1))).toThrow(
+      "generateMelody.chords[0][1]: must be a whole number, got NaN.",
+    );
+    expect(() =>
+      generateMelody(options, [[62, 65, 69], [Infinity]], random(1)),
+    ).toThrow(/generateMelody\.chords\[1\]\[0\]/);
+    expect(() =>
+      generateMelody({ ...options, tonic: 62.5 }, chords, random(1)),
+    ).toThrow("generateMelody.tonic: must be a whole number, got 62.5.");
+    expect(() =>
+      generateMelody({ ...options, low: NaN }, chords, random(1)),
+    ).toThrow(/generateMelody\.low/);
+  });
+});
+
+describe("generateMelody in 3/4", () => {
+  // Three quarter-note beats of four sixteenths: steps 0, 4 and 8 are the
+  // beats; step 6 is the off-beat in the middle of the bar.
+  const options: MelodyOptions = {
+    tonic: 60,
+    scale: SCALES.ionian,
+    low: 60,
+    high: 79,
+    stepsPerBar: 12,
+    rhythms: ["x_x_x_x_x_x_x_x_x_x_x_x_"],
+  };
+  const chords = [0, 3, 4, 0].map((d) => chordOnDegree(60, SCALES.ionian, d));
+
+  it("accents each beat and lands on chord tones there, not on step 6", () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const notes = generateMelody(options, chords, random(seed));
+      const peak = Math.max(...notes.map((n) => n.note));
+      for (const n of notes) {
+        const lift = n.note === peak ? 0.08 : 0;
+        if (n.step === 0) expect(n.velocity).toBeCloseTo(0.86 + lift, 9);
+        else if (n.step === 4 || n.step === 8) {
+          expect(n.velocity).toBeCloseTo(0.78 + lift, 9);
+          expect(chordPitchClasses(chords[n.bar % 4]!)).toContain(
+            pitchClass(n.note),
+          );
+        } else expect(n.velocity).toBeCloseTo(0.58 + lift, 9);
+      }
+    }
+  });
+
+  it("lands on chord tones on steps 0, 4 and 8 in every seed", () => {
+    let offBeatTones = 0;
+    let offBeats = 0;
+    for (let seed = 1; seed < 30; seed++) {
+      for (const n of generateMelody(options, chords, random(seed))) {
+        const tones = chordPitchClasses(chords[n.bar % 4]!);
+        if (n.step % 4 === 0) expect(tones).toContain(pitchClass(n.note));
+        if (n.step === 6) {
+          offBeats++;
+          if (tones.includes(pitchClass(n.note))) offBeatTones++;
+        }
+      }
+    }
+    // Step 6 is free to pass between chord tones.
+    expect(offBeatTones).toBeLessThan(offBeats);
+  });
+});
+
+describe("generateMelody cadence", () => {
+  it("ends on the root of the chord sounding where the last note starts", () => {
+    // The motif's last note starts in the first bar of its pair (bar 6), so
+    // the cadence follows bar 6's chord, not bar 7's.
+    const options: MelodyOptions = {
+      tonic: 60,
+      scale: SCALES.ionian,
+      low: 60,
+      high: 79,
+      rhythms: ["x_x_x_x_x___x___................"],
+    };
+    const chords = [0, 3, 4, 0, 5, 3, 3, 4].map((d) =>
+      chordOnDegree(60, SCALES.ionian, d),
+    );
+    for (let seed = 1; seed < 20; seed++) {
+      const notes = generateMelody(options, chords, random(seed));
+      const last = notes[notes.length - 1]!;
+      expect(last.bar).toBe(6);
+      expect(pitchClass(last.note)).toBe(pitchClass(chords[6]![0]!));
+    }
   });
 });
