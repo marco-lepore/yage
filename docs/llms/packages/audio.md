@@ -617,12 +617,15 @@ parents. It calls the callback immediately and on changes, and returns an
 unsubscribe function. A sequencer can hold its transport while that channel is
 paused. Callbacks use the audio error boundary.
 
-`channelTime(name): number` is the seconds the channel has run since it was
-created, not counting time paused by its own pause or an ancestor's. It holds
-still while paused (and while the audio clock is suspended). Store a start in
-it and compare later readings to space sounds across pauses; book with
-`at: currentTime + (target - channelTime(name))`. Read-only: an unknown channel
-reports 0 and is not created.
+`channelTime(name): number` is the audio clock with this channel's paused time
+removed: `currentTime` minus every second paused by its own pause or an
+ancestor's, including a pause in progress. It holds still while paused (and
+while the audio clock is suspended). It is monotonic per name: a removed and
+recreated channel, or an unknown one, has no paused time and reads
+`currentTime`, so a start stored on the old channel still reads as past. Store
+a start in it and compare later readings to space sounds across pauses; book
+with `at: currentTime + (target - channelTime(name))`. Read-only: reading does
+not create the channel.
 
 `AudioTimeline` is the shared numeric automation planner used by audio controls
 and the music addon. Construct it with an initial finite value. `set(value, at,

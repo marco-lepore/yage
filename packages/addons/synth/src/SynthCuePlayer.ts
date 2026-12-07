@@ -412,14 +412,14 @@ export function validateSynthCue(id: string, cue: SynthCue): ResolvedCue {
       copy.base = ladder.base;
     }
     if (ladder.semitones !== undefined) {
-      ladder.semitones.forEach((value, i) =>
+      // An index loop: `forEach` would skip the holes of a sparse array.
+      for (let i = 0; i < ladder.semitones.length; i++)
         range(
           `ladder.semitones[${i}]`,
-          value,
+          ladder.semitones[i]!,
           -SYNTH_CUE_MAX_SEMITONES,
           SYNTH_CUE_MAX_SEMITONES,
-        ),
-      );
+        );
       copy.semitones = [...ladder.semitones];
     }
     if (ladder.wrap !== undefined) {
@@ -431,9 +431,8 @@ export function validateSynthCue(id: string, cue: SynthCue): ResolvedCue {
       copy.wrap = ladder.wrap;
     }
     if (ladder.gains !== undefined) {
-      ladder.gains.forEach((value, i) =>
-        range(`ladder.gains[${i}]`, value, 0, 2),
-      );
+      for (let i = 0; i < ladder.gains.length; i++)
+        range(`ladder.gains[${i}]`, ladder.gains[i]!, 0, 2);
       copy.gains = [...ladder.gains];
     }
     resolved.ladder = copy;

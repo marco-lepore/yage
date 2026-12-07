@@ -852,12 +852,15 @@ parents. It calls the callback immediately and on changes, and returns an
 unsubscribe function. A sequencer can hold its transport while that channel is
 paused. Callbacks use the audio error boundary.
 
-`channelTime(name)` is a clock for one channel. It counts the seconds the
-channel has run since it was created, and it holds still while the channel or
-one of its parents is paused. To keep sounds a fixed time apart across a
-pause, store the start of one sound in channel time, then book the next with
+`channelTime(name)` is a clock for one channel: the audio clock with the
+time this channel spent paused removed. It holds still while the channel or
+one of its parents is paused. It never goes backwards for a name. A channel
+you remove and create again starts with no paused time and reads
+`audio.currentTime`, so a time you stored earlier still reads as past. To keep
+sounds a fixed time apart across a pause, store the start of one sound in
+channel time, then book the next with
 `at: audio.currentTime + (target - audio.channelTime(name))`. Reading an
-unknown channel returns 0 and does not create it.
+unknown channel returns `audio.currentTime` and does not create it.
 
 `handle.started` tells whether a sound has played past its booked start.
 Paused time does not count. A stop booked with `stop(at)` or `release` counts

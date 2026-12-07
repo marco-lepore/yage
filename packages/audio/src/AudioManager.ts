@@ -75,8 +75,6 @@ interface ChannelState {
   muted: boolean;
   paused: boolean;
   pauseAt: number | undefined;
-  /** Audio time the channel was created. */
-  createdAt: number;
   /** Seconds the channel has spent paused, through its own or an ancestor's pause, up to its last resume. */
   pausedTotal: number;
   parent: string | undefined;
@@ -500,7 +498,6 @@ export class AudioManager {
       muted: false,
       paused: false,
       pauseAt: undefined,
-      createdAt: this.currentTime,
       pausedTotal: 0,
       handles: new Set(),
       shared: new Map(),
@@ -529,18 +526,18 @@ export class AudioManager {
     return () => state.pauseListeners.delete(callback);
   }
   /**
-   * Seconds the channel has run since it was created, not counting the time
-   * it was paused by its own pause or an ancestor's. It holds still while
-   * the channel is paused and also stops with the audio clock. Spacing
-   * measured on it follows pauses. Unknown channels report 0; reading does
-   * not create them.
+   * The audio clock with this channel's paused time removed: `currentTime`
+   * minus every second the channel spent paused, by its own pause or an
+   * ancestor's, including a pause in progress. It holds still while the
+   * channel is paused and stops with the audio clock. It never goes
+   * backwards for a name: a removed and recreated channel, or an unknown
+   * one, has no paused time and reads `currentTime`. Spacing measured on it
+   * follows pauses. Reading does not create the channel.
    */
   channelTime(name: string): number {
     const state = this._channels.get(name);
-    if (!state) return 0;
-    return (
-      (state.pauseAt ?? this.currentTime) - state.createdAt - state.pausedTotal
-    );
+    if (!state) return this.currentTime;
+    return (state.pauseAt ?? this.currentTime) - state.pausedTotal;
   }
   /** Stop and remove a channel and every child channel. */
   removeChannel(name: string): void {
