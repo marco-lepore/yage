@@ -94,7 +94,8 @@ export function openKeyPrompt(
         }
       },
       accept: (key) => {
-        events.accepted?.(key, keys.set(key));
+        const persisted = keys.set(key);
+        events.accepted?.(key, persisted);
       },
       ...(keys.get() !== undefined
         ? {
