@@ -4,8 +4,9 @@
  * a short filtered-noise strike adds the mallet or tine click.
  * Presets: marimba (1 : 3.9 : 9.2), kalimba (1 : 5.4 : 8.9, slight detune),
  * glass bells (inharmonic, long), vibraphone (1 : 4 : 9.9, with the motor's
- * tremolo), a cast bell (hum, prime, tierce, quint, nominal) and metal
- * (anvil, clank, coins).
+ * tremolo), a cast bell (hum, prime, tierce, quint, nominal), a music box
+ * (a plucked comb tooth), a glockenspiel (a steel bar) and a toy piano (a
+ * struck rod).
  */
 import { biquad } from "./filters.js";
 import { seededRandom } from "../random.js";
@@ -332,4 +333,120 @@ export function renderBell(
   );
   biquad(out, "highpass", Math.max(60, freq * 0.4), 0.7, sr);
   return finish(out, sr, 0.2);
+}
+
+/** Ring time of a music box's comb tooth: the long bass teeth sing longer. */
+function musicBoxT60(freq: number): number {
+  return Math.min(3, Math.max(1.1, 3.2 - (freq - 500) / 900));
+}
+
+/**
+ * Music box: a pin plucks a steel comb tooth, a clamped bar whose overtones
+ * sit far above the fundamental (6.27×, 17.5×), so the note is pure and
+ * thin. A faint detuned twin gives a cheap comb's shimmer, the pin's tick
+ * starts it and the small wooden case colours it.
+ */
+export function renderMusicBox(
+  freq: number,
+  sr: number,
+  seed: number,
+): Float32Array {
+  const t60 = musicBoxT60(freq);
+  const out = renderModal(
+    {
+      frequency: freq,
+      duration: Math.min(2.6, 0.75 * t60 + 0.2),
+      partials: [
+        { ratio: 1, amp: 1, t60 },
+        { ratio: 1, amp: 0.18, t60: t60 * 0.8, cents: 6 },
+        { ratio: 2, amp: 0.05, t60: t60 * 0.4 },
+        { ratio: 6.27, amp: 0.14, t60: t60 * 0.12 },
+        { ratio: 17.55, amp: 0.04, t60: t60 * 0.05 },
+      ],
+      attack: 0.0004,
+      strike: 0.06,
+      strikeFrequency: Math.min(sr * 0.4, 7000),
+      strikeTime: 0.0025,
+      seed,
+    },
+    sr,
+  );
+  biquad(out, "highpass", 220, 0.7, sr);
+  biquad(out, "peaking", 900, 1.2, sr, 3); // the little wooden case
+  return finish(out, sr, 0.12);
+}
+
+/** Ring time of a glockenspiel bar. */
+function glockenspielT60(freq: number): number {
+  return Math.min(2.6, Math.max(0.9, 2.8 - (freq - 700) / 900));
+}
+
+/**
+ * Glockenspiel: a steel bar struck with a hard mallet. The free bar's
+ * partials (2.76×, 5.4×) are bright at the strike and quick to fade, so the
+ * fundamental is left ringing; brighter and shorter than the glass bell.
+ */
+export function renderGlockenspiel(
+  freq: number,
+  sr: number,
+  seed: number,
+): Float32Array {
+  const t60 = glockenspielT60(freq);
+  const out = renderModal(
+    {
+      frequency: freq,
+      duration: Math.min(2.2, 0.7 * t60 + 0.15),
+      partials: [
+        { ratio: 1, amp: 1, t60 },
+        { ratio: 2.76, amp: 0.38, t60: t60 * 0.25 },
+        { ratio: 5.4, amp: 0.2, t60: t60 * 0.12 },
+        { ratio: 8.93, amp: 0.07, t60: t60 * 0.06 },
+      ],
+      attack: 0.0003,
+      strike: 0.09,
+      strikeFrequency: Math.min(sr * 0.4, 5000),
+      strikeTime: 0.002,
+      seed,
+    },
+    sr,
+  );
+  biquad(out, "highpass", 300, 0.7, sr);
+  return finish(out, sr, 0.15);
+}
+
+/**
+ * Toy piano: a hammer strikes a thin steel rod. The fundamental is clear
+ * but a little sour, because the rod is never quite in tune with its clang
+ * at 6.27×; the plastic body adds a hollow knock at the strike, and the note
+ * rings briefly. The seed sets how sour the rod is.
+ */
+export function renderToyPiano(
+  freq: number,
+  sr: number,
+  seed: number,
+): Float32Array {
+  const rng = seededRandom(seed);
+  const t60 = Math.min(1.8, Math.max(0.6, 1.9 - (freq - 400) / 800));
+  const sour = 8 + 10 * rng();
+  const out = renderModal(
+    {
+      frequency: freq,
+      duration: Math.min(1.8, 0.7 * t60 + 0.15),
+      partials: [
+        { ratio: 1, amp: 1, t60 },
+        { ratio: 1, amp: 0.25, t60: t60 * 0.6, cents: sour },
+        { ratio: 6.27, amp: 0.3, t60: t60 * 0.15, cents: -sour },
+        { ratio: 3.1, amp: 0.06, t60: t60 * 0.2 },
+      ],
+      attack: 0.0012,
+      strike: 0.16,
+      strikeFrequency: Math.min(sr * 0.4, 1400),
+      strikeTime: 0.006,
+      seed,
+    },
+    sr,
+  );
+  biquad(out, "highpass", 160, 0.7, sr);
+  biquad(out, "peaking", 1300, 1.4, sr, 4); // the hollow plastic body
+  return finish(out, sr, 0.1);
 }

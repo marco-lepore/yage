@@ -185,7 +185,7 @@ class Crowd extends Entity {
 
 Import instruments by name from `@yagejs-addons/synth/instruments`. An
 ESM bundle keeps only the instruments it imports. A `require()` of
-`@yagejs-addons/synth/instruments` loads all 26 instruments, because
+`@yagejs-addons/synth/instruments` loads all 36 instruments, because
 CommonJS cannot drop unused exports.
 Each definition provides `sound(options?)` for a portable descriptor and
 `render(options?, sampleRate?)` for samples with optional sustain points.
@@ -209,12 +209,80 @@ engine.use(
 );
 ```
 
-Available names: banjo, bass, uprightBass, guzheng, marimba, kalimba,
-glassBell, vibraphone, bell, electricPiano, pad, flute, clarinet, organ,
-kick, brushTap, brushSwish, shaker, rim, clap, ride, cymbal, tom,
-pinkNoise, brownNoise and whiteNoise. `synthInstruments` from
-`@yagejs-addons/synth/instruments` contains every definition when the
-application needs the complete catalogue.
+The catalogue holds 36 instruments. One with a sustain loop holds its
+note while it plays with `loop: true`, until you release it. The others
+ring out once and stop.
+
+| Name            | Sound                                                       | Sustain loop |
+| --------------- | ----------------------------------------------------------- | ------------ |
+| `accordion`     | A musette accordion: two detuned reeds on a bellows tremolo | yes          |
+| `banjo`         | A bright steel string under a pick, short decay             | no           |
+| `bass`          | A warm plucked bass with a round thump                      | no           |
+| `bell`          | A cast bell: hum, prime, tierce and a bright strike         | no           |
+| `brownNoise`    | Deep, rumbling noise                                        | yes          |
+| `brushSwish`    | A brush swirled across a snare head                         | no           |
+| `brushTap`      | A brush tap on a snare                                      | no           |
+| `clap`          | A hand clap from a few players                              | no           |
+| `clarinet`      | A clarinet: odd harmonics and breath                        | yes          |
+| `cymbal`        | A bright cymbal wash                                        | no           |
+| `electricPiano` | A tine electric piano that barks and mellows                | no           |
+| `fiddle`        | A fiddle: a quick bow bite and a vibrato after 150 ms       | yes          |
+| `flute`         | A flute: soft harmonics and breath                          | yes          |
+| `glassBell`     | Glass bells with a long shimmering tail                     | no           |
+| `glockenspiel`  | A steel bar under a hard mallet, bright and short           | no           |
+| `guzheng`       | A plucked zither with a bend into pitch                     | no           |
+| `kalimba`       | A thumb piano tine in a wooden box                          | no           |
+| `kick`          | A felt-beater bass drum                                     | no           |
+| `lowString`     | A cello or bass section: a dark body and no vibrato         | yes          |
+| `marimba`       | A wooden bar under a soft mallet                            | no           |
+| `musicBox`      | A plucked steel comb tooth, pure and thin                   | no           |
+| `mutedTrumpet`  | A trumpet into a Harmon mute: nasal, with a late vibrato    | yes          |
+| `organ`         | An organ from steady harmonic oscillators                   | yes          |
+| `pad`           | A soft synth pad                                            | yes          |
+| `piano`         | An upright piano note that rings out                        | no           |
+| `pinkNoise`     | Even, rushing noise                                         | yes          |
+| `ride`          | A jazz ride cymbal: a ping over a long wash                 | no           |
+| `rim`           | A cross-stick rim click                                     | no           |
+| `shaker`        | An egg shaker                                               | no           |
+| `theatreOrgan`  | A cinema organ pipe on a deep tremulant                     | yes          |
+| `tom`           | A tuned low tom at MIDI note 43                             | no           |
+| `toyPiano`      | A struck steel rod, clear and a little sour                 | no           |
+| `uprightBass`   | A gut string plucked with a finger                          | no           |
+| `vibraphone`    | Aluminium bars that ring for seconds                        | no           |
+| `whistle`       | A tin whistle with breath and a delayed vibrato             | yes          |
+| `whiteNoise`    | Bright, hissing noise                                       | yes          |
+
+`synthInstruments` from `@yagejs-addons/synth/instruments` contains every
+definition when the application needs the complete catalogue.
+
+A small acoustic band, registered under the aliases a song or a cue
+plays:
+
+```ts yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin } from "@yagejs-addons/synth";
+import {
+  accordion,
+  fiddle,
+  lowString,
+  musicBox,
+  piano,
+} from "@yagejs-addons/synth/instruments";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    instruments: { accordion, fiddle, lowString, musicBox, piano },
+    sounds: {
+      piano: piano.sound(),
+      squeezebox: accordion.sound({ frequency: 220 }),
+      melody: fiddle.sound({ frequency: 440, seed: 3 }),
+      cellos: lowString.sound({ frequency: 65.406391, volume: 0.25 }),
+      chime: musicBox.sound({ frequency: 1046.502261 }),
+    },
+  }),
+);
+```
 
 Options are `frequency` (default 261.625565 Hz), `seed` (default 1), and
 `volume` (default 0.3). Drums and noise ignore pitch, and their definitions
@@ -238,8 +306,8 @@ third argument applies to `renderSynthInstrument`, `renderSynthSound` and
 `synthBuffer`, and the fourth to `renderSynthSound` and `synthBuffer`.
 Patches and jingles need neither set.
 
-`sampleBuffer(sample)` creates an AudioBuffer. Pad, flute, clarinet, organ
-and noise samples include sustain regions in seconds. SynthPlugin registers
+`sampleBuffer(sample)` creates an AudioBuffer. Samples of the instruments
+with a sustain loop in the table include sustain regions in seconds. SynthPlugin registers
 each sample's sustain region and root note with its alias, so the music addon
 transposes notes without a `rootNote` in the song. With manual registration,
 pass them to `registerSound(alias, buffer, { loopStart, loopEnd, rootNote })`.

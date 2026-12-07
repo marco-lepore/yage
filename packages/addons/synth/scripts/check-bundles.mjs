@@ -98,12 +98,20 @@ for (const name of names) {
     false,
   );
   for (const other of names) {
-    // The white noise generator is a building block the drums share, so
-    // only the instrument name (checked above) marks the whiteNoise
-    // instrument.
+    // These instruments call a shared building block (renderAdditive,
+    // renderBowed, the white noise generator the drums share) with their
+    // own settings and have no renderer of their own, so only the
+    // instrument name (checked above) marks them.
     if (
       other === name ||
-      ["flute", "clarinet", "organ", "whiteNoise"].includes(other)
+      [
+        "clarinet",
+        "fiddle",
+        "flute",
+        "lowString",
+        "organ",
+        "whiteNoise",
+      ].includes(other)
     )
       continue;
     const renderer =

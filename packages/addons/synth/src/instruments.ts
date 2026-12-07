@@ -12,6 +12,16 @@ import { pad } from "./instruments/pad.js";
 import { flute } from "./instruments/flute.js";
 import { clarinet } from "./instruments/clarinet.js";
 import { organ } from "./instruments/organ.js";
+import { accordion } from "./instruments/accordion.js";
+import { fiddle } from "./instruments/fiddle.js";
+import { glockenspiel } from "./instruments/glockenspiel.js";
+import { lowString } from "./instruments/lowString.js";
+import { musicBox } from "./instruments/musicBox.js";
+import { mutedTrumpet } from "./instruments/mutedTrumpet.js";
+import { piano } from "./instruments/piano.js";
+import { theatreOrgan } from "./instruments/theatreOrgan.js";
+import { toyPiano } from "./instruments/toyPiano.js";
+import { whistle } from "./instruments/whistle.js";
 import { kick } from "./instruments/kick.js";
 import { brushTap } from "./instruments/brushTap.js";
 import { brushSwish } from "./instruments/brushSwish.js";
@@ -42,6 +52,16 @@ export {
   flute,
   clarinet,
   organ,
+  accordion,
+  fiddle,
+  glockenspiel,
+  lowString,
+  musicBox,
+  mutedTrumpet,
+  piano,
+  theatreOrgan,
+  toyPiano,
+  whistle,
   kick,
   brushTap,
   brushSwish,
@@ -72,6 +92,16 @@ export const synthInstruments = {
   flute,
   clarinet,
   organ,
+  accordion,
+  fiddle,
+  glockenspiel,
+  lowString,
+  musicBox,
+  mutedTrumpet,
+  piano,
+  theatreOrgan,
+  toyPiano,
+  whistle,
   kick,
   brushTap,
   brushSwish,
