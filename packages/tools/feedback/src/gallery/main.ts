@@ -25,19 +25,26 @@ if (keys) {
   if (key) keys.set(key);
 }
 const client = new FeedbackClient(api.href, { key: () => keys?.get() });
-// Hosted images need the key header, so they load as object URLs.
-let objectUrls: string[] = [];
-const loadImage = (img: HTMLImageElement, url: string): void => {
-  if (!hosted) {
-    img.src = new URL(url, api).href;
-    return;
-  }
-  client.screenshot(url).then(
-    (bytes) => {
-      const objectUrl = URL.createObjectURL(
-        new Blob([bytes], { type: "image/png" }),
+// Hosted images need the key header, so they load as object URLs. Captures
+// never change, so each download is kept until the key is forgotten, and
+// cards fetch theirs only when they scroll into view.
+const downloads = new Map<string, Promise<string>>();
+const download = (url: string): Promise<string> => {
+  let pending = downloads.get(url);
+  if (!pending) {
+    pending = client
+      .screenshot(url)
+      .then((bytes) =>
+        URL.createObjectURL(new Blob([bytes], { type: "image/png" })),
       );
-      objectUrls.push(objectUrl);
+    pending.catch(() => downloads.delete(url));
+    downloads.set(url, pending);
+  }
+  return pending;
+};
+const show = (img: HTMLImageElement, url: string): void => {
+  download(url).then(
+    (objectUrl) => {
       img.src = objectUrl;
     },
     () => {
@@ -45,9 +52,37 @@ const loadImage = (img: HTMLImageElement, url: string): void => {
     },
   );
 };
+const waiting = new WeakMap<Element, string>();
+const visible =
+  typeof IntersectionObserver === "undefined"
+    ? undefined
+    : new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const url = waiting.get(entry.target);
+            if (!entry.isIntersecting || url === undefined) continue;
+            visible?.unobserve(entry.target);
+            show(entry.target as HTMLImageElement, url);
+          }
+        },
+        { rootMargin: "200px" },
+      );
+const loadImage = (img: HTMLImageElement, url: string, lazy = false): void => {
+  const absolute = new URL(url, api).href;
+  if (!hosted) {
+    img.src = absolute;
+    return;
+  }
+  if (lazy && visible) {
+    waiting.set(img, absolute);
+    visible.observe(img);
+  } else show(img, absolute);
+};
 const releaseImages = (): void => {
-  for (const url of objectUrls) URL.revokeObjectURL(url);
-  objectUrls = [];
+  visible?.disconnect();
+  for (const pending of downloads.values())
+    void pending.then(URL.revokeObjectURL, () => undefined);
+  downloads.clear();
 };
 const selected = new Set<string>();
 let comments: FeedbackComment[] = [];
@@ -94,7 +129,7 @@ function selectionChanged() {
 }
 function render() {
   const items = filtered();
-  releaseImages();
+  visible?.disconnect();
   page = Math.min(page, Math.max(0, Math.ceil(items.length / pageSize) - 1));
   get("cards").replaceChildren();
   for (const comment of items.slice(page * pageSize, (page + 1) * pageSize)) {
@@ -105,7 +140,7 @@ function render() {
       "aria-label",
       `View evidence: ${comment.text.slice(0, 100)}`,
     );
-    loadImage(img, `captures/${comment.captureId}/screenshot.png`);
+    loadImage(img, `captures/${comment.captureId}/screenshot.png`, true);
     img.alt = "Captured game view";
     img.loading = "lazy";
     preview.append(img);
@@ -326,6 +361,12 @@ get<HTMLFormElement>("access-form").onsubmit = (event) => {
 };
 get("forget").onclick = () => {
   keys?.clear();
+  // Replies to requests sent with the forgotten key must not render.
+  generation++;
+  detailGeneration++;
+  get<HTMLDialogElement>("detail").close();
+  get<HTMLButtonElement>("refresh").disabled = false;
+  releaseImages();
   comments = [];
   selected.clear();
   render();

@@ -15,8 +15,11 @@ export interface KeyStore {
 export function createKeyStore(server: string): KeyStore {
   const name = `${KEY_FRAGMENT}:${server}`;
   let memory: string | undefined;
+  // After a failed write, storage may still hold an older key; memory wins.
+  let unsaved = false;
   return {
     get: () => {
+      if (unsaved) return memory;
       try {
         const stored = localStorage.getItem(name);
         if (stored) return stored;
@@ -29,16 +32,19 @@ export function createKeyStore(server: string): KeyStore {
       memory = key;
       try {
         localStorage.setItem(name, key);
+        unsaved = false;
       } catch {
-        // Memory only.
+        unsaved = true;
       }
     },
     clear: () => {
       memory = undefined;
       try {
         localStorage.removeItem(name);
+        unsaved = false;
       } catch {
-        // Nothing stored.
+        // A stored key may remain; keep reading memory, which is empty.
+        unsaved = true;
       }
     },
   };

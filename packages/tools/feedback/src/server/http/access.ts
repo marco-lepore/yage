@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import type { IncomingMessage } from "node:http";
 
 /** Shortest accepted access key. `openssl rand -base64 32` prints 44 characters. */
@@ -16,6 +17,12 @@ export interface FeedbackHostedServerOptions {
    * example `https://feedback.example.com`. The proxy forwards paths unchanged.
    */
   publicUrl: string;
+  /**
+   * Addresses of proxies whose `X-Forwarded-For` names the client for rate
+   * limits, in addition to loopback. Requests from any other address count
+   * against their own socket address.
+   */
+  trustedProxies?: string[];
 }
 
 export interface HostedAccess {
@@ -25,6 +32,8 @@ export interface HostedAccess {
   acceptsHost(request: IncomingMessage): boolean;
   /** Timing-safe comparison of an `Authorization: Bearer` header with the key. */
   authorized(header: string | undefined): boolean;
+  /** The address that rate limits count against. */
+  client(request: IncomingMessage): string;
 }
 
 const digest = (value: string): Buffer =>
@@ -62,6 +71,14 @@ export function resolveHostedAccess(
     throw new Error(
       `Feedback hosted mode: publicUrl must be an HTTPS origin without path, credentials, query, or fragment, got ${JSON.stringify(options.publicUrl)}.`,
     );
+  const trusted = new Set(["127.0.0.1", "::1"]);
+  for (const address of options.trustedProxies ?? []) {
+    if (!isIP(address))
+      throw new Error(
+        `Feedback hosted mode: trusted proxy must be an IP address, got ${JSON.stringify(address)}.`,
+      );
+    trusted.add(normalizeAddress(address));
+  }
   const expected = digest(key);
   const host = url.host;
   const sameHost = (value: string | string[] | undefined): boolean => {
@@ -86,23 +103,28 @@ export function resolveHostedAccess(
       // Hash both sides so the comparison has equal length and constant time.
       return !!match?.[1] && timingSafeEqual(digest(match[1]), expected);
     },
+    client: (request) => clientAddress(request, trusted),
   };
 }
 
-const PRIVATE_ADDRESS =
-  /^(?:::ffff:)?(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)|^(?:::1$|f[cd][0-9a-f]{2}:)/i;
+const normalizeAddress = (address: string): string =>
+  address.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, "").toLowerCase();
 
 /**
- * The address that rate limits count against. A request from a loopback or
- * private address is assumed to come through the TLS proxy, so the last
- * `X-Forwarded-For` entry (the one that proxy appended) names the client.
+ * The address that rate limits count against. Only a request from a trusted
+ * proxy (loopback by default) is identified by the last `X-Forwarded-For`
+ * entry, the one that proxy appended; any other caller by its socket address,
+ * so it cannot claim another client's address.
  */
-export function clientAddress(request: IncomingMessage): string {
-  const socket = request.socket.remoteAddress ?? "unknown";
+export function clientAddress(
+  request: IncomingMessage,
+  trusted: ReadonlySet<string>,
+): string {
+  const socket = normalizeAddress(request.socket.remoteAddress ?? "unknown");
+  if (!trusted.has(socket)) return socket;
   const forwarded = request.headers["x-forwarded-for"];
   const list = Array.isArray(forwarded) ? forwarded.join(",") : forwarded;
-  const last = list?.split(",").at(-1)?.trim();
-  return PRIVATE_ADDRESS.test(socket) && last ? last : socket;
+  return list?.split(",").at(-1)?.trim() || socket;
 }
 
 /** Counts rejected keys per client in fixed windows; accepted requests are never counted. */

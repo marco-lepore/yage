@@ -224,9 +224,11 @@ The proxy must forward request paths unchanged.
 - **Origin check.** Browser requests from the public origin itself (the
   gallery) and from each `--origin` are allowed. Preflight requests are
   answered without the key, since browsers never send credentials with them.
-- **Rate limit.** A request from a loopback or private address is treated as
-  coming from the proxy, so the last `X-Forwarded-For` entry names the
-  client. Requests from public addresses are counted by their own address.
+- **Rate limit.** A request from loopback is treated as coming from the
+  proxy, so the last `X-Forwarded-For` entry names the client. For a proxy on
+  another machine, pass its address with repeatable `--trust-proxy IP`. Any
+  other caller is counted by its own address, so it cannot lock out another
+  client by claiming that client's address.
 
 ### Configure the game
 
@@ -305,8 +307,8 @@ npx yage-feedback show COMMENT_ID --server https://feedback.example.com/
 The CLI sends the variable as `Authorization: Bearer`. When an HTTPS proxy
 injects that header itself, as agents in cloud sessions get credentials, the
 variable can hold any placeholder or be unset. The CLI never prints the key.
-`show` downloads the screenshot into the system temp directory and reports
-that local file as `screenshotPath`. Workflow commands work as they do
+`show` downloads the screenshot into a new private folder in the system temp
+directory and reports that local file as `screenshotPath`. Workflow commands work as they do
 locally.
 
 The gallery is at `https://feedback.example.com/gallery/`. Its page asks for

@@ -12,7 +12,7 @@ import { FeedbackRequestError } from "../../shared/errors.js";
 export const KEY_ENV = "YAGE_FEEDBACK_KEY";
 
 const HELP = `yage-feedback serve [--dir .yage/feedback] [--port 5212] [--base-path /] [--project PATH] [--origin URL ...]
-yage-feedback serve --hosted --public-url https://HOST [--host 127.0.0.1] [--key-file PATH] [serve options]
+yage-feedback serve --hosted --public-url https://HOST [--host 127.0.0.1] [--key-file PATH] [--trust-proxy IP ...] [serve options]
 yage-feedback list [--status open|ingested|addressed|resolved] [--server URL]
 yage-feedback show ID [--server URL]
 yage-feedback ingest|address|resolve|reopen ID --revision N --by ACTOR --request-id UUID [--note TEXT] [--server URL]
@@ -43,6 +43,7 @@ export async function runCli(args: string[]): Promise<void> {
       host: { type: "string" },
       "public-url": { type: "string" },
       "key-file": { type: "string" },
+      "trust-proxy": { type: "string", multiple: true },
       help: { type: "boolean" },
       status: { type: "string" },
       revision: { type: "string" },
@@ -68,6 +69,7 @@ export async function runCli(args: string[]): Promise<void> {
           "host",
           "public-url",
           "key-file",
+          "trust-proxy",
         ]
       : command === "list"
         ? ["server", "status"]
@@ -86,7 +88,7 @@ export async function runCli(args: string[]): Promise<void> {
         "--port must be an integer from 0 to 65535 (0 selects an available port).",
       );
     if (!values.hosted)
-      for (const option of ["public-url", "key-file"] as const)
+      for (const option of ["public-url", "key-file", "trust-proxy"] as const)
         if (values[option] !== undefined)
           throw new Error(`--${option} requires --hosted.`);
     const hosted = values.hosted
@@ -95,6 +97,9 @@ export async function runCli(args: string[]): Promise<void> {
           publicUrl:
             values["public-url"] ??
             fail("--hosted requires --public-url https://HOST."),
+          ...(values["trust-proxy"]
+            ? { trustedProxies: values["trust-proxy"] }
+            : {}),
         }
       : undefined;
     const directory = path.resolve(values.dir ?? ".yage/feedback");
@@ -199,7 +204,6 @@ async function localScreenshot(
   if (!validId(detail.capture.id))
     throw new Error("Feedback server returned an invalid capture ID.");
   const file = await saveScreenshotCopy(
-    client.server,
     detail.capture.id,
     await client.screenshot(detail.screenshotUrl),
   );

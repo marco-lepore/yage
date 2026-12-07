@@ -52,3 +52,13 @@ it("parses printable keys without spaces", () => {
   expect(parseKey("a b")).toBeUndefined();
   expect(parseKey("")).toBeUndefined();
 });
+
+it("reads the new key in memory when a write fails over an older stored key", () => {
+  const store = createKeyStore("https://d.test/");
+  store.set("old-key");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("quota");
+  });
+  store.set("new-key");
+  expect(store.get()).toBe("new-key");
+});

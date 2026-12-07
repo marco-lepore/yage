@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -8,21 +8,18 @@ export async function readKeyFile(file: string): Promise<string> {
 }
 
 /**
- * Saves a screenshot downloaded from a remote server under the system temp
- * directory and returns its absolute path. `name` must be a validated ID.
+ * Saves a screenshot downloaded from a remote server into a new private
+ * temporary directory and returns its absolute path. The directory is
+ * created fresh (mode 0700) and the file exclusively, so nothing another user
+ * placed in the temp directory is followed or overwritten. `name` must be a
+ * validated ID.
  */
 export async function saveScreenshotCopy(
-  server: string,
   name: string,
   bytes: ArrayBuffer,
 ): Promise<string> {
-  const directory = path.join(
-    os.tmpdir(),
-    "yage-feedback",
-    new URL(server).host.replace(/[^a-zA-Z0-9.-]/g, "_"),
-  );
-  await mkdir(directory, { recursive: true });
+  const directory = await mkdtemp(path.join(os.tmpdir(), "yage-feedback-"));
   const file = path.join(directory, `${name}.png`);
-  await writeFile(file, Buffer.from(bytes));
+  await writeFile(file, Buffer.from(bytes), { flag: "wx", mode: 0o600 });
   return file;
 }

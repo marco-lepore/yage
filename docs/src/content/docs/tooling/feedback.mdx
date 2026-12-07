@@ -244,9 +244,10 @@ The server accepts a request when its `Host` header names the host of
 `--public-url`. For a proxy that rewrites `Host`, the first
 `X-Forwarded-Host` value counts instead. Browser requests are allowed from
 the public origin, where the gallery runs, and from each `--origin`. When a
-request arrives from a loopback or private address, the server treats it as
-coming from the proxy and counts rate limits against the last
-`X-Forwarded-For` entry.
+request arrives from loopback, the server treats it as coming from the proxy
+and counts rate limits against the last `X-Forwarded-For` entry. For a proxy
+on another machine, pass its address with `--trust-proxy IP`. Every other
+caller is counted by its own address.
 
 ### Configure the game
 
@@ -315,7 +316,7 @@ npx yage-feedback show COMMENT_ID --server https://feedback.example.com/
 The CLI sends the key as `Authorization: Bearer` and never prints it. When an
 HTTPS proxy adds that header itself, as in agent cloud sessions, the variable
 can hold a placeholder or be left unset. `show` downloads the screenshot to
-the system temp directory and reports that local file as `screenshotPath`.
+a new private folder in the system temp directory and reports that local file as `screenshotPath`.
 
 Open the gallery at `https://feedback.example.com/gallery/` and enter the key
 when asked. **Feedback gallery** in the game opens it with the stored key.

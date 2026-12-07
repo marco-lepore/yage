@@ -6,11 +6,7 @@ import { normalizeBasePath } from "../../shared/endpoint.js";
 import type { FeedbackDetail } from "../../shared/protocol.js";
 import { readGalleryScript } from "../files/GalleryAssets.js";
 import galleryHtml from "../../gallery/gallery.html?raw";
-import {
-  clientAddress,
-  FailureLimiter,
-  resolveHostedAccess,
-} from "./access.js";
+import { FailureLimiter, resolveHostedAccess } from "./access.js";
 import type { FeedbackHostedServerOptions } from "./access.js";
 
 export interface FeedbackApplicationOptions {
@@ -154,7 +150,7 @@ export function createFeedbackApplication(
     // The gallery page and script above are static and hold no feedback
     // data; the gallery sends the key with each request it makes below.
     if (hosted && limiter) {
-      const client = clientAddress(request);
+      const client = hosted.client(request);
       const wait = limiter.retryAfter(client);
       if (wait) {
         response.setHeader("Retry-After", String(wait));

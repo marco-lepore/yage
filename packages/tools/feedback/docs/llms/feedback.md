@@ -128,7 +128,8 @@ npx yage-feedback serve --hosted --public-url https://feedback.example.com \
 - Every API request: `Authorization: Bearer <key>`, timing-safe compare;
   missing/wrong → `401` (`code: "unauthorized"`, `WWW-Authenticate: Bearer`).
   20 rejections per client per 10 min → `429` + `Retry-After`. Client = last
-  `X-Forwarded-For` entry when the peer is loopback/private, else the peer.
+  `X-Forwarded-For` entry when the peer is loopback or a `--trust-proxy IP`
+  (repeatable; `hosted.trustedProxies`), else the peer.
 - Server is plain HTTP; TLS ends at the proxy, which forwards paths
   unchanged. Host check: `Host`, or first `X-Forwarded-Host`, must equal the
   public URL's host (`:443` normalized), else `403 invalid-host`.
@@ -174,8 +175,8 @@ document.querySelector("#menu-feedback")?.addEventListener("click", () => {
 CLI remote: `--server https://...` sends `YAGE_FEEDBACK_KEY` as
 `Authorization: Bearer`; a proxy that injects the header works with a
 placeholder or no variable. The key is never printed. 401 → exit 1 with a
-hint. `show` downloads the PNG to `<tmpdir>/yage-feedback/<host>/<captureId>.png`
-and reports it as `screenshotPath`. Plain HTTP is accepted only for loopback.
+hint. `show` downloads the PNG to a new private `<tmpdir>/yage-feedback-XXXXXX/<captureId>.png`
+(directory 0700, file created exclusively) and reports it as `screenshotPath`. Plain HTTP is accepted only for loopback.
 
 Deploy: `--dir` on a persistent disk, one server per directory, supervisor
 restarts it, `SIGTERM` releases the lock. Stale `.server.lock` after a crash:

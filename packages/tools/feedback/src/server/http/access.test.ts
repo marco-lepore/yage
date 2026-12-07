@@ -87,16 +87,48 @@ describe("resolveHostedAccess", () => {
 });
 
 describe("clientAddress", () => {
-  it("trusts the last X-Forwarded-For entry only from a private or loopback peer", () => {
+  const trusted = new Set(["127.0.0.1", "::1", "10.0.0.2"]);
+  it("trusts the last X-Forwarded-For entry only from a trusted proxy", () => {
     expect(
       clientAddress(
         request({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }, "10.0.0.2"),
+        trusted,
       ),
     ).toBe("203.0.113.9");
     expect(
-      clientAddress(request({ "x-forwarded-for": "6.6.6.6" }, "198.51.100.4")),
-    ).toBe("198.51.100.4");
-    expect(clientAddress(request({}, "::1"))).toBe("::1");
+      clientAddress(
+        request({ "x-forwarded-for": "203.0.113.9" }, "::ffff:127.0.0.1"),
+        trusted,
+      ),
+    ).toBe("203.0.113.9");
+    // Another machine on the private network cannot claim a client's address.
+    expect(
+      clientAddress(
+        request({ "x-forwarded-for": "203.0.113.9" }, "10.0.0.7"),
+        trusted,
+      ),
+    ).toBe("10.0.0.7");
+    expect(clientAddress(request({}, "::1"), trusted)).toBe("::1");
+  });
+  it("validates configured proxies and applies them", () => {
+    expect(() =>
+      resolveHostedAccess({
+        key: KEY,
+        publicUrl: "https://a.test",
+        trustedProxies: ["proxy.local"],
+      }),
+    ).toThrow("trusted proxy must be an IP address");
+    const access = resolveHostedAccess({
+      key: KEY,
+      publicUrl: "https://a.test",
+      trustedProxies: ["10.0.0.2"],
+    });
+    expect(
+      access.client(request({ "x-forwarded-for": "203.0.113.9" }, "10.0.0.2")),
+    ).toBe("203.0.113.9");
+    expect(
+      access.client(request({ "x-forwarded-for": "203.0.113.9" }, "10.0.0.3")),
+    ).toBe("10.0.0.3");
   });
 });
 
