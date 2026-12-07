@@ -162,14 +162,55 @@ export class FakeAudioContext {
     return this as unknown as BaseAudioContext;
   }
 }
+/**
+ * Enough of an `AudioBuffer` for tests: channels of samples to fill and read.
+ * Stub it as the global `AudioBuffer` (`vi.stubGlobal("AudioBuffer",
+ * FakeAudioBuffer)`) for code that constructs buffers itself.
+ */
+export class FakeAudioBuffer {
+  readonly numberOfChannels: number;
+  readonly length: number;
+  readonly sampleRate: number;
+  /** Seconds of audio: `length / sampleRate`. */
+  readonly duration: number;
+  /**
+   * The samples of `channel`. An own property, like the fields above, so a
+   * spread copy (`{ ...buffer, numberOfChannels: 3 }`) keeps it.
+   */
+  readonly getChannelData: (channel: number) => Float32Array;
+  constructor(options: {
+    numberOfChannels?: number;
+    length: number;
+    sampleRate: number;
+  }) {
+    this.numberOfChannels = options.numberOfChannels ?? 1;
+    this.length = options.length;
+    this.sampleRate = options.sampleRate;
+    this.duration = options.length / options.sampleRate;
+    const channels = Array.from(
+      { length: this.numberOfChannels },
+      () => new Float32Array(options.length),
+    );
+    this.getChannelData = (channel) => {
+      const data = channels[channel];
+      if (!data)
+        throw new Error(
+          `FakeAudioBuffer.getChannelData: no channel ${channel} in ${channels.length}.`,
+        );
+      return data;
+    };
+  }
+  /** This buffer typed as an `AudioBuffer`. */
+  asBuffer(): AudioBuffer {
+    return this as unknown as AudioBuffer;
+  }
+}
+/** A mono 44.1 kHz buffer of `duration` seconds, every sample 0.2. */
 export function fakeBuffer(duration = 2): AudioBuffer {
-  const data = new Float32Array(Math.round(duration * 44100));
-  data.fill(0.2);
-  return {
-    length: data.length,
-    duration,
-    numberOfChannels: 1,
+  const buffer = new FakeAudioBuffer({
+    length: Math.round(duration * 44100),
     sampleRate: 44100,
-    getChannelData: () => data,
-  } as unknown as AudioBuffer;
+  });
+  buffer.getChannelData(0).fill(0.2);
+  return buffer.asBuffer();
 }

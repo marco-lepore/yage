@@ -91,6 +91,52 @@ export function normalize(buf: Float32Array, target = 0.9): Float32Array {
 }
 
 /**
+ * The loudest short-window RMS level of a buffer: the root mean square of
+ * its loudest `window` seconds (default 30 ms). A one-shot's peak says little
+ * about how loud it sounds; this measure follows its body. A read-only
+ * measurement: it doesn't check its input, and a non-finite sample or a
+ * window that is not a positive number gives an undefined result.
+ */
+export function loudestWindowRms(
+  buf: Float32Array,
+  sampleRate: number,
+  window = 0.03,
+): number {
+  const w = Math.max(1, Math.min(Math.round(window * sampleRate), buf.length));
+  let sum = 0;
+  for (let i = 0; i < w; i++) sum += buf[i]! * buf[i]!;
+  let best = sum;
+  for (let i = w; i < buf.length; i++) {
+    sum += buf[i]! * buf[i]! - buf[i - w]! * buf[i - w]!;
+    if (sum > best) best = sum;
+  }
+  return buf.length === 0 ? 0 : Math.sqrt(Math.max(0, best) / w);
+}
+
+/**
+ * Scale a one-shot so its `loudestWindowRms` equals `targetRms`, then
+ * `limit` it so no sample exceeds `ceiling`. Sounds normalised to one target
+ * sit at similar loudness whatever their shape. Silence stays silence.
+ */
+export function normalizeLoudness(
+  buf: Float32Array,
+  sampleRate: number,
+  targetRms: number,
+  ceiling = 0.97,
+): Float32Array {
+  requirePositive("normalizeLoudness", { sampleRate, targetRms, ceiling });
+  for (let i = 0; i < buf.length; i++)
+    if (!Number.isFinite(buf[i]))
+      throw new Error(
+        `normalizeLoudness: sample ${i} must be a finite number, got ${buf[i]}`,
+      );
+  const level = loudestWindowRms(buf, sampleRate);
+  if (level < 1e-9) return buf;
+  scale(buf, targetRms / level);
+  return limit(buf, ceiling);
+}
+
+/**
  * Transparent below `ceiling * 0.7`, then a smooth knee that never exceeds
  * `ceiling`. A peak of 0.9 comes out at about 0.87.
  */

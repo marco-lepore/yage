@@ -60,3 +60,23 @@ describe("synthVariants", () => {
     expect(jingle.notes).toEqual([523 * 0.5, 659 * 0.5, 784 * 0.5, 1046 * 0.5]);
   });
 });
+
+describe("variant seeds past uint32 (review round 2)", () => {
+  it("wraps a patch's and a jingle's seed", () => {
+    expect(
+      synthVariants("n", { wave: "noise", seed: 0xffffffff }, 2)[1]!.sound,
+    ).toMatchObject({ seed: 0 });
+    const jingle = synthVariants(
+      "j",
+      { notes: [440], voice: { seed: 0xffffffff } },
+      2,
+    )[1]!.sound as { voice: { seed: number } };
+    expect(jingle.voice.seed).toBe(0);
+  });
+
+  it("rejects an invalid base seed instead of wrapping it", () => {
+    expect(() =>
+      synthVariants("i", { instrument: "harp", seed: 1.5 }, 2),
+    ).toThrow("synthVariants: seed must be uint32, got 1.5");
+  });
+});

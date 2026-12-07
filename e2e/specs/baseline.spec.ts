@@ -184,6 +184,10 @@ test.describe("baseline fixture", () => {
     // A send into a convolver channel leaves a tail after a short burst.
     expect(mix["burstDry"]!.peak).toBeLessThan(1e-4);
     expect(mix["burstSent"]!.rms).toBeGreaterThan(0.002);
+    // A synth addon impulse rendered at the context rate works the same way.
+    expect(mix["burstSynthRoom"]!.rms).toBeGreaterThan(0.002);
+    // A SynthPlugin impulse entry loads into a convolver insert with setInsert.
+    expect(mix["pluginRoom"]!.rms).toBeGreaterThan(0.002);
   });
 
   test("input: nothing is pressed before a driver presses it", async ({

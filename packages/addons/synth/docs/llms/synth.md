@@ -49,8 +49,9 @@ class Cannon extends Component {
 ```
 
 `SynthPlugin` renders every entry at install and calls `registerSound(alias,
-buffer)`. Rendering needs no `AudioContext`, so it runs before the
-first-gesture unlock. The plugin declares `dependencies: ["audio"]` — install
+buffer)`. Rendering needs no running `AudioContext`, so it runs before the
+first-gesture unlock. `startup: "background"` lets startup continue while
+sounds render. The plugin declares `dependencies: ["audio"]` — install
 `AudioPlugin` too, or the engine throws naming it.
 
 ## `SynthPatch` (L1, one voice)
@@ -140,7 +141,7 @@ const levelUp: SynthJingle = {
 
 A note with `frequency: 0` is a rest.
 
-`type SynthSound<Name extends string = string> = SynthPatch | readonly SynthPatch[] | SynthJingle | SynthInstrument<Name>`.
+`type SynthSound<Name extends string = string, Recipe extends string = string> = SynthPatch | readonly SynthPatch[] | SynthJingle | SynthInstrument<Name> | SynthRecipeSound<Recipe>`.
 
 ## Rendering (headless)
 
@@ -308,7 +309,9 @@ for (const { alias, sound } of takes) registerSound(alias, synthBuffer(sound));
 
 `variants: n` registers `alias.1` … `alias.n` (nothing under the bare alias),
 spread evenly across ±`detune` (default 0.06 = ±6%) with a different noise
-seed each.
+seed each. `detune` without `variants` throws. An entry `{ sound }` with no
+`variants` registers the bare alias, so it can carry `priority` or
+`sampleRate` alone. Variants of a recipe differ by seed only.
 
 ## Cue player
 
@@ -434,7 +437,10 @@ declare class SynthCuePlayer {
   an alias with no registered sound, a non-finite `keyShift()`. A throwing
   `keyShift` or `sound` function is recorded on the `ErrorBoundary` as
   `Synth cue keyShift` / `Synth cue sound`, then rethrown.
-- `family` reaches only a `sound` function; a string `sound` ignores it.
+- `family` reaches only a `sound` function; a string `sound` ignores it. For
+  a recipe entry with `steps`/`families`, return
+  `synthAlias(base, { family, step, variant })` from the function (omit the
+  parts the entry doesn't render).
 
 Follow the music's key with one line, for cues written in C. Add this
 component after the entity's `MusicComponent`:
@@ -658,7 +664,7 @@ what it registered — `plugin.aliases` lists them.
 
 Import instruments by name from `@yagejs-addons/synth/instruments`. An
 ESM bundle keeps only the instruments it imports. A `require()` of
-`@yagejs-addons/synth/instruments` loads all 25 instruments, because
+`@yagejs-addons/synth/instruments` loads all 26 instruments, because
 CommonJS cannot drop unused exports.
 Each definition provides `sound(options?)` for a portable descriptor and
 `render(options?, sampleRate?)` for samples with optional sustain points.
@@ -685,7 +691,7 @@ engine.use(
 Available names: banjo, bass, uprightBass, guzheng, marimba, kalimba,
 glassBell, vibraphone, bell, electricPiano, pad, flute, clarinet, organ,
 kick, brushTap, brushSwish, shaker, rim, clap, ride, cymbal, tom,
-pinkNoise and brownNoise. `synthInstruments` from
+pinkNoise, brownNoise and whiteNoise. `synthInstruments` from
 `@yagejs-addons/synth/instruments` contains every definition when the
 application needs the complete catalogue.
 
@@ -704,11 +710,12 @@ console.log(sample.samples.length, sample.loopStart, sample.loopEnd);
 console.log(sample.rootNote); // 69
 ```
 
-`renderSynthSample(sound, sampleRate?, instruments?)` renders a descriptor,
-patch, patch array or jingle. The instrument set defaults to empty; an
-instrument absent from that set throws naming the instrument. The same
+`renderSynthSample(sound, sampleRate?, instruments?, recipes?)` renders an
+instrument or recipe descriptor, patch, patch array or jingle. Both sets
+default to empty; a name absent from its set throws naming it. The same
 third argument applies to `renderSynthInstrument`, `renderSynthSound` and
-`synthBuffer`. Patches and jingles need no instrument set.
+`synthBuffer`, and the fourth to `renderSynthSound` and `synthBuffer`.
+Patches and jingles need neither set.
 
 `sampleBuffer(sample)` creates an AudioBuffer. Pad, flute, clarinet, organ
 and noise samples include sustain regions in seconds. SynthPlugin registers
@@ -792,6 +799,108 @@ sampleRate)`.
 - `prepareTonalLoop(buffer, sampleRate, loopStart, approxEnd, frequency,
 crossfade): loopEnd` (all sample indices).
 - `seededRandom(seed): () => number`, in [0, 1).
+- `renderPiano({ frequency, seed?, detune? = 6 (cents), brightness? = 0.5,
+hardness? = 0.5, body? = 0.6, sustain? = 1, damper? (s), maxDuration? (s)
+}, sampleRate)`: an upright piano note from struck, detuned, slightly
+  inharmonic strings with a hammer thump; rings longer in the bass. Loudness
+  normalised (`normalizeLoudness` to 0.24, ceiling 0.95). The 0–1 options
+  throw outside 0–1; frequency must be at least 20 Hz and leave its
+  fundamental below the band limit (min(0.45 × sampleRate, 7000–17000 Hz,
+  rising with brightness and hardness)), or it throws.
+- `renderBowed({ frequency, seed?, attack?, vibratoRate?, vibratoCents?,
+vibratoDelay?, scoopCents?, scoopTime?, bowNoise?, formants?: { frequency,
+q, gain }[], dry?, dryCutoff?, loopStart?, loopEnd? }, sampleRate)`: a
+  bowed string through body resonances; defaults are a violin.
+  `vibratoCents` and `scoopCents` are -1200 to 1200, and the highest pitch
+  they reach must stay below 0.45 × sampleRate. `loopEnd` is at most 60 s;
+  the render allocates about `(loopEnd + 0.06) × sampleRate` samples. Returns
+  `{ samples, loopStart, loopEnd }` (sample indices, phase-matched loop),
+  peak about 0.85, ready to return from `defineInstrument`.
+- `renderSynth({ frequency, duration, oscillators: { wave: "sawtooth" |
+"square" | "pulse", semitones?, cents?, hz?, gain?, unison? (1–16),
+spread? (cents), width?, widthModulation?: { rate, depth } }[], sub?,
+pitchEnvelope?: { semitones, time }, cutoff, envelopeOctaves,
+filterEnvelope, q, keyTrack?, amplitudeEnvelope, drive?, seed? },
+sampleRate)`: subtractive synthesis. Envelopes are `{ attack, decay,
+sustain }`: a linear attack, then an exponential fall (time constant
+  `decay`) to `sustain` (0–1). `duration` is at most 60 s.
+  `pitchEnvelope.semitones` is -48 to 48; an oscillator or the sub whose
+  pitch at the envelope's start reaches 0.45 × sampleRate is left out. The low-pass cutoff is `cutoff ×
+(frequency/110)^keyTrack × 2^(envelopeOctaves × filter envelope)`. Not
+  normalised.
+- `timeStretch(input, sampleRate, factor, { frame? = 0.025, search? = 0.01 })`:
+  a new buffer `factor` (0.25–4) times as long at the same pitch (WSOLA),
+  for slowing a voice line without deepening it. `input` must be a
+  `Float32Array`, `frame` 0.005–0.2 s and `search` 0–0.05 s. A factor within
+  0.001 of 1 returns a copy; an input shorter than one frame is resampled to
+  the new length, which changes its pitch.
+- `loudestWindowRms(buffer, sampleRate, window = 0.03)`: the RMS of the
+  loudest `window` seconds, a loudness measure for one-shots. Read-only: a
+  bad input gives an undefined result. `normalizeLoudness(buffer,
+sampleRate, targetRms, ceiling = 0.97)` scales the buffer in place to that
+  loudness, then `limit`s it to the ceiling; silence stays silent. It throws
+  for a sample that is not finite.
+- Effect blocks mix into an existing buffer from `at` seconds and return
+  it; a block running past the end is cut off. Those with noise take the
+  recipe's `random`:
+  - `addTone(out, sampleRate, { at, duration, frequency, glideTo?, wave?:
+"sine" | "triangle" | "square" | "sawtooth", gain, attack?, release?,
+t60?, vibrato?: { rate, depth (cents, 0–1200) } })`.
+  - `addThump(out, sampleRate, { at, frequency, glideTo, sweep?, t60, gain,
+attack? })`: a sine with a falling pitch, to the end of the buffer.
+  - `addNoise(out, sampleRate, random, { at, duration, gain, attack?, t60?,
+release?, filter?: { mode: SynthSvfMode, frequency, sweepTo?, q?, sweep?:
+(progress) => Hz }, shape?: (progress) => gain, darken? (Hz) })`.
+  - `addClick(out, sampleRate, random, { at, gain, length? = 0.0015 })`.
+  - `addPing(out, sampleRate, { at, frequency, partials, gain, duration,
+attack?, strike?, strikeFrequency?, seed })`: `renderModal` mixed in.
+    `synthMaterials.metal | glass | wood | coin` are frozen partial lists;
+    `ringPartials(partials, factor)` scales their decay times.
+  - `addGrains(out, sampleRate, random, { at, span, count, length: [min,
+max], frequency: [min, max], q?, gain, bunch?, fade? })`: scattered noise
+    grains.
+  - `addTear(out, sampleRate, random, { at, duration, gain, frequency, rate
+})`: noise gated by random micro-rips.
+  - `addChirp(out, sampleRate, { at, duration, frequency, glideTo, gain,
+trill?: { rate, depth } })`: a sine glide under a bell-shaped envelope.
+  - Every block throws, naming the input, before it changes a sample; a
+    `shape` or `sweep` function that returns a value that is not finite
+    throws too, leaving the buffer as it was. Pitches (`frequency`,
+    `glideTo`, and the top of a vibrato or trill) must be below half the
+    sample rate; a trill's depth is 0–1.
+
+A recipe built from the blocks:
+
+```ts
+import {
+  addClick,
+  addGrains,
+  addThump,
+  defineRecipe,
+  normalizeLoudness,
+} from "@yagejs-addons/synth/render";
+
+export const rockfall = defineRecipe("rockfall", ({ sampleRate, random }) => {
+  const out = new Float32Array(Math.round(0.6 * sampleRate));
+  addThump(out, sampleRate, {
+    at: 0,
+    frequency: 110,
+    glideTo: 45,
+    t60: 0.3,
+    gain: 0.8,
+  });
+  addClick(out, sampleRate, random, { at: 0, gain: 0.5 });
+  addGrains(out, sampleRate, random, {
+    at: 0.02,
+    span: 0.45,
+    count: 24,
+    length: [0.003, 0.02],
+    frequency: [400, 3500],
+    gain: 0.3,
+  });
+  return normalizeLoudness(out, sampleRate, 0.25, 0.9);
+});
+```
 
 ```ts
 import {
@@ -820,29 +929,346 @@ export const harp = defineInstrument("harp", (frequency, sampleRate, seed) =>
 );
 ```
 
+## Recipes
+
+A recipe is a free-form sound effect: a render function that returns samples
+at the level the sound plays. Define it in a module that imports only from
+`@yagejs-addons/synth/render`, so the browser, a worker and Node can load it:
+
+```ts
+import type {
+  SynthRecipeContext,
+  SynthRecipeDefinition,
+  SynthRenderResult,
+} from "@yagejs-addons/synth/render";
+
+declare function defineRecipe<Name extends string>(
+  name: Name,
+  render: (context: SynthRecipeContext) => SynthRenderResult, // Float32Array | { samples, loopStart, loopEnd }
+): SynthRecipeDefinition<Name>;
+
+interface Context extends SynthRecipeContext {
+  readonly sampleRate: number;
+  readonly seed: number; // uint32, default 1
+  readonly step: number; // ladder step from 0, default 0
+  readonly family: string | undefined; // the family being rendered
+  readonly random: () => number; // seeded from `seed`, in [0, 1)
+}
+```
+
+- `def.sound({ seed?, step?, family? })` is a `SynthRecipeSound<Name>`
+  (`{ recipe: Name, ... }`), part of `SynthSound`. `def.render(options?,
+sampleRate?)` returns a `SynthSample`.
+- The definition throws before calling the function for a sampleRate outside
+  8000–96000, a seed that is not uint32, a step that is not an integer ≥ 0
+  and an empty family. It throws, naming the recipe, for a result that is
+  not a `Float32Array` or loop object, no samples, a bad loop, or any sample
+  that is not finite or lies outside [-1, 1]. Samples are used as returned:
+  no volume scaling, no root note.
+- Take every random choice from `random`, so a descriptor renders the same
+  samples on the main thread, in a worker and in Node.
+- Recipe sets (`SynthRecipeBank`) resolve by `name` like instrument banks.
+  `SynthPlugin({ recipes })`, `serveSynthWorker(instruments, recipes)`,
+  `renderSynthRecipe(sound, sampleRate?, recipes?)`, and the fourth argument
+  of `renderSynthSample`, `renderSynthSound` and `synthBuffer` take the set;
+  `parseSynthSound`'s third argument checks portable recipe data against it.
+- A recipe that throws during `SynthPlugin` rendering, on the main thread or
+  in the worker, is recorded on the error boundary as
+  `{ kind: "Synth recipe renderer", event: <name> }` and stops rendering.
+
+```ts yage-group="recipes" yage-file="sounds.ts"
+import { biquad, defineRecipe } from "@yagejs-addons/synth/render";
+
+/** A coin chime that climbs a whole tone per ladder step. */
+export const coin = defineRecipe("coin", ({ sampleRate, step }) => {
+  const out = new Float32Array(Math.round(sampleRate * 0.15));
+  const frequency = 988 * 2 ** ((2 * step) / 12);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sampleRate;
+    out[i] = 0.4 * Math.exp(-t * 25) * Math.sin(2 * Math.PI * frequency * t);
+  }
+  return out;
+});
+
+/** A breaking rock: seeded noise, brighter for crystal. */
+export const crack = defineRecipe("crack", ({ sampleRate, family, random }) => {
+  const out = new Float32Array(Math.round(sampleRate * 0.2));
+  for (let i = 0; i < out.length; i++)
+    out[i] = 0.5 * (random() * 2 - 1) * Math.exp((-i / sampleRate) * 25);
+  biquad(out, "lowpass", family === "crystal" ? 6000 : 1200, 0.7, sampleRate);
+  return out;
+});
+```
+
+Plugin entries with `steps` and `families` render a recipe once per step and
+family; `variants` adds seeds on top:
+
+```ts yage-group="recipes" yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin } from "@yagejs-addons/synth";
+import { coin, crack } from "./sounds.js";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    recipes: { coin, crack },
+    sounds: {
+      coin: { sound: coin.sound(), steps: 8 }, // coin.0 … coin.7
+      crack: {
+        sound: crack.sound({ seed: 40 }),
+        families: ["soil", "crystal"],
+        variants: 3, // crack.soil.1 … crack.crystal.3, seeds 40-42
+      },
+    },
+  }),
+);
+```
+
+`steps` (1–256) and `families` (distinct non-empty strings without `.`)
+need a recipe sound and throw at construction otherwise, as does `steps` when
+the descriptor already sets a `step`, or `families` when it sets a `family`. A take's alias is
+`alias[.family][.step][.variant]`; `synthAlias(alias, { family?, step?,
+root?, variant? })` builds one. It is a read-only lookup: it doesn't check the
+parts against an entry.
+
+```ts yage-context="component"
+import { AudioManagerKey } from "@yagejs/audio";
+import { synthAlias } from "@yagejs-addons/synth";
+
+const audio = this.use(AudioManagerKey);
+const combo = 3;
+audio.play(synthAlias("coin", { step: Math.min(combo, 7) }));
+audio.play(synthAlias("crack", { family: "crystal", variant: 2 }));
+```
+
 ## Worker rendering and readiness
 
 For many sounds, provide a dedicated module worker. Import the same
-instrument definitions in the worker and the plugin so main-thread fallback
-can render every sound. An empty set supports patches and jingles only:
+instrument and recipe definitions in the worker and the plugin so main-thread
+fallback can render every sound. Empty sets support patches and jingles only:
 
-```ts
+```ts yage-group="recipes" yage-file="synth-worker.ts"
 import { serveSynthWorker } from "@yagejs-addons/synth/worker";
 import { flute } from "@yagejs-addons/synth/instruments";
-serveSynthWorker({ flute });
+import { coin } from "./sounds.js";
+serveSynthWorker({ flute }, { coin }); // (instruments, recipes)
 ```
+
+`./sounds.js` is the game's recipe module, as in [Recipes](#recipes).
 
 Pass `worker: new Worker(new URL("./synth-worker.ts", import.meta.url),
 { type: "module" })` to SynthPlugin in a bundler that supports module workers.
-The plugin owns and terminates that worker. Engine startup awaits every sound;
-play sources only after startup. With no worker, it renders on the main
-thread using the same seeded functions.
+The plugin owns and terminates that worker. With the default `startup:
+"await"`, engine startup awaits every sound; play sources only after startup
+(see [Render order and background startup](#render-order-and-background-startup)).
+With no worker, it renders on the main thread using the same seeded
+functions. If the worker fails or stalls, the samples it already returned are
+kept and the rest render on the main thread.
 
 `plugin.getDiagnostics()` reports state, mode, completed/total, fallbackReason
 and failure. Worker transport errors or inactivity (default `workerTimeout:
 5000` ms) fall back to main-thread rendering with an explicit reason. Invalid
-sound data rejects installation. Destruction cancels pending work and removes
-registered aliases. A disposed plugin cannot be installed again.
+sound data throws at construction. Destruction cancels pending work and
+removes registered aliases. A plugin installs once: `getDiagnostics().state`
+moves `idle` → `rendering` → `ready`, or to `failed`, and `failed` and
+`disposed` are final. A second `install()` throws
+`SynthPlugin.install: the plugin is <state>; a plugin installs once.` A
+renderer that destroys the plugin stops rendering; nothing it returned is
+registered.
+
+## Render order and background startup
+
+```ts
+import type {
+  SynthPluginConfig,
+  SynthVariantEntry,
+} from "@yagejs-addons/synth";
+
+interface Config extends SynthPluginConfig {
+  sampleRate?: number; // 8000–96000, default 44100; impulses ignore it
+  startup?: "await" | "background"; // default "await"
+}
+interface Entry extends SynthVariantEntry {
+  sampleRate?: number; // this entry's rate, 8000–96000. Default: the plugin's
+  priority?: number; // lower renders first; ties keep config order. Default 0
+}
+```
+
+- `"await"`: `install` resolves after every sound renders, and registers them
+  all at once in config order. A failure rejects the install with nothing
+  registered.
+- `"background"`: `install` resolves after checking the config, without
+  rendering. Sounds then render in priority order, the main-thread path
+  yielding to the event loop before each one, and each alias registers as it
+  finishes. A failure stops rendering and the plugin moves to `failed`;
+  aliases already registered stay until destroy and their `whenReady` still
+  resolves. It is
+  reported through the error boundary (`kind: "SynthPlugin background
+render"`, unless an instrument or recipe threw and is already recorded) and
+  in `getDiagnostics().failure`.
+- `plugin.whenReady(aliases?)`: `Promise<void>` that resolves once every named
+  alias (default: all of the plugin's aliases) is registered. It rejects when
+  `install` or rendering fails first or the plugin is destroyed, and throws at once for an
+  alias the config doesn't produce. Calls resolve in the order their aliases
+  register, so they follow priority.
+- `plugin.aliases` lists what is registered so far. `getDiagnostics().total`
+  counts rendered samples, not impulses.
+- Construction checks every alias, entry option, the startup mode, the
+  instrument and recipe names, and each take's descriptor with
+  `parseSynthSound`'s limits (instrument frequencies against the entry's
+  sample rate too), so bad data never reaches a background render. Options
+  that don't apply to an entry throw instead of being ignored.
+
+```ts yage-context="engine"
+import { AudioManagerKey, AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin, synthPresets } from "@yagejs-addons/synth";
+import { pad } from "@yagejs-addons/synth/instruments";
+
+const synth = new SynthPlugin({
+  startup: "background",
+  instruments: { pad },
+  sounds: {
+    click: { sound: synthPresets.uiClick(), priority: -1 },
+    drone: { sound: pad.sound({ frequency: 110 }), priority: 5 },
+  },
+});
+engine.use(new AudioPlugin());
+engine.use(synth);
+await engine.start(); // doesn't wait for the drone
+
+await synth.whenReady(["drone"]);
+engine.context
+  .resolve(AudioManagerKey)
+  .play("drone", { loop: true, channel: "music" });
+```
+
+## Keymaps for music instruments
+
+A keymap entry renders a pitched instrument at several MIDI roots, so a
+music instrument transposes each note from the nearest sample:
+
+```ts
+import type { SynthKeymapEntry, SynthKeymapSample } from "@yagejs-addons/synth";
+
+interface Keymap extends SynthKeymapEntry {
+  roots: readonly number[]; // distinct integer MIDI notes 0–127
+  variants?: number; // takes per root: same pitch, seeds +0, +1, …
+  sampleRate?: number;
+  priority?: number;
+}
+declare function synthKeymap(
+  alias: string,
+  roots: readonly number[],
+  variants?: number,
+): SynthKeymapSample[]; // { source, rootNote }[]
+```
+
+Aliases are `alias.<root>` (no `variants`) or `alias.<root>.<variant>`. Each
+registers the root as its `rootNote`. `synthKeymap` returns them in roots
+order, variants together, which is the `samples` shape of a
+`@yagejs-addons/music` instrument: a note picks the nearest root and rotates
+its variants. The entry throws at construction for a sound that is not an
+instrument descriptor, an unpitched instrument, a bad root, a root outside
+the instrument's frequency range (20–min(4000, sampleRate/4) Hz at the
+entry's rate), or `steps`, `families` or `detune`.
+
+```ts yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin, synthKeymap } from "@yagejs-addons/synth";
+import { electricPiano } from "@yagejs-addons/synth/instruments";
+import type { MusicArrangedSong } from "@yagejs-addons/music";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    instruments: { electricPiano },
+    sounds: {
+      keys: { sound: electricPiano.sound(), roots: [48, 60, 72], variants: 2 },
+    },
+  }),
+);
+
+// Play it with a MusicComponent once the engine has started.
+export const song: MusicArrangedSong = {
+  id: "night",
+  bpm: 92,
+  instruments: { keys: { samples: synthKeymap("keys", [48, 60, 72], 2) } },
+  arrange: () => ({
+    notes: [{ beat: 0, instrument: "keys", note: 64, duration: 2 }],
+  }),
+};
+```
+
+## Reverb impulses
+
+```ts
+import type { SynthImpulse, SynthReverbSpec } from "@yagejs-addons/synth";
+
+declare function renderReverbImpulse(
+  spec: SynthReverbSpec,
+  sampleRate: number, // 8000–192000; the playing context's rate
+  seed?: number, // uint32, default 1
+): SynthImpulse; // { channels: [left, right], sampleRate }, each channel scaled to unit energy
+declare function impulseBuffer(impulse: SynthImpulse): AudioBuffer; // stereo
+
+interface Spec extends SynthReverbSpec {
+  seconds?: number; // 0.05–10, default 1.6
+  preDelay?: number; // seconds of silence first, < seconds, default 0.012
+  attack?: number; // swell after the pre-delay, default 0.012
+  t60Low?: number; // low-band decay to -60 dB, (0, 60], default 1.3
+  t60High?: number; // high-band decay, default 0.7
+  crossover?: number; // Hz between the bands, default 1800
+  lowpass?: number; // Hz, default 6500, or 0.45 × the sample rate when that is lower
+  highpass?: number; // Hz, default 160
+  // A band you set must be below sampleRate/2; a default band is lowered to
+  // 0.45 × sampleRate when it would not fit, so `{}` renders at every rate.
+  early?: { count?: number; window?: number; level?: number }; // 8, 0.05 s, 0.5
+}
+```
+
+`renderReverbImpulse` is on `/render` and the root. A `ConvolverNode` needs an
+impulse at its context's sample rate, so the `SynthPlugin` entry
+`{ impulse: spec, seed? }` renders at `AudioManager.sampleRate`, ignoring the
+plugin's `sampleRate`, and registers a stereo buffer. Impulses render
+synchronously during `install` in either startup mode, before the other
+sounds: roughly 15–150 ms each, longer for a longer room. They take no
+`variants`, `priority` or `sampleRate`. A bad seed or spec field throws at
+construction; a band frequency you set at or above half the context's rate
+throws at install, before anything registers. A spec that renders silence (a
+pre-delay that fills the impulse with no early reflections) throws.
+
+The `@yagejs/audio` convolver insert normalises any impulse to an even level
+itself, so the room's loudness comes from the insert and the send levels;
+the unit energy of each channel matters where the samples are used directly.
+
+A convolver insert names a registered impulse when its channel is created, so
+add the impulse once the alias exists:
+
+```ts yage-context="engine"
+import { AudioManagerKey, AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin } from "@yagejs-addons/synth";
+
+engine.use(
+  new AudioPlugin({
+    channels: {
+      sfx: { sends: { reverb: 0.3 } },
+      reverb: { inserts: [{ id: "room", type: "convolver" }] },
+    },
+  }),
+);
+engine.use(
+  new SynthPlugin({
+    sounds: {
+      hall: { impulse: { seconds: 2.4, t60Low: 2, t60High: 1 }, seed: 41 },
+    },
+  }),
+);
+await engine.start();
+
+engine.context.resolve(AudioManagerKey).setInsert("reverb", "room", {
+  impulse: "hall",
+});
+```
 
 ## Portable sound data
 
@@ -863,8 +1289,10 @@ const sample = renderSynthSample(descriptor, 44100, instruments);
 console.log(sample.samples.length, sample.loopStart, sample.loopEnd);
 ```
 
-`parseSynthSound(unknown, instruments?)` validates and copies portable instrument, patch,
-layer and jingle data. Instrument names must be present in the supplied set.
+`parseSynthSound(unknown, instruments?, recipes?)` validates and copies portable instrument,
+recipe, patch, layer and jingle data. Instrument and recipe names must be
+present in the supplied sets; a recipe's step is an integer 0–255 and its
+family 1–64 characters.
 Unknown fields throw. Portable data limits duration
 and delay to 30 seconds each, layers to 32 patches, and jingles to 256 notes
 within 60 seconds. Volumes are 0–1 and seeds are uint32.
