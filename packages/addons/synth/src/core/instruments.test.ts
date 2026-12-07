@@ -62,3 +62,21 @@ it("reports the root note of pitched instruments only", () => {
   expect(synthInstruments.kick.render({}, 8000).rootNote).toBeUndefined();
   expect(synthInstruments.kick.pitched).toBe(false);
 });
+
+it("reports the fixed pitch of the tuned percussion", () => {
+  expect(synthInstruments.woodblock.render({}, 8000).rootNote).toBe(81);
+  expect(synthInstruments.anvil.render({}, 8000).rootNote).toBe(84);
+  expect(synthInstruments.synthTom.render({}, 8000).rootNote).toBe(45);
+  expect(synthInstruments.snare.render({}, 8000).rootNote).toBeUndefined();
+  expect(synthInstruments.snare.pitched).toBe(false);
+});
+
+it("gives the sustained subtractive voices a loop and the one-shots none", () => {
+  for (const name of ["reese", "supersaw", "sawPad", "hoover"] as const) {
+    const sample = synthInstruments[name].render({ frequency: 220 }, 16000);
+    expect(sample.rootNote).toBeCloseTo(57, 3);
+    expect(sample.loopEnd).toBeGreaterThan(sample.loopStart!);
+  }
+  for (const name of ["sawBass", "acid", "acidAccent", "stab"] as const)
+    expect(synthInstruments[name].render({}, 16000).loopStart).toBeUndefined();
+});

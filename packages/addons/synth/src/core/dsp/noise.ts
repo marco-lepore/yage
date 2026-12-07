@@ -54,6 +54,33 @@ export function brownNoise(n: number, seed: number): Float32Array {
   return normalize(out, 0.9);
 }
 
+/**
+ * Vinyl crackle: sparse clicks of random sign and size, each dying within a
+ * millisecond, peak-normalised to 0.9. `density` is clicks per second.
+ */
+export function crackle(
+  n: number,
+  seed: number,
+  density: number,
+  sr: number,
+): Float32Array {
+  const rng = seededRandom(seed);
+  const out = new Float32Array(n);
+  const p = density / sr;
+  const decay = Math.exp(-1 / (0.0006 * sr));
+  let env = 0;
+  let sign = 1;
+  for (let i = 0; i < n; i++) {
+    if (rng() < p) {
+      env = 0.3 + 0.7 * rng() * rng();
+      sign = rng() < 0.5 ? -1 : 1;
+    }
+    out[i] = env * sign * (0.6 + 0.4 * (rng() * 2 - 1));
+    env *= decay;
+  }
+  return normalize(out, 0.9);
+}
+
 /** Options for `renderNoise`. */
 export interface SynthNoiseOptions {
   /** White is flat; pink falls 3 dB per octave; brown falls 6 dB per octave. */

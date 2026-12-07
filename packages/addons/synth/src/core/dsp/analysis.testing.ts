@@ -1,6 +1,7 @@
 /**
- * Measurements for the renderer tests: pitch estimation, spectral centroid
- * and high-band energy. Test support only; nothing in the package imports it.
+ * Measurements for the renderer tests: pitch estimation, tone magnitude,
+ * spectral centroid and high-band energy. Test support only; nothing in the
+ * package imports it.
  */
 import { TWO_PI } from "./util.js";
 
@@ -51,6 +52,33 @@ export function estimatePitch(
   const denom = y0 - 2 * y1 + y2;
   const shift = denom !== 0 ? (0.5 * (y0 - y2)) / denom : 0;
   return sr / (best + shift);
+}
+
+/**
+ * Magnitude of one frequency over [start, start + n) samples (Goertzel with
+ * a Hann window), divided by the window length: compare two tones in the
+ * same sound.
+ */
+export function toneMagnitude(
+  buf: Float32Array,
+  sr: number,
+  freq: number,
+  start = 0,
+  n = buf.length - start,
+): number {
+  const w = (TWO_PI * freq) / sr;
+  const coeff = 2 * Math.cos(w);
+  let s1 = 0;
+  let s2 = 0;
+  const end = Math.min(buf.length, start + n);
+  for (let i = start; i < end; i++) {
+    const hann = 0.5 - 0.5 * Math.cos((TWO_PI * (i - start)) / (end - start));
+    const s0 = buf[i]! * hann + coeff * s1 - s2;
+    s2 = s1;
+    s1 = s0;
+  }
+  const power = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+  return Math.sqrt(Math.max(0, power)) / Math.max(1, end - start);
 }
 
 /** Cents between two frequencies. */
