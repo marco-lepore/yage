@@ -182,9 +182,11 @@ let nextLoop = 1;
  * One playing loop: a private child channel with the definition's filter
  * inserts, and its voices looping in it. `set(value)` moves gain, filters,
  * volumes and speeds together. Pausing the parent channel pauses the loop
- * and its `tick` hook. `stop()` fades out and then removes the channel. When
- * every voice has ended some other way (such as `stopAll`), the loop removes
- * itself and counts as stopped.
+ * and its `tick` hook. `stop()` fades out, then removes the channel once
+ * every sound on it has ended, or at the end of the fade. When every voice
+ * has ended some other way (such as `stopAll`), the loop counts as stopped
+ * and removes the channel once every sound on it has ended; `stop()` can
+ * still fade those sounds out and remove it sooner.
  */
 export class SynthLoop {
   /** The loop's private channel: play one-shots here to stop them with the loop. */
@@ -197,6 +199,8 @@ export class SynthLoop {
   private paused = false;
   private stopping = false;
   private removed = false;
+  /** The end of the stop's fade on the loop channel's `channelTime`. */
+  private fadeEnd: number | undefined;
 
   /**
    * Start `definition` on `audio`. Throws for a value out of range, an
@@ -331,16 +335,20 @@ export class SynthLoop {
 
   /**
    * Fade out over `fade` seconds (default: the definition's `fadeOut`), then
-   * remove the loop's channel once nothing on it sounds any more: its voices
-   * and any one-shot played on `channel`. A fade of 0, or a stop while the
-   * loop's channel is paused (nothing is audible to fade), removes it now.
+   * remove the loop's channel once every sound on it has ended (its voices
+   * and any one-shot played on `channel`), or at the end of the fade. A fade
+   * of 0, or a stop while the loop's channel is paused (nothing is audible
+   * to fade), removes it now. It also works after the voices ended from
+   * outside, while sounds on the channel remain.
    */
   stop(fade = this.definition.fadeOut): void {
     if (!Number.isFinite(fade) || fade < 0)
       throw new Error(
         `SynthLoop.stop: fade must be finite and >= 0, got ${fade}.`,
       );
-    if (this.stopping) return;
+    // Voices that ended from outside leave the loop stopping but its channel
+    // in place: stop() still fades out and removes what sounds there.
+    if (this.removed) return;
     this.stopping = true;
     if (!this.audio.getChannelNames().includes(this.channel)) {
       // The audio manager or the parent channel is already gone.
@@ -355,6 +363,10 @@ export class SynthLoop {
     for (const handle of this.voiceHandles)
       if (handle.playing && handle.paused) handle.stop();
     const at = this.audio.currentTime + fade;
+    // Everything on the channel is silent once the fade ends, even a sound
+    // that will never finish (paused on its own, or looping and played after
+    // the stop), so the wait for the channel to empty ends there too.
+    this.fadeEnd = this.audio.channelTime(this.channel) + fade;
     this.audio.setChannelVolume(this.channel, 0, { duration: fade });
     this.audio.stopChannel(this.channel, at);
   }
@@ -379,11 +391,17 @@ export class SynthLoop {
   }
 
   /**
-   * Remove the channel once nothing on it sounds any more: the loop's voices
-   * and every one-shot played on `channel`, as the audio manager counts them.
+   * Remove the channel once nothing on it sounds any more (the loop's voices
+   * and every one-shot played on `channel`, as the audio manager counts
+   * them), or once a stop's fade has ended.
    */
   private removeWhenSilent(): void {
-    if (this.audio.channelVoiceCount(this.channel) === 0) this.remove();
+    if (
+      this.audio.channelVoiceCount(this.channel) === 0 ||
+      (this.fadeEnd !== undefined &&
+        this.audio.channelTime(this.channel) >= this.fadeEnd)
+    )
+      this.remove();
   }
 
   private remove(): void {

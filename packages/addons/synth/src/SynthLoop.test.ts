@@ -399,6 +399,47 @@ describe("loop lifecycle", () => {
     expect(audio.getChannelNames()).toEqual(before);
   });
 
+  it("removes the channel at the end of the fade despite a self-paused one-shot", () => {
+    const before = audio.getChannelNames();
+    const loop = new SynthLoop(audio, drill);
+    const shot = audio.play("bed", { channel: loop.channel });
+    shot.paused = true;
+    loop.stop(1);
+    context.currentTime = 1;
+    endSources();
+    audio.updateSchedule(1);
+    expect(audio.getChannelNames()).toEqual(before);
+    expect(audio.getDiagnostics().schedulerCount).toBe(0);
+  });
+
+  it("removes the channel at the end of the fade despite a loop played after the stop", () => {
+    const before = audio.getChannelNames();
+    const loop = new SynthLoop(audio, drill);
+    loop.stop(1);
+    audio.play("bed", { channel: loop.channel, loop: true });
+    context.currentTime = 0.5;
+    audio.updateSchedule(0.5);
+    expect(audio.getChannelNames()).toContain(loop.channel);
+    context.currentTime = 1;
+    for (const voice of loop.voices) voice.stop();
+    audio.updateSchedule(1);
+    expect(audio.getChannelNames()).toEqual(before);
+    expect(audio.getDiagnostics().schedulerCount).toBe(0);
+  });
+
+  it("can still be stopped after its voices ended from outside", () => {
+    const before = audio.getChannelNames();
+    const loop = new SynthLoop(audio, drill);
+    audio.play("bed", { channel: loop.channel, loop: true });
+    for (const voice of loop.voices) voice.stop();
+    audio.updateSchedule(0.1);
+    expect(loop.stopped).toBe(true);
+    expect(audio.getChannelNames()).toContain(loop.channel);
+    loop.stop(0);
+    expect(audio.getChannelNames()).toEqual(before);
+    expect(audio.getDiagnostics().schedulerCount).toBe(0);
+  });
+
   it("stops a voice paused on its own at once, so the loop still cleans up", () => {
     const before = audio.getChannelNames();
     const loop = new SynthLoop(audio, drill);

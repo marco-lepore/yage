@@ -741,10 +741,6 @@ metadata with the buffer. The loop points become the sustain loop that
 `loop: true` plays. `rootNote` is the MIDI pitch the recording sounds at its
 original rate. The [music addon](/addons/music/) transposes notes against it.
 `audio.getSoundMetadata(ref)` returns a copy of both.
-`audio.channelVoiceCount(name)` counts the sounds of a channel and its child
-channels that are playing, paused or booked to start. Use it to wait until a
-channel is silent before removing it. Reading an unknown channel returns 0
-and does not create it.
 `audio.getSoundDuration(ref)` returns the sound's length in seconds, or
 `undefined` when nothing is registered under the alias.
 `sound(path, { loopStart, loopEnd, rootNote })` sets the same metadata for a
@@ -756,6 +752,11 @@ explicit start time to be at or after the current audio time.
 Create a child channel with `audio.createChannel("engine", { parent: "sfx" })`.
 Parent gain and mute affect already-booked voices. Parent pause and stop affect
 all descendants. `removeChannel(name)` stops its voices and removes its children.
+`audio.channelVoiceCount(name)` counts the sounds of a channel and its child
+channels that are playing, paused or booked to start. After
+`stopChannel(name, at)` it drops to 0 once those sounds end, so you can wait
+for it before removing the channel. Reading an unknown channel returns 0 and
+does not create it.
 The default `sfx` and `music` channels remain when you configure extra channels.
 
 For a custom sequencer, `addScheduler((now, horizon) => { ... })` returns an

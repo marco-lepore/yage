@@ -515,6 +515,10 @@ sc.volume;
   stops at `at`. `stop(at?)` can book a stop.
 - `createChannel(name, { parent?, volume? })`: unique named channel; parent must
   already exist. `removeChannel(name)` stops and removes descendants.
+- `channelVoiceCount(name): number`: sounds of the channel and its child
+  channels that are playing, paused or booked; drops as each ends or stops
+  (after `stopChannel(name, at)`, once `at` passes). Read-only: an unknown
+  channel reports 0 and is not created.
 - Parent gain/mute changes affect booked voices. Parent pause/stop propagates.
   Configured channels augment defaults `sfx: 1`, `music: 0.7`.
 - `setChannelVolume(name, volume, automation?)`: gain automation on all voices.
@@ -524,9 +528,6 @@ loopEnd?, rootNote? }`. The loop pair is the default sustain region used when
   pitch at the original rate; the music addon transposes against it.
 - `getSoundMetadata(ref): SoundMetadata | undefined`: copy of the registered
   loop points and root note; `undefined` for an unregistered alias.
-- `channelVoiceCount(name): number`: sounds of the channel and its child
-  channels that are playing, paused or booked; drops as each ends or stops.
-  Read-only: an unknown channel reports 0 and is not created.
 - `getSoundDuration(ref): number | undefined`: length in seconds of the
   registered sound; `undefined` for an unregistered alias.
 - `addScheduler((now, horizon) => void): () => void`: independent of scene time.
