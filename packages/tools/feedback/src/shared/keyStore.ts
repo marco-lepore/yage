@@ -4,9 +4,14 @@ export const KEY_FRAGMENT = "yage-feedback-key";
 /** Per-device memory of a hosted server's access key. */
 export interface KeyStore {
   get(): string | undefined;
-  set(key: string): void;
+  /** Returns false when the key is kept only in memory until reload. */
+  set(key: string): boolean;
   clear(): void;
 }
+
+// One memory fallback per server for the page, shared by every store, so a
+// key read from the URL or the prompt reaches the plugin without storage.
+const memories = new Map<string, { key?: string; unsaved: boolean }>();
 
 /**
  * Remembers the key in localStorage under the server URL. When storage is
@@ -14,37 +19,42 @@ export interface KeyStore {
  */
 export function createKeyStore(server: string): KeyStore {
   const name = `${KEY_FRAGMENT}:${server}`;
-  let memory: string | undefined;
-  // After a failed write, storage may still hold an older key; memory wins.
-  let unsaved = false;
+  let memory = memories.get(name);
+  if (!memory) {
+    memory = { unsaved: false };
+    memories.set(name, memory);
+  }
+  const state = memory;
   return {
     get: () => {
-      if (unsaved) return memory;
+      // After a failed write, storage may still hold an older key; memory wins.
+      if (state.unsaved) return state.key;
       try {
         const stored = localStorage.getItem(name);
         if (stored) return stored;
       } catch {
         // Fall back to memory below.
       }
-      return memory;
+      return state.key;
     },
     set: (key) => {
-      memory = key;
+      state.key = key;
       try {
         localStorage.setItem(name, key);
-        unsaved = false;
+        state.unsaved = false;
       } catch {
-        unsaved = true;
+        state.unsaved = true;
       }
+      return !state.unsaved;
     },
     clear: () => {
-      memory = undefined;
+      delete state.key;
       try {
         localStorage.removeItem(name);
-        unsaved = false;
+        state.unsaved = false;
       } catch {
         // A stored key may remain; keep reading memory, which is empty.
-        unsaved = true;
+        state.unsaved = true;
       }
     },
   };

@@ -1,6 +1,10 @@
 import { FeedbackClient } from "../client/FeedbackClient.js";
 import { FeedbackRequestError } from "../shared/errors.js";
-import { createKeyStore, takeFragmentKey } from "../shared/keyStore.js";
+import {
+  createKeyStore,
+  KEY_FRAGMENT,
+  takeFragmentKey,
+} from "../shared/keyStore.js";
 import type { KeyStore } from "../shared/keyStore.js";
 import { KeyPrompt } from "./ui/KeyPrompt.js";
 
@@ -41,13 +45,21 @@ export function hasFeedbackKey(
  * Shows the access-key prompt for a hosted feedback server, for example from
  * the game's own menu before feedback is enabled. Resolves true once the
  * server accepted the key and it is stored, false when the prompt closes.
+ * When storage is blocked, the key is also put in the page URL's fragment, so
+ * a reload hands it to `hasFeedbackKey` the way a key link does.
  */
 export function promptFeedbackKey(server: string): Promise<boolean> {
   return new Promise((resolve) => {
     let accepted = false;
-    openKeyPrompt(server, keyStoreFor(server), {
-      accepted: () => {
+    openKeyPrompt(server, keyStoreFor(server, { keyFromUrl: false }), {
+      accepted: (key, persisted) => {
         accepted = true;
+        if (!persisted)
+          history.replaceState(
+            history.state,
+            "",
+            `${location.pathname}${location.search}#${KEY_FRAGMENT}=${encodeURIComponent(key)}`,
+          );
       },
       closed: () => resolve(accepted),
     });
@@ -58,7 +70,11 @@ export function promptFeedbackKey(server: string): Promise<boolean> {
 export function openKeyPrompt(
   server: string,
   keys: KeyStore,
-  events: { accepted?: () => void; forgot?: () => void; closed?: () => void },
+  events: {
+    accepted?: (key: string, persisted: boolean) => void;
+    forgot?: () => void;
+    closed?: () => void;
+  },
   message?: string,
 ): KeyPrompt {
   return new KeyPrompt(
@@ -78,8 +94,7 @@ export function openKeyPrompt(
         }
       },
       accept: (key) => {
-        keys.set(key);
-        events.accepted?.();
+        events.accepted?.(key, keys.set(key));
       },
       ...(keys.get() !== undefined
         ? {

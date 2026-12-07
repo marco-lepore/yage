@@ -2,7 +2,19 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createKeyStore, parseKey, takeFragmentKey } from "./keyStore.js";
 
+function blockStorage(writesOnly = false) {
+  const real = localStorage;
+  const fail = () => {
+    throw new Error("blocked");
+  };
+  vi.stubGlobal("localStorage", {
+    getItem: writesOnly ? (name: string) => real.getItem(name) : fail,
+    setItem: fail,
+    removeItem: fail,
+  });
+}
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.clear();
   history.replaceState(null, "", "/");
@@ -34,12 +46,7 @@ it("remembers keys per server and falls back to memory when storage throws", () 
   one.clear();
   expect(one.get()).toBeUndefined();
 
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw new Error("blocked");
-  });
-  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-    throw new Error("blocked");
-  });
+  blockStorage();
   const memory = createKeyStore("https://c.test/");
   memory.set("in-memory");
   expect(memory.get()).toBe("in-memory");
@@ -56,9 +63,16 @@ it("parses printable keys without spaces", () => {
 it("reads the new key in memory when a write fails over an older stored key", () => {
   const store = createKeyStore("https://d.test/");
   store.set("old-key");
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw new Error("quota");
-  });
+  blockStorage(true);
   store.set("new-key");
   expect(store.get()).toBe("new-key");
+});
+
+it("shares the memory fallback between stores for the same server", () => {
+  blockStorage();
+  const first = createKeyStore("https://shared.test/");
+  expect(first.set("memory-key")).toBe(false);
+  expect(createKeyStore("https://shared.test/").get()).toBe("memory-key");
+  first.clear();
+  expect(createKeyStore("https://shared.test/").get()).toBeUndefined();
 });

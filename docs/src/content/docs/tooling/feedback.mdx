@@ -310,8 +310,9 @@ whether the device has one.
 
 ### Enter the key
 
-Enter the key once per device. It is stored in the game's `localStorage`, or
-kept in memory until reload when storage is blocked. On a phone without a
+Enter the key once per device. It is stored in the game's `localStorage`.
+When storage is blocked, the key stays in memory for the page, and
+`promptFeedbackKey` also puts it in the URL fragment so a reload keeps it. On a phone without a
 keyboard, open the game once with `#yage-feedback-key=KEY` at the end of the
 URL; the key is read once and removed from the address bar. Pass
 `{ keyFromUrl: false }` to `hasFeedbackKey` and `hosted` to turn that off.

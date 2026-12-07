@@ -177,7 +177,10 @@ document.querySelector("#menu-feedback")?.addEventListener("click", () => {
 - Plugin: `open()` (any mode), `promptKey()`, `forgetKey()`, `hasKey`.
   `promptKey`/`forgetKey` throw without `hosted`; all no-op when `enabled` is
   false; calls before `engine.start()` throw.
-- Key stored per server URL in localStorage (try/catch, memory fallback).
+- Key stored per server URL in localStorage (try/catch). Blocked storage: one
+  in-memory key per server for the page, shared by `hasFeedbackKey`, the
+  plugin and the prompt; `promptFeedbackKey` then also writes
+  `#yage-feedback-key=` to the URL so a reload keeps the key.
   **Access key** in the controls changes/forgets it. A 401 on save (wrong or
   missing key) opens the key prompt and keeps the draft; **Retry save** sends
   the new key.

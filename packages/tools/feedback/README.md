@@ -289,8 +289,10 @@ methods do nothing when `enabled` is false.
 ### Enter the key
 
 The key is entered once per device. The prompt checks it against the server
-before saving it. It is stored in the game origin's `localStorage`, or in
-memory until reload when storage is blocked.
+before saving it. It is stored in the game origin's `localStorage`. When
+storage is blocked, the key stays in memory for the page, and
+`promptFeedbackKey` also puts it in the URL fragment so the reload in the
+example above keeps it.
 
 On a phone without a keyboard, open the game once with
 `#yage-feedback-key=KEY` at the end of its URL. The key is read once and
