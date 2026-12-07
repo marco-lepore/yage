@@ -75,6 +75,8 @@ interface ChannelState {
   muted: boolean;
   paused: boolean;
   pauseAt: number | undefined;
+  /** Seconds the channel has spent paused, through its own or an ancestor's pause, up to its last resume. */
+  pausedTotal: number;
   parent: string | undefined;
   /** Where voices and child channels connect: the first insert, else `node`. */
   input: AudioNode;
@@ -264,6 +266,14 @@ export class AudioManager {
   /** The audio clock in seconds. It stops while the context is suspended. */
   get currentTime(): number {
     return this.context.currentTime;
+  }
+  /**
+   * The random service `playRandom` picks with: the engine's global one for
+   * live audio, or the one an offline render passes. Addons that vary
+   * playback draw from it, so a seeded offline render repeats their picks.
+   */
+  get random(): RandomService {
+    return this._random;
   }
   /** Output samples per second of the audio context. */
   get sampleRate(): number {
@@ -480,6 +490,7 @@ export class AudioManager {
       muted: false,
       paused: false,
       pauseAt: undefined,
+      pausedTotal: 0,
       handles: new Set(),
       shared: new Map(),
       pauseListeners: new Set(),
@@ -505,6 +516,20 @@ export class AudioManager {
       "Audio channel pause callback",
     );
     return () => state.pauseListeners.delete(callback);
+  }
+  /**
+   * The audio clock with this channel's paused time removed: `currentTime`
+   * minus every second the channel spent paused, by its own pause or an
+   * ancestor's, including a pause in progress. It holds still while the
+   * channel is paused and stops with the audio clock. It never goes
+   * backwards for a name: a removed and recreated channel, or an unknown
+   * one, has no paused time and reads `currentTime`. Spacing measured on it
+   * follows pauses. Reading does not create the channel.
+   */
+  channelTime(name: string): number {
+    const state = this._channels.get(name);
+    if (!state) return this.currentTime;
+    return (state.pauseAt ?? this.currentTime) - state.pausedTotal;
   }
   /** Stop and remove a channel and every child channel. */
   removeChannel(name: string): void {
@@ -1235,6 +1260,7 @@ export class AudioManager {
         }
       } else if (!paused && state.pauseAt !== undefined) {
         const delta = this.currentTime - state.pauseAt;
+        state.pausedTotal += delta;
         for (const [timeline, param] of automatedParams(state)) {
           timeline.shift(state.pauseAt, delta);
           if (param) timeline.apply(param, this.currentTime);

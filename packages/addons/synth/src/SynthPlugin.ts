@@ -28,6 +28,12 @@ import { checkSeed, offsetSeed } from "./core/result.js";
 import { checkKeymap, midiFrequency, synthAlias } from "./core/keymap.js";
 import { synthVariants } from "./core/variants.js";
 import type { SynthSound } from "./core/types.js";
+import {
+  SynthCuePlayer,
+  SynthCuePlayerKey,
+  validateSynthCue,
+  type SynthCue,
+} from "./SynthCuePlayer.js";
 
 /**
  * A sound with render options: several takes, a ladder or families of a
@@ -127,6 +133,11 @@ export interface SynthPluginConfig<
   worker?: Worker;
   /** Worker inactivity timeout in milliseconds. Default 5000. */
   workerTimeout?: number;
+  /**
+   * Cue id → how it plays, for the `SynthCuePlayer` registered under
+   * `SynthCuePlayerKey`. A cue may play any registered sound. Default: none.
+   */
+  cues?: Readonly<Record<string, SynthCue>>;
 }
 
 interface Take extends RenderJob {
@@ -191,6 +202,9 @@ export class SynthPlugin<
   private readonly plannedSet: ReadonlySet<string>;
   private readonly takes: readonly Take[];
   private readonly impulses: readonly Impulse[];
+  private readonly cues: Readonly<Record<string, SynthCue>>;
+  private cuePlayer: SynthCuePlayer | undefined;
+  private context: EngineContext | undefined;
   private waiters: Waiter[] = [];
   /**
    * The lifecycle: idle → rendering → ready, or → failed; any state but
@@ -221,6 +235,10 @@ export class SynthPlugin<
         `SynthPlugin: startup must be "await" or "background", got ${String(startup)}.`,
       );
     this.startup = startup;
+    // Check every cue before anything renders or registers.
+    for (const [id, cue] of Object.entries(config.cues ?? {}))
+      validateSynthCue(id, cue);
+    this.cues = { ...config.cues };
     const sampleRate = config.sampleRate ?? SYNTH_SAMPLE_RATE;
     checkRate("SynthPlugin: sampleRate", sampleRate);
 
@@ -478,6 +496,12 @@ export class SynthPlugin<
 
   private async installSounds(context: EngineContext): Promise<void> {
     const boundary = context.resolve(ErrorBoundaryKey);
+    // The cue player checks its channels against the audio manager, so it is
+    // built before anything registers.
+    const cuePlayer = new SynthCuePlayer(context.resolve(AudioManagerKey), {
+      cues: this.cues,
+      errorBoundary: boundary,
+    });
     // Impulses run no game code: render them now, synchronously, at the rate
     // a convolver on this context needs.
     let impulses: Array<{ alias: string; buffer: AudioBuffer }> = [];
@@ -490,6 +514,7 @@ export class SynthPlugin<
     }
 
     if (this.startup === "background") {
+      this.registerCuePlayer(context, cuePlayer);
       this.registerAll(impulses);
       this.notify();
       void this.bank
@@ -543,12 +568,26 @@ export class SynthPlugin<
     this.registerAll(
       this.planned.map((alias) => ({ alias, ...buffers.get(alias)! })),
     );
+    this.registerCuePlayer(context, cuePlayer);
     this.finish();
+  }
+
+  private registerCuePlayer(
+    context: EngineContext,
+    cuePlayer: SynthCuePlayer,
+  ): void {
+    context.register(SynthCuePlayerKey, cuePlayer);
+    this.cuePlayer = cuePlayer;
+    this.context = context;
   }
 
   onDestroy(): void {
     if (this.state === "disposed") return;
     this.state = "disposed";
+    this.cuePlayer?.dispose();
+    this.cuePlayer = undefined;
+    this.context?.unregister(SynthCuePlayerKey);
+    this.context = undefined;
     this.bank.dispose();
     for (const alias of this._aliases) unregisterSound(alias);
     this._aliases.length = 0;

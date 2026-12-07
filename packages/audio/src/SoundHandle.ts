@@ -27,6 +27,8 @@ export class SoundHandle {
   private ownPaused = false;
   private channelPaused = false;
   private pauseAt: number | undefined;
+  /** The control time the sound finished at. */
+  private endedAt: number | undefined;
   private isMuted = false;
   private startAt: number;
   private offset: number;
@@ -74,6 +76,21 @@ export class SoundHandle {
   /** True until the sound ends or stops, including while booked or paused. */
   get playing(): boolean {
     return this.active;
+  }
+  /**
+   * True once the sound has played past its booked start. Paused time does
+   * not count. The sound must reach its start before the earliest of its
+   * booked stop (from `stop(at)`, `release` or a `stopOnComplete` fade), its
+   * end and now. It keeps its value after the sound ends, so a sound stopped
+   * or released before it started stays false, even when its end is
+   * reported late.
+   */
+  get started(): boolean {
+    const until = Math.min(
+      this.stopAt ?? Infinity,
+      this.endedAt ?? this.controlTime,
+    );
+    return until > this._bookedStart;
   }
   /** True while the sound's booked start is still in the future. */
   get scheduled(): boolean {
@@ -391,6 +408,7 @@ export class SoundHandle {
   }
   private finish(natural: boolean): void {
     if (!this.active) return;
+    this.endedAt = this.controlTime;
     this.active = false;
     this.gain.disconnect();
     this.panner.disconnect();

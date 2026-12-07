@@ -116,6 +116,39 @@ Full reference: `docs/llms/synth.md` in this package, and
 Buffers are rendered once and played back; per-play variation comes from
 `variants` and the `speed` play option.
 
+## Cues
+
+`SynthPlugin`'s `cues` option sets a policy per sound: random takes, a voice
+limit that fades out the oldest, a minimum interval, a stagger, pitch and gain
+jitter, a pitch ladder, and transposition into the music's key. The plugin
+registers a `SynthCuePlayer` under `SynthCuePlayerKey`. A cue can play any
+registered sound, synthesized or loaded from a file.
+
+```ts yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin, synthPresets } from "@yagejs-addons/synth";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    sounds: { coin: synthPresets.coin() },
+    cues: {
+      coin: { stagger: 0.04, voices: 3, ladder: { semitones: [0, 4, 7, 12] } },
+    },
+  }),
+);
+```
+
+```ts yage-context="component"
+import { SynthCuePlayerKey } from "@yagejs-addons/synth";
+
+this.use(SynthCuePlayerKey).play("coin", { step: 2 }); // 7 semitones up
+```
+
+`stop("coin")` fades out every sound of the cue, stolen and booked ones
+included. The interval and stagger count on the channel's own clock
+(`audio.channelTime`), so they hold still while the channel is paused.
+
 ## Instruments and sustain regions
 
 Import instruments by name from `@yagejs-addons/synth/instruments`. An

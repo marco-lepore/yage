@@ -137,3 +137,62 @@ it("keeps a fade's stop when the volume write starts after the fade ends", () =>
   expect(context.sources).toHaveLength(1);
   expect(context.sources[0]!.stopTime).toBe(2);
 });
+it("reports whether a sound has played past its booked start", () => {
+  const booked = audio.play("tone", { at: 1 });
+  expect(booked.started).toBe(false);
+  context.currentTime = 0.5;
+  audio.pauseChannel("sfx");
+  context.currentTime = 3;
+  // Paused time does not count toward the start.
+  expect(booked.started).toBe(false);
+  audio.resumeChannel("sfx");
+  context.currentTime = 3.4;
+  expect(booked.started).toBe(false);
+  context.currentTime = 3.6;
+  expect(booked.started).toBe(true);
+  booked.stop();
+  context.currentTime = 9;
+  expect(booked.started).toBe(true);
+
+  const cancelled = audio.play("tone", { at: 10 });
+  cancelled.stop();
+  context.currentTime = 20;
+  // Stopped before its start: it never started.
+  expect(cancelled.started).toBe(false);
+});
+it("does not count a sound whose booked stop comes before its start", () => {
+  const h = audio.play("tone", { at: 1 });
+  h.stop(0.5);
+  context.currentTime = 1.5;
+  // The source has not reported its end yet.
+  expect(h.playing).toBe(true);
+  expect(h.started).toBe(false);
+  // The end arrives late, after the booked start.
+  context.sources[0]!.end();
+  expect(h.playing).toBe(false);
+  expect(h.started).toBe(false);
+});
+it("does not count a sound released before its start, and counts one released across it", () => {
+  const early = audio.play("tone", { at: 1 });
+  early.release({ at: 0.5, duration: 0.2 });
+  const across = audio.play("tone", { at: 1 });
+  across.release({ at: 0.9, duration: 0.2 });
+  context.currentTime = 1.5;
+  context.sources[0]!.end();
+  context.sources[1]!.end();
+  expect(early.started).toBe(false);
+  expect(across.started).toBe(true);
+});
+it("keeps a booked stop on the sound's clock across a pause", () => {
+  const h = audio.play("tone", { at: 1 });
+  h.stop(2);
+  context.currentTime = 0.5;
+  audio.pauseChannel("sfx");
+  context.currentTime = 10;
+  audio.resumeChannel("sfx");
+  // Start and stop both moved by 9.5 s: it sounds from 10.5 to 11.5.
+  context.currentTime = 10.4;
+  expect(h.started).toBe(false);
+  context.currentTime = 10.6;
+  expect(h.started).toBe(true);
+});

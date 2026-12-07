@@ -802,7 +802,9 @@ render pauses and calls `onCheckpoint`; there, "now" calls act at that point
 of the render.
 
 `random` sets the random service `playRandom` picks with. A seeded one renders
-the same picks every time, so two renders of one plan can be compared:
+the same picks every time, so two renders of one plan can be compared.
+`audio.random` returns it, so addons that vary playback draw from the same
+service:
 
 ```ts
 import { createRandomService } from "@yagejs/core";
@@ -847,6 +849,22 @@ are reported and rethrown.
 parents. It calls the callback immediately and on changes, and returns an
 unsubscribe function. A sequencer can hold its transport while that channel is
 paused. Callbacks use the audio error boundary.
+
+`channelTime(name)` is a clock for one channel: the audio clock with the
+time this channel spent paused removed. It holds still while the channel or
+one of its parents is paused. It never goes backwards for a name. A channel
+you remove and create again starts with no paused time and reads
+`audio.currentTime`, so a time you stored earlier still reads as past. To keep
+sounds a fixed time apart across a pause, store the start of one sound in
+channel time, then book the next with
+`at: audio.currentTime + (target - audio.channelTime(name))`. Reading an
+unknown channel returns `audio.currentTime` and does not create it.
+
+`handle.started` tells whether a sound has played past its booked start.
+Paused time does not count. A stop booked with `stop(at)` or `release` counts
+from the moment it was booked: a sound booked for 1 s and stopped at 0.5 s
+never starts, even once the clock passes 1 s. The value stays after the sound
+ends, so use it to tell a sound that was heard from one that was cancelled.
 
 `AudioTimeline` holds a value over audio time as steps and linear or
 exponential ramps, for a sequencer's own control values such as a layer

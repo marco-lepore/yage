@@ -7,7 +7,8 @@ import {
 } from "@yagejs/core";
 import { flute } from "./instruments/flute.js";
 import { blip, harp, hat, reed } from "./test-helpers.js";
-import { AudioManagerKey } from "@yagejs/audio";
+import { AudioManager, AudioManagerKey } from "@yagejs/audio";
+import { FakeAudioBuffer, FakeAudioContext } from "@yagejs/audio/testing";
 import { defineRecipe } from "./core/recipes.js";
 import { renderReverbImpulse } from "./core/reverb.js";
 import { synthAlias, synthKeymap } from "./core/keymap.js";
@@ -20,50 +21,32 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { synthPresets } from "./core/presets.js";
 import { SYNTH_SAMPLE_RATE } from "./core/render.js";
 import { SynthPlugin } from "./SynthPlugin.js";
+import { SynthCuePlayerKey } from "./SynthCuePlayer.js";
 
-// Stand in for `@yagejs/audio` and assert what the plugin hands over to it.
+/** A real audio manager on the fake context, at `sampleRate`. */
+function audioManagerAt(sampleRate = 44100): AudioManager {
+  const fake = new FakeAudioContext();
+  fake.sampleRate = sampleRate;
+  return new AudioManager(fake.asContext());
+}
+context.register(AudioManagerKey, audioManagerAt());
+
+// Spy on what the plugin hands to `@yagejs/audio`'s sound registry; the rest
+// of the package is the real one.
 const audio = vi.hoisted(() => ({
   registered: new Map<string, AudioBuffer>(),
   registerSound: vi.fn(),
   unregisterSound: vi.fn(),
 }));
 
-vi.mock("@yagejs/audio", async () => {
-  const { ServiceKey } = await import("@yagejs/core");
-  return {
-    AudioManagerKey: new ServiceKey<{ sampleRate: number }>("audioManager"),
-    registerSound: audio.registerSound,
-    unregisterSound: audio.unregisterSound,
-  };
-});
-
-/** Enough of an AudioBuffer for `synthBuffer` to fill and for tests to read. */
-class FakeAudioBuffer {
-  readonly numberOfChannels: number;
-  readonly length: number;
-  readonly sampleRate: number;
-  private readonly _channels: Float32Array[];
-
-  constructor(options: {
-    numberOfChannels: number;
-    length: number;
-    sampleRate: number;
-  }) {
-    this.numberOfChannels = options.numberOfChannels;
-    this.length = options.length;
-    this.sampleRate = options.sampleRate;
-    this._channels = Array.from(
-      { length: options.numberOfChannels },
-      () => new Float32Array(options.length),
-    );
-  }
-
-  getChannelData(channel: number): Float32Array {
-    return this._channels[channel]!;
-  }
-}
+vi.mock("@yagejs/audio", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@yagejs/audio")>()),
+  registerSound: audio.registerSound,
+  unregisterSound: audio.unregisterSound,
+}));
 
 beforeEach(() => {
+  context.unregister(SynthCuePlayerKey);
   vi.stubGlobal("AudioBuffer", FakeAudioBuffer);
   audio.registered.clear();
   audio.registerSound.mockReset();
@@ -81,6 +64,51 @@ beforeEach(() => {
 describe("SynthPlugin", () => {
   it("depends on the audio plugin", () => {
     expect(new SynthPlugin({ sounds: {} }).dependencies).toEqual(["audio"]);
+  });
+
+  it("registers its cue player and removes it on destroy", async () => {
+    const plugin = new SynthPlugin({
+      sounds: { click: synthPresets.uiClick() },
+      cues: { click: { voices: 2 }, door: { sound: "door.ogg" } },
+    });
+    await plugin.install(context);
+    expect(context.resolve(SynthCuePlayerKey).ids).toEqual(["click", "door"]);
+    plugin.onDestroy();
+    expect(context.tryResolve(SynthCuePlayerKey)).toBeUndefined();
+  });
+
+  it("registers its cue player at once in a background install", async () => {
+    const plugin = new SynthPlugin({
+      startup: "background",
+      sounds: { click: synthPresets.uiClick() },
+      cues: { click: {} },
+    });
+    await plugin.install(context);
+    expect(context.resolve(SynthCuePlayerKey).ids).toEqual(["click"]);
+    await plugin.whenReady();
+    plugin.onDestroy();
+  });
+
+  it("checks cue channels before registering any sound", async () => {
+    const plugin = new SynthPlugin({
+      sounds: { room: { impulse: {} }, click: synthPresets.uiClick() },
+      cues: { click: { channel: "ui" } },
+    });
+    await expect(plugin.install(context)).rejects.toThrow(
+      'SynthCuePlayer cue "click": unknown channel "ui".',
+    );
+    expect(audio.registerSound).not.toHaveBeenCalled();
+    expect(context.tryResolve(SynthCuePlayerKey)).toBeUndefined();
+  });
+
+  it("checks its cues before rendering anything", () => {
+    expect(
+      () =>
+        new SynthPlugin({
+          sounds: { click: synthPresets.uiClick() },
+          cues: { click: { stagger: -1 } },
+        }),
+    ).toThrow('SynthCuePlayer cue "click": stagger must be a finite number');
   });
 
   it("registers one mono buffer per configured sound", async () => {
@@ -503,6 +531,7 @@ describe("SynthPlugin startup and readiness", () => {
     );
     const reportContext = new EngineContext();
     reportContext.register(ErrorBoundaryKey, reportBoundary);
+    reportContext.register(AudioManagerKey, audioManagerAt());
     const broken = defineRecipe("broken", () => {
       throw new Error("late failure");
     });
@@ -532,6 +561,7 @@ describe("SynthPlugin startup and readiness", () => {
     );
     const reportContext = new EngineContext();
     reportContext.register(ErrorBoundaryKey, reportBoundary);
+    reportContext.register(AudioManagerKey, audioManagerAt());
     audio.registerSound.mockImplementationOnce(() => {
       throw new Error("alias already used by a loaded sound");
     });
@@ -620,7 +650,7 @@ describe("SynthPlugin impulses", () => {
   it("renders an impulse entry at the audio context's sample rate, in stereo", async () => {
     const audioContext = new EngineContext();
     audioContext.register(ErrorBoundaryKey, boundary);
-    audioContext.register(AudioManagerKey, { sampleRate: 48000 } as never);
+    audioContext.register(AudioManagerKey, audioManagerAt(48000));
     const plugin = new SynthPlugin({
       sounds: {
         hall: { impulse: { seconds: 0.5 }, seed: 9 },
@@ -642,7 +672,7 @@ describe("SynthPlugin impulses", () => {
   it("registers impulses at once in a background install", async () => {
     const audioContext = new EngineContext();
     audioContext.register(ErrorBoundaryKey, boundary);
-    audioContext.register(AudioManagerKey, { sampleRate: 44100 } as never);
+    audioContext.register(AudioManagerKey, audioManagerAt(44100));
     const plugin = new SynthPlugin({
       startup: "background",
       sounds: { room: { impulse: {} }, click: synthPresets.uiClick() },
@@ -659,7 +689,7 @@ describe("SynthPlugin impulses", () => {
     ).toThrow('SynthPlugin: sounds["room"]: seed must be uint32, got -1.');
     const audioContext = new EngineContext();
     audioContext.register(ErrorBoundaryKey, boundary);
-    audioContext.register(AudioManagerKey, { sampleRate: 44100 } as never);
+    audioContext.register(AudioManagerKey, audioManagerAt(44100));
     const plugin = new SynthPlugin({
       sounds: {
         room: { impulse: { lowpass: 30000 } },
@@ -774,7 +804,7 @@ describe("SynthPlugin review round: failed installs", () => {
   it("rejects a whenReady made before start when install throws", async () => {
     const audioContext = new EngineContext();
     audioContext.register(ErrorBoundaryKey, boundary);
-    audioContext.register(AudioManagerKey, { sampleRate: 22050 } as never);
+    audioContext.register(AudioManagerKey, audioManagerAt(22050));
     const plugin = new SynthPlugin({
       sounds: { room: { impulse: { lowpass: 15000 } } },
     });

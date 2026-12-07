@@ -672,6 +672,8 @@ describe("Movement integration", () => {
 
 Tests that run real physics need `physicsTestConfig()` from `@yagejs/physics/testing` in `vitest.config.ts`; see `packages/physics.md` → "Testing with Vitest".
 
+Tests that drive a real `AudioManager` in Node use `FakeAudioContext` and `fakeBuffer` from `@yagejs/audio/testing`; see `packages/audio.md` → "Testing with fake audio".
+
 ### Testing processes, slots, and tweens
 
 Processes are updated manually via `_update(dt)` — no game loop needed. `ProcessSlot` uses `_tick(dt)`. `Sequence.build()` returns the process a test drives:

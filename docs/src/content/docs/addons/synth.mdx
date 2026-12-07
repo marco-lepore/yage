@@ -271,6 +271,134 @@ A `variants: n` entry registers `alias.1` … `alias.n` — nothing under the ba
 alias — spread evenly across ±`detune` (default ±6%), each with its own noise.
 `detune` without `variants` throws.
 
+## Playing cues with a policy
+
+Some sounds need rules every time they play. A burst of forty coin pickups
+should not sum into one loud click. Footsteps sound better when no take
+repeats. A combo should climb in pitch. The cue player handles this: you
+describe each cue once, then play it by name.
+
+The plugin registers a `SynthCuePlayer` under `SynthCuePlayerKey`. Its cues
+can play any registered sound, synthesized by the plugin or loaded from a
+file:
+
+```ts yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin, synthPresets } from "@yagejs-addons/synth";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    sounds: {
+      step: { sound: synthPresets.footstep(), variants: 3 },
+      coin: synthPresets.coin(),
+    },
+    cues: {
+      step: { variants: 3, voices: 2, minInterval: 0.08, pitchJitter: 0.5 },
+      coin: {
+        stagger: 0.04,
+        gain: 0.8,
+        ladder: { semitones: [0, 2, 4, 7, 9, 12], wrap: 2 },
+      },
+      door: { sound: "sfx/door.ogg", gainJitter: 0.1 },
+    },
+  }),
+);
+```
+
+Play a cue from a component method:
+
+```ts yage-context="component"
+import { SynthCuePlayerKey } from "@yagejs-addons/synth";
+
+const cues = this.use(SynthCuePlayerKey);
+
+cues.play("step", { pan: -0.3 });
+cues.play("coin", { step: 3 }); // the fourth rung, 7 semitones up
+```
+
+What each cue field does:
+
+- `sound`: the alias to play. It defaults to the cue's id. With `variants: 3`
+  the cue picks `step.1`, `step.2` or `step.3`, the aliases a variants entry
+  registers, and never the same one twice in a row. A function can name the
+  alias instead. It receives the variant, and the play's `step` and `family`.
+  For a recipe entry rendered with `steps` or `families`, build the alias
+  with `synthAlias(base, { family, step, variant })`, the names the plugin
+  registers.
+- `voices`: how many of the cue's sounds can play at once. Another play fades
+  out the oldest one, starting when the new one starts. The default is 4.
+- `minInterval`: a play sooner than this many seconds after the previous one
+  is dropped, and `play` returns `undefined`.
+- `stagger`: plays that arrive together start this many seconds apart, so
+  they sound like a quick run of notes instead of a pile-up. A play that
+  would start more than a quarter second late is dropped.
+- `pitchJitter` and `gainJitter`: random variation per play, in semitones and
+  as a fraction of the level.
+- `gain` and `channel`: the cue's level from 0 to 1, and the channel it plays
+  through (default `sfx`). The channel must exist when the plugin installs.
+- `ladder`: semitones per rung, and gains per rung. A play's `step` picks the
+  rung, counted from `base`. Past the top rung, `wrap` cycles the last few
+  rungs instead of staying on the top one.
+- `musical`: the cue is transposed by `keyShift` semitones when it plays.
+
+The pitch of a play adds up the rung, the play's `pitch`, the key shift and
+the jitter, and stays within two octaves either way. Its volume multiplies
+the cue's gain, the play's gain, the rung's gain and the jitter, and is
+capped at 1.
+
+<Aside type="note">
+The interval and the stagger count on the cue channel's own clock,
+`audio.channelTime(channel)`, which stops while the channel is paused. A
+burst of plays during a pause is still thinned out, and spacing holds across
+a pause even after the earlier sound has ended. A sound that was stopped
+before it started does not count. A sound you paused yourself keeps its
+start for spacing, but does not hold later plays back.
+</Aside>
+
+The random choices use the audio manager's random service. An offline render
+seeded with `renderAudio({ random })` repeats them. There, build the player
+yourself with `new SynthCuePlayer(audio, { cues })`.
+
+### Following the music's key
+
+`keyShift` is a function the player calls for each play of a `musical` cue.
+To follow the key of a song from `@yagejs-addons/music`, set it once. This
+component expects cues written in C, and goes on the entity after its
+`MusicComponent`:
+
+```ts
+import { Component } from "@yagejs/core";
+import { MusicComponent } from "@yagejs-addons/music";
+import { SynthCuePlayerKey } from "@yagejs-addons/synth";
+
+class SoundtrackKey extends Component {
+  override onAdd(): void {
+    const music = this.entity.get(MusicComponent).player;
+    this.use(SynthCuePlayerKey).keyShift = () => {
+      const key = music.keyAt() ?? 0;
+      return key > 6 ? key - 12 : key; // move to the nearest key
+    };
+  }
+  override onDestroy(): void {
+    this.use(SynthCuePlayerKey).keyShift = () => 0;
+  }
+}
+```
+
+The cue player belongs to the plugin and outlives the entity, so
+`onDestroy` puts `keyShift` back to no transposition.
+
+`cues.stop("coin")` fades out every sound of the cue, including ones that
+were stolen and are still fading, and ones booked by a stagger. A paused
+sound stops at once. `cues.getVoices("coin")` lists the sounds that count
+toward the voice limit, so stolen and stopped sounds still fading are left
+out.
+
+`play` throws before anything changes for an unknown cue, an option out of
+range, an alias with no registered sound, or a `keyShift` that returns
+something other than a finite number.
+
 ## Ambient loops
 
 `seamless: true` drops the envelope and crossfades the end of the buffer into
