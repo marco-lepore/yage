@@ -11,15 +11,12 @@ import { biquad } from "./filters.js";
 import { seededRandom } from "../random.js";
 import {
   TWO_PI,
-  dcBlock,
-  fadeOut,
-  limit,
-  normalize,
   samples,
   sinCycles,
   requireFinite,
   requireNonNegative,
   requirePositive,
+  finishSample,
 } from "./util.js";
 
 export interface SynthModalPartial {
@@ -121,12 +118,6 @@ export function renderModal(o: SynthModalOptions, sr: number): Float32Array {
   return out;
 }
 
-function finish(out: Float32Array, sr: number, tail = 0.05): Float32Array {
-  dcBlock(out, sr);
-  fadeOut(out, samples(tail, sr));
-  return limit(normalize(out, 0.9));
-}
-
 /** Marimba: woody bar, partials 1 : 3.9 : 9.2, fast decay; low notes ring longer. */
 export function renderMarimba(
   freq: number,
@@ -153,7 +144,7 @@ export function renderMarimba(
     sr,
   );
   biquad(out, "highpass", 70, 0.7, sr);
-  return finish(out, sr);
+  return finishSample(out, sr, 0.05);
 }
 
 /** Kalimba: glassy tine, partials 1 : 5.4 : 8.9, a slightly detuned twin for shimmer. */
@@ -185,7 +176,7 @@ export function renderKalimba(
   );
   biquad(out, "highpass", 120, 0.7, sr);
   biquad(out, "peaking", 350, 1, sr, 2); // the wooden box
-  return finish(out, sr, 0.08);
+  return finishSample(out, sr, 0.08);
 }
 
 /**
@@ -221,7 +212,7 @@ export function renderGlassBell(
     sr,
   );
   biquad(out, "highpass", 180, 0.7, sr);
-  return finish(out, sr, 0.3);
+  return finishSample(out, sr, 0.3);
 }
 
 /** Ring time of a vibraphone bar (motor off): the low bars sing for seconds. */
@@ -285,7 +276,7 @@ export function renderVibraphone(
   );
   for (let i = 0; i < out.length; i++) out[i] = out[i]! + body[i]!;
   biquad(out, "highpass", 120, 0.7, sr);
-  return finish(out, sr, Math.min(0.2, duration * 0.1));
+  return finishSample(out, sr, Math.min(0.2, duration * 0.1));
 }
 
 /** Ring time of a cast bell: big low bells hum for seconds, small ones die sooner. */
@@ -331,5 +322,5 @@ export function renderBell(
     sr,
   );
   biquad(out, "highpass", Math.max(60, freq * 0.4), 0.7, sr);
-  return finish(out, sr, 0.2);
+  return finishSample(out, sr, 0.2);
 }

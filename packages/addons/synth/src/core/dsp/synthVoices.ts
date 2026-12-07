@@ -9,7 +9,7 @@ import { biquad } from "./filters.js";
 import { renderSynth, type SynthSubtractiveOptions } from "./subtractive.js";
 import {
   fadeIn,
-  fadeOut,
+  finishSample,
   limit,
   makeLoopable,
   normalize,
@@ -17,17 +17,10 @@ import {
   samples,
 } from "./util.js";
 
-/** Finish a one-shot voice: high-pass, a short fade-out, then level it. */
-function finishShot(
-  out: Float32Array,
-  sr: number,
-  highpass: number,
-  fade: number,
-): Float32Array {
-  biquad(out, "highpass", highpass, 0.7, sr);
-  fadeOut(out, samples(fade, sr));
-  return limit(normalize(out, 0.9));
-}
+/** Rate in Hz of the saw pad's pulse-width sweep. */
+export const SAW_PAD_PWM_RATE = 0.5;
+/** Rate in Hz of the hoover's pulse-width sweep. */
+export const HOOVER_PWM_RATE = 0.8;
 
 /**
  * Driven saw bass: two sawtooths a few cents apart and a sine sub through a
@@ -58,7 +51,8 @@ export function renderSawBass(
     },
     sr,
   );
-  return finishShot(out, sr, 30, 0.05);
+  biquad(out, "highpass", 30, 0.7, sr);
+  return finishSample(out, sr, 0.05);
 }
 
 /**
@@ -92,7 +86,8 @@ function acidVoice(
     },
     sr,
   );
-  return finishShot(out, sr, 45, 0.04);
+  biquad(out, "highpass", 45, 0.7, sr);
+  return finishSample(out, sr, 0.04);
 }
 
 /** Acid line note without accent. */
@@ -138,14 +133,16 @@ export function renderStab(
     },
     sr,
   );
-  return finishShot(out, sr, 120, 0.03);
+  biquad(out, "highpass", 120, 0.7, sr);
+  return finishSample(out, sr, 0.03);
 }
 
 /**
  * Reese bass, sustained: two sawtooths a fixed 1.25 Hz apart, so the
- * phasing is equally slow at every pitch, a sine sub and a dark resonant
- * low-pass. The loop holds three whole beat cycles, so the phasing never
- * jumps at the seam.
+ * phasing is equally slow at every pitch, a sine sub an octave down and a
+ * dark resonant low-pass. The loop holds four whole beat cycles and a whole
+ * number of the sub's cycles: the saws, offset by ±0.625 Hz, each complete
+ * a whole number of cycles too, so nothing jumps at the seam.
  */
 export function renderReese(
   frequency: number,
@@ -154,7 +151,7 @@ export function renderReese(
 ): SynthRenderLoop {
   const beat = 1.25;
   const loopStart = 0.4;
-  const loopEnd = loopStart + 3 / beat;
+  const loopEnd = loopStart + 4 / beat;
   const out = renderSynth(
     {
       frequency,
@@ -180,12 +177,14 @@ export function renderReese(
   fadeIn(out, 8);
   normalize(out, 0.85);
   const start = samples(loopStart, sr);
+  // Match the phase of the sub, the slowest steady part: one of its cycles
+  // is two of the note's.
   const end = prepareTonalLoop(
     out,
     sr,
     start,
     samples(loopEnd, sr),
-    frequency,
+    frequency / 2,
     samples(0.08, sr),
   );
   limit(out, 0.97);
@@ -247,7 +246,8 @@ export function renderSupersaw(
 
 /**
  * Dark saw pad, sustained: a wide, slow supersaw under a low cutoff that
- * opens a little as the note swells in.
+ * opens a little as the note swells in. The 2-second loop holds one whole
+ * pulse-width sweep.
  */
 export function renderSawPad(
   frequency: number,
@@ -264,7 +264,7 @@ export function renderSawPad(
           semitones: 12,
           gain: 0.2,
           width: 0.3,
-          widthModulation: { rate: 0.5, depth: 0.15 },
+          widthModulation: { rate: SAW_PAD_PWM_RATE, depth: 0.15 },
         },
       ],
       cutoff: 520,
@@ -283,8 +283,9 @@ export function renderSawPad(
 }
 
 /**
- * Rave hoover, sustained: detuned sawtooths, a pulse whose width sweeps and
- * a sawtooth an octave down, all diving into the note from a fifth above.
+ * Rave hoover, sustained: detuned sawtooths, a pulse whose width sweeps at
+ * 0.8 Hz and a sawtooth an octave down, all diving into the note from a
+ * fifth above. The 2.5-second loop holds two whole sweeps.
  */
 export function renderHoover(
   frequency: number,
@@ -300,7 +301,7 @@ export function renderHoover(
           wave: "pulse",
           gain: 0.8,
           width: 0.5,
-          widthModulation: { rate: 0.8, depth: 0.3 },
+          widthModulation: { rate: HOOVER_PWM_RATE, depth: 0.3 },
         },
         { wave: "sawtooth", semitones: -12, gain: 0.55, cents: -6 },
       ],
@@ -316,7 +317,7 @@ export function renderHoover(
     },
     sr,
     0.5,
-    2.5,
+    3,
     80,
   );
 }

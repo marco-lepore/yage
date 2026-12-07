@@ -700,34 +700,34 @@ application needs the complete catalogue.
 
 The percussion and electronic instruments:
 
-| Instrument   | Sound                                                                   |
-| ------------ | ----------------------------------------------------------------------- |
-| `acid`       | Resonant sawtooth line note whose filter snaps open and shut            |
-| `acidAccent` | The accented acid note: wider, faster filter and more resonance         |
-| `anvil`      | Ringing struck steel; `rootNote` 84                                     |
-| `bigDrum`    | Deep, soft-beater boom with a long skin ring                            |
-| `breakSnare` | Higher, shorter snare for chopped breakbeats                            |
-| `clockTick`  | A clock's bright tick: a metal click over a wooden knock                |
-| `clockTock`  | The lower, rounder half of the tick-tock pair                           |
-| `crash`      | Hard, bright crash cymbal with a long wash                              |
-| `downlifter` | Falling noise sweep and sub drop over 1.5 s                             |
-| `gong`       | Gong around 104 Hz whose upper modes bloom after the strike; rings 4 s  |
-| `hatClosed`  | Closed hi-hat tick                                                      |
-| `hatOpen`    | Open hi-hat ringing about half a second                                 |
-| `hatPedal`   | Hi-hat closed with the foot: a short "chick"                            |
-| `heartbeat`  | A soft, low heartbeat thud                                              |
-| `hoover`     | Sustained rave lead that dives into the note from a fifth above         |
-| `punchKick`  | Electronic kick: a fast pitch drop into a 52 Hz body, a click and drive |
-| `reese`      | Sustained bass of two sawtooths phasing slowly                          |
-| `riser`      | Noise sweep that builds for 2 s and peaks at its end                    |
-| `sawBass`    | Driven two-sawtooth bass with a sub                                     |
-| `sawPad`     | Sustained dark sawtooth pad with a slow swell                           |
-| `scratch`    | A vinyl scratch: a sung vowel dragged back and forth                    |
-| `snare`      | Snare: a tuned head around 190 Hz under a bright noise crack            |
-| `stab`       | Short chord stab through a fast filter                                  |
-| `supersaw`   | Sustained lead of seven detuned sawtooths                               |
-| `synthTom`   | Synth tom that drops into its note; `rootNote` 45                       |
-| `woodblock`  | Hollow, dry woodblock; `rootNote` 81                                    |
+| Instrument        | Sound                                                                              |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `acid`            | Resonant sawtooth line note whose filter snaps open and shut                       |
+| `acidAccent`      | The accented acid note: wider, faster filter and more resonance                    |
+| `anvil`           | Ringing struck steel; `rootNote` 84                                                |
+| `breakSnare`      | Higher, shorter snare for chopped breakbeats                                       |
+| `clockTick`       | A clock's bright tick: a metal click over a wooden knock                           |
+| `clockTock`       | The lower, rounder half of the tick-tock pair                                      |
+| `concertBassDrum` | Concert bass drum: a deep, soft-beater boom with a long skin ring                  |
+| `crash`           | Hard, bright crash cymbal with a long wash                                         |
+| `downlifter`      | Falling noise sweep and sub drop over 1.5 s                                        |
+| `gong`            | Gong around 104 Hz whose upper modes bloom after the strike; rings 4 s             |
+| `hatClosed`       | Closed hi-hat tick                                                                 |
+| `hatOpen`         | Open hi-hat ringing about half a second                                            |
+| `hatPedal`        | Hi-hat closed with the foot: a short "chick"                                       |
+| `heartbeat`       | A soft, low heartbeat thud                                                         |
+| `hoover`          | Sustained rave lead that dives into the note from a fifth above; 2.5 s loop        |
+| `punchKick`       | Electronic kick: a fast pitch drop into a 52 Hz body, a click and drive            |
+| `reese`           | Sustained bass of two sawtooths phasing slowly; the loop holds four phasing cycles |
+| `riser`           | Noise sweep that builds for 2 s and peaks at its end                               |
+| `sawBass`         | Driven two-sawtooth bass with a sub                                                |
+| `sawPad`          | Sustained dark sawtooth pad with a slow swell                                      |
+| `scratch`         | A vinyl scratch: a sung vowel dragged back and forth                               |
+| `snare`           | Snare: a tuned head around 190 Hz under a bright noise crack                       |
+| `stab`            | Short chord stab through a fast filter                                             |
+| `supersaw`        | Sustained lead of seven detuned sawtooths                                          |
+| `synthTom`        | Synth tom that drops into its note within 30 ms; `rootNote` 45                     |
+| `woodblock`       | Hollow, dry woodblock; `rootNote` 81                                               |
 
 The sustained voices and the bass, acid and stab notes follow `frequency`;
 the drums and effects ignore it. A small kit, played through the cue
@@ -768,7 +768,9 @@ import { SynthCuePlayerKey } from "@yagejs-addons/synth";
 
 const cues = this.use(SynthCuePlayerKey);
 cues.play("kick");
-cues.stop("openHat", 0.02); // the closed hat chokes the open one
+cues.play("openHat"); // rings for about half a second
+// On the next beat, the closed hat chokes the open one:
+cues.stop("openHat", 0.02);
 cues.play("hat", { pan: 0.2 });
 ```
 

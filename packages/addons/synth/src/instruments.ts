@@ -27,10 +27,10 @@ import { whiteNoise } from "./instruments/whiteNoise.js";
 import { acid } from "./instruments/acid.js";
 import { acidAccent } from "./instruments/acidAccent.js";
 import { anvil } from "./instruments/anvil.js";
-import { bigDrum } from "./instruments/bigDrum.js";
 import { breakSnare } from "./instruments/breakSnare.js";
 import { clockTick } from "./instruments/clockTick.js";
 import { clockTock } from "./instruments/clockTock.js";
+import { concertBassDrum } from "./instruments/concertBassDrum.js";
 import { crash } from "./instruments/crash.js";
 import { downlifter } from "./instruments/downlifter.js";
 import { gong } from "./instruments/gong.js";
@@ -83,10 +83,10 @@ export {
   acid,
   acidAccent,
   anvil,
-  bigDrum,
   breakSnare,
   clockTick,
   clockTock,
+  concertBassDrum,
   crash,
   downlifter,
   gong,
@@ -139,10 +139,10 @@ export const synthInstruments = {
   acid,
   acidAccent,
   anvil,
-  bigDrum,
   breakSnare,
   clockTick,
   clockTock,
+  concertBassDrum,
   crash,
   downlifter,
   gong,

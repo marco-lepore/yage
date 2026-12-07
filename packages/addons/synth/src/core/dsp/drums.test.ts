@@ -10,7 +10,7 @@ import {
   ANVIL_ROOT,
   WOODBLOCK_ROOT,
   renderAnvil,
-  renderBigDrum,
+  renderConcertBassDrum,
   renderBreakSnare,
   renderClockTick,
   renderClockTock,
@@ -33,7 +33,7 @@ describe("percussion", () => {
   const cases: [string, (sr: number, seed: number) => Float32Array, number][] =
     [
       ["anvil", renderAnvil, 1.4],
-      ["big drum", renderBigDrum, 1.2],
+      ["concert bass drum", renderConcertBassDrum, 1.2],
       ["break snare", renderBreakSnare, 0.25],
       ["clock tick", renderClockTick, 0.09],
       ["clock tock", renderClockTock, 0.09],
@@ -133,9 +133,11 @@ describe("percussion", () => {
     );
   });
 
-  it("keeps the heartbeat low and the big drum deep", () => {
+  it("keeps the heartbeat low and the concert bass drum deep", () => {
     expect(spectralCentroid(renderHeartbeat(SR, 1), SR)).toBeLessThan(300);
-    expect(spectralCentroid(renderBigDrum(SR, 1), SR)).toBeLessThan(400);
+    expect(spectralCentroid(renderConcertBassDrum(SR, 1), SR)).toBeLessThan(
+      400,
+    );
   });
 
   it("keeps the clock dry and short, the tock lower than the tick", () => {

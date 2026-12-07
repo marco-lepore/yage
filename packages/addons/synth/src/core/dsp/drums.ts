@@ -1,7 +1,7 @@
 /**
  * Seeded percussion renderers: kick, snares, brushes, rim, shaker, clap,
- * toms and a big drum, hi-hats, ride, cymbal and crash, woodblock, anvil,
- * gong, heartbeat and a clock's tick and tock.
+ * toms and a concert bass drum, hi-hats, ride, cymbal and crash, woodblock,
+ * anvil, gong, heartbeat and a clock's tick and tock.
  */
 import { biquad, onePoleLP, svf } from "./filters.js";
 import { addThump } from "./fx.js";
@@ -9,9 +9,6 @@ import { renderModal } from "./mallet.js";
 import { whiteNoise } from "./noise.js";
 import { seededRandom } from "../random.js";
 import {
-  dcBlock,
-  fadeOut,
-  limit,
   normalize,
   polyBlep,
   samples,
@@ -21,6 +18,8 @@ import {
   requireFinite,
   requireNonNegative,
   requirePositive,
+  finishSample,
+  midiFrequency,
 } from "./util.js";
 
 /** MIDI pitch the low tom sounds at; `tom` registers it as its root note. */
@@ -29,16 +28,6 @@ export const LOW_TOM_ROOT = 43;
 export const WOODBLOCK_ROOT = 81;
 /** MIDI pitch the anvil sounds at (C6). */
 export const ANVIL_ROOT = 84;
-
-function midiHz(note: number): number {
-  return 440 * Math.pow(2, (note - 69) / 12);
-}
-
-function finish(out: Float32Array, sr: number, tail = 0.02): Float32Array {
-  dcBlock(out, sr);
-  fadeOut(out, samples(tail, sr));
-  return limit(normalize(out, 0.9));
-}
 
 function decayingNoise(
   n: number,
@@ -138,7 +127,7 @@ export function renderKick(sr: number, seed: number): Float32Array {
   biquad(click, "lowpass", 2600, 0.7, sr);
   for (let i = 0; i < click.length; i++) out[i] = out[i]! + click[i]! * 0.35;
   saturate(out, 1.4);
-  return finish(out, sr, 0.05);
+  return finishSample(out, sr, 0.05);
 }
 
 /** Brush tap on a snare: soft wire hiss over a faint drum-head tone. `ghost` is shorter and darker. */
@@ -171,7 +160,7 @@ export function renderBrushTap(
   });
   for (let i = 0; i < n; i++)
     out[i] = out[i]! + hiss[i]! * 1.2 + wires[i]! * 0.5;
-  return finish(out, sr, 0.03);
+  return finishSample(out, sr, 0.03);
 }
 
 /** Brush swirl: a circular sweep across the head (swells then fades). */
@@ -188,7 +177,7 @@ export function renderBrushSwish(sr: number, seed: number): Float32Array {
     const bristle = 0.8 + 0.2 * sinCycles(7 * t);
     out[i] = out[i]! * env * bristle;
   }
-  return finish(out, sr, 0.03);
+  return finishSample(out, sr, 0.03);
 }
 
 /** Cross-stick rim click: a woody knock and a bright rim ping. */
@@ -211,7 +200,7 @@ export function renderRim(sr: number, seed: number): Float32Array {
     },
     sr,
   );
-  return finish(out, sr, 0.01);
+  return finishSample(out, sr, 0.01);
 }
 
 /** Egg shaker: grainy high noise with a short roll-in. */
@@ -231,7 +220,7 @@ export function renderShaker(sr: number, seed: number): Float32Array {
   }
   biquad(out, "highpass", 4500, 0.7, sr);
   biquad(out, "peaking", 7500, 1, sr, 3);
-  return finish(out, sr, 0.01);
+  return finishSample(out, sr, 0.01);
 }
 
 /** Hand clap: a few players (each 3 quick bursts then a short tail). */
@@ -264,13 +253,13 @@ export function renderClap(sr: number, seed: number): Float32Array {
       out[i] = out[i]! + layer[i]! * (p === 0 ? 1 : 0.7);
   }
   biquad(out, "highpass", 500, 0.7, sr);
-  return finish(out, sr, 0.03);
+  return finishSample(out, sr, 0.03);
 }
 
 /** Tuned low tom (rendered at LOW_TOM_ROOT): membrane modes with a small pitch drop and a stick click. */
 export function renderLowTom(sr: number, seed: number): Float32Array {
   const out = membrane(sr, seed, {
-    freq: 440 * Math.pow(2, (LOW_TOM_ROOT - 69) / 12),
+    freq: midiFrequency(LOW_TOM_ROOT),
     seconds: 0.7,
     t60: [0.55, 0.25, 0.14],
     bend: 0.22,
@@ -281,7 +270,7 @@ export function renderLowTom(sr: number, seed: number): Float32Array {
     stickLength: 0.02,
     stickT60: 0.015,
   });
-  return finish(out, sr, 0.05);
+  return finishSample(out, sr, 0.05);
 }
 
 /** Options for `renderMetal`. The optional levels default to the cymbal's mix. */
@@ -364,7 +353,7 @@ export function renderCymbal(
   const out = renderMetal({ duration, t60, frequencyScale: 1.7, seed }, sr);
   biquad(out, "highpass", 5200, 0.7, sr);
   biquad(out, "peaking", 9000, 0.8, sr, 3);
-  return finish(out, sr, 0.1);
+  return finishSample(out, sr, 0.1);
 }
 
 /**
@@ -408,7 +397,7 @@ export function renderRide(
   const out = new Float32Array(wash.length);
   for (let i = 0; i < out.length; i++)
     out[i] = 0.55 * wash[i]! + 0.6 * ping[i]!;
-  return finish(out, sr, 0.15);
+  return finishSample(out, sr, 0.15);
 }
 
 /** A soft, low "lub": a dropping sine and a dark thud, low-passed. */
@@ -428,7 +417,7 @@ export function renderHeartbeat(sr: number, seed: number): Float32Array {
   onePoleLP(thud, 300, sr);
   for (let i = 0; i < thud.length; i++) out[i] = out[i]! + thud[i]! * 0.6;
   biquad(out, "lowpass", 380, 0.7, sr);
-  return finish(out, sr, 0.05);
+  return finishSample(out, sr, 0.05);
 }
 
 /**
@@ -475,7 +464,7 @@ function snareVoice(
     d *= nk;
   }
   saturate(out, 1.6);
-  return finish(out, sr, 0.02);
+  return finishSample(out, sr, 0.02);
 }
 
 /** Tight snare: a tuned body around 190 Hz under a bright crack. */
@@ -516,7 +505,7 @@ export function renderHatClosed(sr: number, seed: number): Float32Array {
   const out = hatMetal(sr, seed, 0.09, 0.055, 1.6, 0.35);
   biquad(out, "highpass", Math.min(7000, sr * 0.4), 0.7, sr);
   biquad(out, "peaking", Math.min(10000, sr * 0.42), 1, sr, 3);
-  return finish(out, sr, 0.008);
+  return finishSample(out, sr, 0.008);
 }
 
 /** Open hi-hat: the same metal ringing for about half a second. */
@@ -525,7 +514,7 @@ export function renderHatOpen(sr: number, seed: number): Float32Array {
   const out = hatMetal(sr, seed, t60 * 1.15, t60, 1.6, 0.4);
   biquad(out, "highpass", Math.min(6500, sr * 0.4), 0.7, sr);
   biquad(out, "peaking", Math.min(9500, sr * 0.42), 0.9, sr, 3);
-  return finish(out, sr, 0.04);
+  return finishSample(out, sr, 0.04);
 }
 
 /** The hi-hat closed with the foot: a short, tight "chick" and a puff of air. */
@@ -541,7 +530,7 @@ export function renderHatPedal(sr: number, seed: number): Float32Array {
   biquad(air, "bandpass", 2600, 0.9, sr);
   normalize(air, 1);
   for (let i = 0; i < out.length; i++) out[i] = out[i]! + 0.25 * air[i]!;
-  return finish(out, sr, 0.02);
+  return finishSample(out, sr, 0.02);
 }
 
 /** Crash: a hard, bright splash of metal and noise with body from 3 kHz and a long wash. */
@@ -556,11 +545,11 @@ export function renderCrash(sr: number, seed: number): Float32Array {
   biquad(out, "highpass", 2800, 0.7, sr);
   biquad(out, "peaking", Math.min(5500, sr * 0.42), 0.8, sr, 3);
   biquad(out, "lowpass", Math.min(14000, sr * 0.45), 0.7, sr);
-  return finish(out, sr, 0.15);
+  return finishSample(out, sr, 0.15);
 }
 
-/** Big drum: a deep, soft-beater boom with a long skin ring. */
-export function renderBigDrum(sr: number, seed: number): Float32Array {
+/** Concert bass drum: a deep, soft-beater boom with a long skin ring. */
+export function renderConcertBassDrum(sr: number, seed: number): Float32Array {
   const rng = seededRandom(seed);
   const out = membrane(sr, seed, {
     freq: 68 * (1 + 0.03 * (rng() - 0.5)),
@@ -572,7 +561,7 @@ export function renderBigDrum(sr: number, seed: number): Float32Array {
     drive: 1.3,
   });
   biquad(out, "lowpass", 2200, 0.7, sr);
-  return finish(out, sr, 0.1);
+  return finishSample(out, sr, 0.1);
 }
 
 /**
@@ -583,7 +572,7 @@ export function renderWoodblock(sr: number, seed: number): Float32Array {
   const rng = seededRandom(seed);
   const out = renderModal(
     {
-      frequency: midiHz(WOODBLOCK_ROOT) * (1 + 0.012 * (rng() - 0.5)),
+      frequency: midiFrequency(WOODBLOCK_ROOT) * (1 + 0.012 * (rng() - 0.5)),
       duration: 0.2,
       partials: [
         { ratio: 1, amp: 1, t60: 0.075 },
@@ -600,12 +589,12 @@ export function renderWoodblock(sr: number, seed: number): Float32Array {
     sr,
   );
   biquad(out, "highpass", 300, 0.7, sr);
-  return finish(out, sr, 0.015);
+  return finishSample(out, sr, 0.015);
 }
 
 /** Anvil (rendered at ANVIL_ROOT): bright, ringing steel struck hard. */
 export function renderAnvil(sr: number, seed: number): Float32Array {
-  const frequency = midiHz(ANVIL_ROOT);
+  const frequency = midiFrequency(ANVIL_ROOT);
   const t60 = 1.1;
   const out = renderModal(
     {
@@ -629,7 +618,7 @@ export function renderAnvil(sr: number, seed: number): Float32Array {
     sr,
   );
   biquad(out, "highpass", frequency * 0.5, 0.7, sr);
-  return finish(out, sr, 0.1);
+  return finishSample(out, sr, 0.1);
 }
 
 /** A clock's escapement: a small, dry metal click over the case's wooden knock. */
@@ -675,7 +664,7 @@ function escapement(sr: number, seed: number, tock: boolean): Float32Array {
   for (let i = 0; i < out.length; i++)
     out[i] = 0.7 * click[i]! + knockGain * knock[i]!;
   biquad(out, "highpass", 300, 0.7, sr);
-  return finish(out, sr, 0.01);
+  return finishSample(out, sr, 0.01);
 }
 
 /** A clock's tick: the higher, brighter half of the pair. */
@@ -760,5 +749,5 @@ export function renderGong(sr: number, seed: number): Float32Array {
   for (let i = 0; i < puff.length; i++) out[i] = out[i]! + puff[i]! * 0.8;
   biquad(out, "highpass", 45, 0.7, sr);
   biquad(out, "lowpass", 6000, 0.7, sr);
-  return finish(out, sr, 0.4);
+  return finishSample(out, sr, 0.4);
 }

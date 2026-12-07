@@ -6,9 +6,12 @@ import {
   estimatePitch,
   midiToHz,
   rms,
+  toneMagnitude,
 } from "./analysis.testing.js";
 import type { SynthRenderLoop } from "../result.js";
 import {
+  HOOVER_PWM_RATE,
+  SAW_PAD_PWM_RATE,
   renderAcid,
   renderAcidAccent,
   renderHoover,
@@ -135,30 +138,36 @@ describe("subtractive voices", () => {
     render: (f: number, sr: number, seed: number) => SynthRenderLoop;
     midis: number[];
     tolerance: number;
+    /** Seconds of the seam's cross-fade. */
+    crossfade: number;
   }[] = [
     {
       name: "reese",
       render: renderReese,
       midis: [28, 33, 38, 45],
       tolerance: 20,
+      crossfade: 0.08,
     },
     {
       name: "supersaw",
       render: renderSupersaw,
       midis: [60, 67, 74, 81],
       tolerance: 25,
+      crossfade: 0.25,
     },
     {
       name: "saw pad",
       render: renderSawPad,
       midis: [45, 52, 60, 69],
       tolerance: 25,
+      crossfade: 0.25,
     },
     {
       name: "hoover",
       render: renderHoover,
       midis: [48, 55, 62, 69],
       tolerance: 30,
+      crossfade: 0.25,
     },
   ];
   for (const c of sustained) {
@@ -173,15 +182,50 @@ describe("subtractive voices", () => {
         expect(r.loopEnd).toBeLessThanOrEqual(data.length);
         const level = rms(data, r.loopStart, r.loopEnd);
         expect(level).toBeGreaterThan(0.08);
-        const jump = Math.abs(data[r.loopEnd - 1]! - data[r.loopStart]!);
-        const typicalStep = (level * 2 * Math.PI * midiToHz(midi) * 3) / SR;
-        expect(jump).toBeLessThan(Math.max(0.12, typicalStep * 4));
+        // No hole or bump where the loop's end is cross-faded into its start.
+        const fade = Math.round(c.crossfade * SR);
+        const seam = rms(data, r.loopEnd - fade, r.loopEnd);
+        const rest = rms(data, r.loopStart, r.loopEnd - fade);
+        expect(seam / rest).toBeGreaterThan(0.8);
+        expect(seam / rest).toBeLessThan(1.25);
         expect(
           Math.abs(pitchCents(data, midi, r.loopStart / SR + 0.05, 8192)),
         ).toBeLessThan(c.tolerance);
       }
     });
   }
+
+  it("closes the reese loop on whole cycles of its sub, so the sub holds its level at the seam", () => {
+    for (const midi of [33, 38, 45, 52]) {
+      const f = midiToHz(midi);
+      const r = renderReese(f, SR, midi);
+      // The sub sounds an octave down: a whole number of its cycles is an
+      // even number of periods of the note.
+      const periods = ((r.loopEnd - r.loopStart) * f) / SR;
+      expect(Math.abs(periods - 2 * Math.round(periods / 2))).toBeLessThan(
+        0.02,
+      );
+      const fade = Math.round(0.08 * SR);
+      const sub = (start: number): number =>
+        toneMagnitude(r.samples, SR, f / 2, start, fade);
+      const neighbours = Math.sqrt(
+        sub(r.loopEnd - 2 * fade) * sub(r.loopStart),
+      );
+      const db = 20 * Math.log10(sub(r.loopEnd - fade) / neighbours);
+      expect(Math.abs(db)).toBeLessThan(0.5);
+    }
+  });
+
+  it("closes the pulse-width sweep inside the loop of the pad and the hoover", () => {
+    for (const [render, rate] of [
+      [renderSawPad, SAW_PAD_PWM_RATE],
+      [renderHoover, HOOVER_PWM_RATE],
+    ] as const) {
+      const r = render(midiToHz(57), SR, 1);
+      const cycles = (rate * (r.loopEnd - r.loopStart)) / SR;
+      expect(Math.abs(cycles - Math.round(cycles))).toBeLessThan(1e-3);
+    }
+  });
 
   it("phases the reese: its level beats slowly across the loop", () => {
     const r = renderReese(midiToHz(33), SR, 1);

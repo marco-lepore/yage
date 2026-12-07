@@ -81,8 +81,3 @@ export function checkKeymap(
       `${method}: variants must be an integer of at least 1, got ${variants}.`,
     );
 }
-
-/** @internal Frequency in Hz of a MIDI note (A4 = 440 Hz = 69). */
-export function midiFrequency(note: number): number {
-  return 440 * 2 ** ((note - 69) / 12);
-}

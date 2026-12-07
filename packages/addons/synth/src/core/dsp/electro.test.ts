@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   allFinite,
+  centsBetween,
   energyAbove,
+  estimatePitch,
   midiToHz,
   rms,
   spectralCentroid,
@@ -84,6 +86,21 @@ describe("electronic kit", () => {
     expect(spectralCentroid(t, SR, 0, 2048)).toBeGreaterThan(
       spectralCentroid(t, SR, settled, settled + 4096),
     );
+  });
+
+  it("lands the synth tom on its root while it is still loud", () => {
+    const f = midiToHz(SYNTH_TOM_ROOT);
+    for (const seed of [1, 2, 3]) {
+      const t = renderSynthTom(SR, seed);
+      for (const [at, tolerance] of [
+        [0.03, 50],
+        [0.06, 20],
+      ] as const) {
+        const start = Math.round(at * SR);
+        const pitch = estimatePitch(t, SR, f / 1.6, f * 1.6, start, 2048);
+        expect(Math.abs(centsBetween(pitch, f))).toBeLessThan(tolerance);
+      }
+    }
   });
 
   it("scratches in strokes: the level drops between them", () => {

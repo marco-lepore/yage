@@ -3,7 +3,8 @@
  * drop and a click, a synth tom built the same way, a vinyl scratch, a noise
  * riser that peaks at its end and a downlifter with a sub drop.
  */
-import { biquad, svf } from "./filters.js";
+import { biquad } from "./filters.js";
+import { addNoise, addThump } from "./fx.js";
 import { crackle, whiteNoise } from "./noise.js";
 import { seededRandom } from "../random.js";
 import {
@@ -16,24 +17,12 @@ import {
   samples,
   saturate,
   sinCycles,
-  t60Coef,
+  finishSample,
+  midiFrequency,
 } from "./util.js";
 
 /** MIDI pitch the synth tom sounds at; `synthTom` registers it as its root note. */
 export const SYNTH_TOM_ROOT = 45;
-
-function finish(out: Float32Array, sr: number, tail = 0.01): Float32Array {
-  dcBlock(out, sr);
-  fadeOut(out, samples(tail, sr));
-  return limit(normalize(out, 0.9));
-}
-
-/** Fades the last 4 ms to silence, so a sound that peaks at its end cuts cleanly. */
-function fadeEnd(out: Float32Array, sr: number): void {
-  const tail = Math.min(out.length, samples(0.004, sr));
-  for (let i = 0; i < tail; i++)
-    out[out.length - 1 - i] = out[out.length - 1 - i]! * (i / tail);
-}
 
 interface PunchOptions {
   /** Start of the pitch drop in Hz: the punch. */
@@ -54,20 +43,15 @@ function punchVoice(sr: number, seed: number, o: PunchOptions): Float32Array {
   const rng = seededRandom(seed);
   const n = samples(o.seconds, sr);
   const out = new Float32Array(n);
-  const sweepK = Math.exp(-1 / (o.sweep * sr));
-  const decayK = t60Coef(o.t60 * (1 + 0.04 * (rng() - 0.5)), sr);
-  const attackN = Math.max(1, 0.0006 * sr);
-  let sweep = 1;
-  let decay = 1;
-  let phase = 0;
-  for (let i = 0; i < n; i++) {
-    const f = o.to + (o.from - o.to) * sweep;
-    out[i] = (i < attackN ? i / attackN : 1) * decay * sinCycles(phase);
-    phase += f / sr;
-    phase -= Math.floor(phase);
-    sweep *= sweepK;
-    decay *= decayK;
-  }
+  addThump(out, sr, {
+    at: 0,
+    frequency: o.from,
+    glideTo: o.to,
+    sweep: o.sweep,
+    t60: o.t60 * (1 + 0.04 * (rng() - 0.5)),
+    gain: 1,
+    attack: 0.0006,
+  });
   // The click: 3 ms of bright noise and a blip at 3 kHz (or under the band limit).
   const clickN = Math.min(n, samples(0.003, sr));
   const noise = whiteNoise(clickN, seed + 1);
@@ -80,7 +64,7 @@ function punchVoice(sr: number, seed: number, o: PunchOptions): Float32Array {
       out[i]! + o.click * e * (noise[i]! + 0.6 * sinCycles((i * blip) / sr));
   }
   saturate(out, o.drive);
-  return finish(out, sr, 0.03);
+  return finishSample(out, sr, 0.03);
 }
 
 /** Punchy electronic kick: drops from 260 Hz to a 52 Hz body, with a click and heavy drive. */
@@ -96,13 +80,16 @@ export function renderPunchKick(sr: number, seed: number): Float32Array {
   });
 }
 
-/** Synth tom (rendered at SYNTH_TOM_ROOT): a sine that drops into its note, a stick click, drive. */
+/**
+ * Synth tom (rendered at SYNTH_TOM_ROOT): a sine that drops into its note
+ * from 60% above within about 30 ms, a stick click, drive.
+ */
 export function renderSynthTom(sr: number, seed: number): Float32Array {
-  const f = 440 * Math.pow(2, (SYNTH_TOM_ROOT - 69) / 12);
+  const f = midiFrequency(SYNTH_TOM_ROOT);
   return punchVoice(sr, seed, {
-    from: f * 2.2,
+    from: f * 1.6,
     to: f,
-    sweep: 0.03,
+    sweep: 0.012,
     t60: 0.42,
     click: 0.25,
     drive: 1.6,
@@ -172,7 +159,7 @@ export function renderScratch(sr: number, seed: number): Float32Array {
   const dust = crackle(n, seed + 5, 30, sr);
   for (let k = 0; k < n; k++) out[k] = out[k]! + 0.05 * dust[k]!;
   biquad(out, "highpass", 200, 0.7, sr);
-  return finish(out, sr, 0.01);
+  return finishSample(out, sr, 0.01);
 }
 
 /**
@@ -184,29 +171,36 @@ export function renderScratch(sr: number, seed: number): Float32Array {
 export function renderRiser(sr: number, seed: number): Float32Array {
   const seconds = 2;
   const from = 300;
-  const n = samples(seconds, sr);
-  const out = whiteNoise(n, seed);
   const top = Math.min(9000, sr * 0.42);
-  svf(
-    out,
-    "band",
-    (t) => from * Math.pow(top / from, Math.min(1, t / seconds)),
-    2.5,
-    sr,
-  );
+  const n = samples(seconds, sr);
+  const out = new Float32Array(n);
+  addNoise(out, sr, seededRandom(seed), {
+    at: 0,
+    duration: seconds,
+    gain: 1,
+    release: 0,
+    filter: {
+      mode: "band",
+      frequency: from,
+      q: 2.5,
+      sweep: (progress) => from * Math.pow(top / from, progress),
+    },
+    shape: (progress) => progress * progress,
+  });
+  // The sawtooth under it, rising with the noise.
   let phase = 0;
   for (let i = 0; i < n; i++) {
     const u = i / n;
-    const f = 110 * Math.pow(2, 1.5 * u);
-    const s = 2 * phase - 1 - polyBlep(phase, f / sr);
-    phase += f / sr;
+    const dt = (110 * Math.pow(2, 1.5 * u)) / sr;
+    out[i] = out[i]! + 0.12 * (2 * phase - 1 - polyBlep(phase, dt)) * u * u * u;
+    phase += dt;
     phase -= Math.floor(phase);
-    out[i] = (out[i]! + 0.12 * s * u) * u * u;
   }
   biquad(out, "highpass", 90, 0.7, sr);
   dcBlock(out, sr);
   fadeIn(out, samples(0.02, sr));
-  fadeEnd(out, sr);
+  // A short fade at the very end, so the cut into the downbeat is clean.
+  fadeOut(out, samples(0.004, sr));
   return limit(normalize(out, 0.9));
 }
 
@@ -217,26 +211,32 @@ export function renderRiser(sr: number, seed: number): Float32Array {
  */
 export function renderDownlifter(sr: number, seed: number): Float32Array {
   const seconds = 1.5;
-  const to = 200;
   const n = samples(seconds, sr);
-  const out = whiteNoise(n, seed);
-  const top = Math.min(8000, sr * 0.42);
-  svf(
-    out,
-    "band",
-    (t) => top * Math.pow(to / top, Math.min(1, t / seconds)),
-    1.8,
-    sr,
-  );
+  const out = new Float32Array(n);
+  const fade = (progress: number): number => Math.pow(1 - progress, 1.5);
+  addNoise(out, sr, seededRandom(seed), {
+    at: 0,
+    duration: seconds,
+    gain: 0.6,
+    attack: 0.01,
+    release: 0,
+    filter: {
+      mode: "band",
+      frequency: Math.min(8000, sr * 0.42),
+      sweepTo: 200,
+      q: 1.8,
+    },
+    shape: fade,
+  });
+  // The sub drop on top, under the same fade.
   const attackN = 0.01 * sr;
   let phase = 0;
   for (let i = 0; i < n; i++) {
     const u = i / n;
-    const env = Math.min(1, i / attackN) * Math.pow(1 - u, 1.5);
-    const f = 38 + 102 * Math.exp(-u * 5);
-    out[i] = (0.6 * out[i]! + 0.7 * sinCycles(phase)) * env;
-    phase += f / sr;
+    out[i] =
+      out[i]! + 0.7 * sinCycles(phase) * Math.min(1, i / attackN) * fade(u);
+    phase += (38 + 102 * Math.exp(-u * 5)) / sr;
     phase -= Math.floor(phase);
   }
-  return finish(out, sr, 0.05);
+  return finishSample(out, sr, 0.05);
 }
