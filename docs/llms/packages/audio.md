@@ -635,7 +635,9 @@ not create an audio context or timer.
 `@yagejs/audio/testing` (ESM only) runs a real `AudioManager` in Node, where
 there is no Web Audio. `FakeAudioContext` records what the manager asks of its
 nodes; it checks scheduling and wiring, not sound. Exports: `FakeAudioContext`,
-`fakeBuffer(duration = 2)`, and the node doubles `FakeNode`, `FakeParam`,
+`fakeBuffer(duration = 2)` (mono 44.1 kHz), `FakeAudioBuffer({ numberOfChannels?,
+length, sampleRate })` (stub it as the global `AudioBuffer` for code that builds
+buffers; `asBuffer()` types it), and the node doubles `FakeNode`, `FakeParam`,
 `FakeSource`, `FakeBiquad`, `FakeCompressor`, `FakeConvolver`.
 
 ```ts yage-context="vitest"

@@ -23,6 +23,7 @@ import { cymbal } from "./instruments/cymbal.js";
 import { tom } from "./instruments/tom.js";
 import { pinkNoise } from "./instruments/pinkNoise.js";
 import { brownNoise } from "./instruments/brownNoise.js";
+import { whiteNoise } from "./instruments/whiteNoise.js";
 
 // Each definition is a pure constant, so a bundle keeps only the instruments
 // it imports by name. `scripts/check-bundles.mjs` asserts this after build.
@@ -52,6 +53,7 @@ export {
   tom,
   pinkNoise,
   brownNoise,
+  whiteNoise,
 };
 
 /** Full built-in catalogue for authoring tools and complete-bank previews. */
@@ -81,4 +83,5 @@ export const synthInstruments = {
   tom,
   pinkNoise,
   brownNoise,
+  whiteNoise,
 };

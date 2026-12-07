@@ -365,6 +365,10 @@ describe("door sound", () => {
 });
 ```
 
+For code that builds its own buffers, `FakeAudioBuffer` stands in for
+`AudioBuffer` with any number of channels: stub it with
+`vi.stubGlobal("AudioBuffer", FakeAudioBuffer)`.
+
 The test owns the clock: set `context.currentTime` to move it. Each source
 records its `startTime`, `offset` and `stopTime`, and `end()` finishes it as
 the browser would when the sound runs out.

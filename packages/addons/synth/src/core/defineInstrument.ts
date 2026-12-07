@@ -2,15 +2,14 @@ import type {
   SynthInstrumentDefinition,
   SynthInstrumentOptions,
 } from "./instruments.js";
+import {
+  checkRenderResult,
+  checkSampleRate,
+  checkSeed,
+  type SynthRenderResult,
+} from "./result.js";
 
-/** Mono samples with a sustain loop, in sample indices. */
-export interface SynthRenderLoop {
-  readonly samples: Float32Array;
-  readonly loopStart: number;
-  readonly loopEnd: number;
-}
-/** What an instrument's render function returns: mono samples, optionally with a sustain loop. */
-export type SynthRenderResult = Float32Array | SynthRenderLoop;
+export type { SynthRenderLoop, SynthRenderResult } from "./result.js";
 
 /**
  * Make an instrument from a render function. The function receives the
@@ -54,14 +53,7 @@ export function defineInstrument<Name extends string>(
       instrument: name,
     }),
     render(options: SynthInstrumentOptions = {}, sampleRate = 44100) {
-      if (
-        !Number.isFinite(sampleRate) ||
-        sampleRate < 8000 ||
-        sampleRate > 96000
-      )
-        throw new Error(
-          `renderSynthInstrument: sampleRate must be 8000..96000, got ${sampleRate}.`,
-        );
+      checkSampleRate("renderSynthInstrument", sampleRate);
       const frequency = options.frequency ?? 261.625565;
       if (
         !Number.isFinite(frequency) ||
@@ -72,33 +64,17 @@ export function defineInstrument<Name extends string>(
           `renderSynthInstrument: frequency must be 20..min(4000, sampleRate/4), got ${frequency}.`,
         );
       const seed = options.seed ?? 1;
-      if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
-        throw new Error(
-          `renderSynthInstrument: seed must be uint32, got ${seed}.`,
-        );
+      checkSeed("renderSynthInstrument", seed);
       const volume = options.volume ?? 0.3;
       if (!Number.isFinite(volume) || volume < 0 || volume > 1)
         throw new Error(
           `renderSynthInstrument: volume must be 0..1, got ${volume}.`,
         );
 
-      const result = render(frequency, sampleRate, seed);
-      const samples = result instanceof Float32Array ? result : result.samples;
-      if (samples.length < 1)
-        throw new Error(`Instrument "${name}": render returned no samples.`);
-      if (
-        !(result instanceof Float32Array) &&
-        !(
-          Number.isInteger(result.loopStart) &&
-          Number.isInteger(result.loopEnd) &&
-          result.loopStart >= 0 &&
-          result.loopStart < result.loopEnd &&
-          result.loopEnd <= samples.length
-        )
-      )
-        throw new Error(
-          `Instrument "${name}": render returned loop ${result.loopStart}..${result.loopEnd}; expected sample indices with 0 <= loopStart < loopEnd <= ${samples.length}.`,
-        );
+      const { samples, loop } = checkRenderResult(
+        `Instrument "${name}"`,
+        render(frequency, sampleRate, seed),
+      );
       for (let i = 0; i < samples.length; i++)
         samples[i] = samples[i]! * volume;
       const rootNote = pitched ? midiNote(frequency) : fixedRoot;
@@ -106,11 +82,11 @@ export function defineInstrument<Name extends string>(
         samples,
         sampleRate,
         ...(rootNote === undefined ? {} : { rootNote }),
-        ...(result instanceof Float32Array
+        ...(loop === undefined
           ? {}
           : {
-              loopStart: result.loopStart / sampleRate,
-              loopEnd: result.loopEnd / sampleRate,
+              loopStart: loop.start / sampleRate,
+              loopEnd: loop.end / sampleRate,
             }),
       };
     },

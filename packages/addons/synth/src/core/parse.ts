@@ -1,4 +1,5 @@
 import type { SynthBankNames, SynthInstrumentBank } from "./instruments.js";
+import type { SynthRecipeBank, SynthRecipeNames } from "./recipes.js";
 import type { SynthSound } from "./types.js";
 
 type Fields = Readonly<Record<string, (value: unknown, path: string) => void>>;
@@ -74,11 +75,17 @@ const patch: Fields = {
 
 /**
  * Parse portable sound data. An instrument descriptor must name a definition
- * in `instruments`. Limits keep an individual preview bounded.
+ * in `instruments`, and a recipe descriptor one in `recipes`. Limits keep an
+ * individual preview bounded.
  */
 export function parseSynthSound<
   Bank extends SynthInstrumentBank = SynthInstrumentBank,
->(value: unknown, instruments?: Bank): SynthSound<SynthBankNames<Bank>> {
+  Recipes extends SynthRecipeBank = SynthRecipeBank,
+>(
+  value: unknown,
+  instruments?: Bank,
+  recipes?: Recipes,
+): SynthSound<SynthBankNames<Bank>, SynthRecipeNames<Recipes>> {
   const path = "parseSynthSound";
   if (Array.isArray(value)) {
     if (!value.length || value.length > 32)
@@ -97,6 +104,27 @@ export function parseSynthSound<
       },
       path,
       ["instrument"],
+    );
+  } else if (value && typeof value === "object" && "recipe" in value) {
+    object(
+      value,
+      {
+        recipe: choice(
+          Object.values(recipes ?? {}).map((definition) => definition.name),
+        ),
+        seed,
+        step: (v, p) => {
+          number(0, 255)(v, p);
+          if (!Number.isInteger(v))
+            throw new Error(`${p}: expected an integer.`);
+        },
+        family: (v, p) => {
+          if (typeof v !== "string" || !v.length || v.length > 64)
+            throw new Error(`${p}: expected a string of 1..64 characters.`);
+        },
+      },
+      path,
+      ["recipe"],
     );
   } else if (value && typeof value === "object" && "notes" in value) {
     object(
@@ -140,5 +168,8 @@ export function parseSynthSound<
     if (duration > 60)
       throw new Error(`${path}: jingles must fit within 60 seconds.`);
   } else object(value, patch, path);
-  return structuredClone(value) as SynthSound<SynthBankNames<Bank>>;
+  return structuredClone(value) as SynthSound<
+    SynthBankNames<Bank>,
+    SynthRecipeNames<Recipes>
+  >;
 }

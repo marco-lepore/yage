@@ -5,6 +5,12 @@ import type {
 } from "./instruments.js";
 import { seededRandom } from "./random.js";
 import { renderSynthInstrument } from "./instruments.js";
+import {
+  renderSynthRecipe,
+  type SynthRecipeBank,
+  type SynthRecipeNames,
+  type SynthRecipeSound,
+} from "./recipes.js";
 import type {
   SynthFilter,
   SynthJingle,
@@ -176,16 +182,20 @@ export function renderSynthJingle(
   return mix(parts, timeline);
 }
 
-/** Render a patch, layered patches, a jingle, or a supplied instrument. */
+/** Render a patch, layered patches, a jingle, or a supplied instrument or recipe. */
 export function renderSynthSound<
   Bank extends SynthInstrumentBank = SynthInstrumentBank,
+  Recipes extends SynthRecipeBank = SynthRecipeBank,
 >(
-  sound: SynthSound<SynthBankNames<Bank>>,
+  sound: SynthSound<SynthBankNames<Bank>, SynthRecipeNames<Recipes>>,
   sampleRate: number = SYNTH_SAMPLE_RATE,
   instruments?: Bank,
+  recipes?: Recipes,
 ): Float32Array {
   if (isSynthInstrument(sound))
     return renderSynthInstrument(sound, sampleRate, instruments).samples;
+  if (isSynthRecipe(sound))
+    return renderSynthRecipe(sound, sampleRate, recipes).samples;
   if (isPatchStack(sound)) {
     return mix(
       sound.map((patch) => ({
@@ -199,10 +209,17 @@ export function renderSynthSound<
 }
 
 /** @internal True for an instrument descriptor. */
-export function isSynthInstrument<Name extends string>(
-  sound: SynthSound<Name>,
+export function isSynthInstrument<Name extends string, Recipe extends string>(
+  sound: SynthSound<Name, Recipe>,
 ): sound is SynthInstrument<Name> {
   return "instrument" in sound;
+}
+
+/** @internal True for a recipe descriptor. */
+export function isSynthRecipe<Name extends string, Recipe extends string>(
+  sound: SynthSound<Name, Recipe>,
+): sound is SynthRecipeSound<Recipe> {
+  return "recipe" in sound;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { Entity, Transform, Vec2, createRandomService } from "@yagejs/core";
-import type { AssetHandle } from "@yagejs/core";
+import type { AssetHandle, EngineContext } from "@yagejs/core";
 import {
   AudioManagerKey,
   measureAudio,
@@ -12,6 +12,8 @@ import type {
   AudioManager,
   OfflineAudioOptions,
 } from "@yagejs/audio";
+import { SynthPlugin, impulseBuffer } from "@yagejs-addons/synth";
+import { renderReverbImpulse } from "@yagejs-addons/synth/render";
 import type { BaselineScene } from "../cases.js";
 import { CaseProbe } from "../probe.js";
 import type { CaseReading } from "../probe.js";
@@ -64,6 +66,11 @@ function registerTestSignals(): void {
   for (let i = 0; i < response.length; i++)
     response[i] = (data[i]! / 0.8) * Math.exp((-6 * i) / response.length);
   registerSound("baseline/room", impulse);
+  // A generated stereo room at the render's sample rate.
+  registerSound(
+    "baseline/synth-room",
+    impulseBuffer(renderReverbImpulse({ seconds: 0.5 }, RATE, 7)),
+  );
 }
 
 /** Render `plan` offline and measure it from `from` seconds on. */
@@ -150,11 +157,11 @@ async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
     checkpoints: [0.2],
     onCheckpoint: () => loop!.stop(),
   };
-  const room = (send: number): AudioConfig => ({
+  const room = (send: number, impulse = "baseline/room"): AudioConfig => ({
     channels: {
       sfx: { sends: { reverb: send } },
       reverb: {
-        inserts: [{ id: "room", type: "convolver", impulse: "baseline/room" }],
+        inserts: [{ id: "room", type: "convolver", impulse }],
       },
     },
   });
@@ -216,7 +223,55 @@ async function measureMixFeatures(): Promise<Record<string, MixMeasurement>> {
     ),
     burstDry: await measureMix(room(0), burst, 0.4, 0.15),
     burstSent: await measureMix(room(1), burst, 0.4, 0.15),
+    burstSynthRoom: await measureMix(
+      room(1, "baseline/synth-room"),
+      burst,
+      0.4,
+      0.15,
+    ),
   };
+}
+
+/**
+ * The documented reverb path: a `SynthPlugin` impulse entry rendered at the
+ * audio context's rate, loaded into a convolver insert with `setInsert`, and
+ * a burst sent to it. The fixture's engine is already running, so the
+ * plugin installs into its context directly.
+ */
+async function measurePluginRoom(
+  context: EngineContext,
+  audio: AudioManager,
+): Promise<MixMeasurement> {
+  const synth = new SynthPlugin({
+    sounds: {
+      "baseline/plugin-room": { impulse: { seconds: 0.5 }, seed: 7 },
+    },
+  });
+  await synth.install(context);
+  const rate = audio.sampleRate;
+  const buffer = await renderAudio(
+    {
+      duration: 0.4,
+      sampleRate: rate,
+      channels: 1,
+      mix: {
+        channels: {
+          sfx: { sends: { reverb: 1 } },
+          reverb: { inserts: [{ id: "room", type: "convolver" }] },
+        },
+      },
+    },
+    (offline) => {
+      offline.setInsert("reverb", "room", {
+        impulse: "baseline/plugin-room",
+      });
+      offline.play("baseline/noise", { channel: "sfx", stopAt: 0.05 });
+    },
+  );
+  synth.onDestroy();
+  const samples = buffer.getChannelData(0).subarray(Math.round(0.15 * rate));
+  const level = measureAudio([samples], rate);
+  return { peak: level.samplePeak, rms: level.rms, edgeRms: 0 };
 }
 
 /**
@@ -247,16 +302,21 @@ export class AudioProbe extends CaseProbe {
       this.mixDone = true;
       return;
     }
-    measureMixFeatures().then(
-      (mix) => {
-        this.mix = mix;
-        this.mixDone = true;
-      },
-      (error: unknown) => {
-        this.mixFailure = (error as Error).message;
-        this.mixDone = true;
-      },
-    );
+    measureMixFeatures()
+      .then(async (mix) => ({
+        ...mix,
+        pluginRoom: await measurePluginRoom(this.scene.context, this.audio),
+      }))
+      .then(
+        (mix) => {
+          this.mix = mix;
+          this.mixDone = true;
+        },
+        (error: unknown) => {
+          this.mixFailure = (error as Error).message;
+          this.mixDone = true;
+        },
+      );
   }
 
   get settled(): boolean {

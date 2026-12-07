@@ -3,6 +3,7 @@
  * ride and cymbal.
  */
 import { biquad, svf } from "./filters.js";
+import { addThump } from "./fx.js";
 import { renderModal } from "./mallet.js";
 import { whiteNoise } from "./noise.js";
 import { seededRandom } from "../random.js";
@@ -28,35 +29,6 @@ function finish(out: Float32Array, sr: number, tail = 0.02): Float32Array {
   dcBlock(out, sr);
   fadeOut(out, samples(tail, sr));
   return limit(normalize(out, 0.9));
-}
-
-/** Sine with an exponential pitch sweep from f0 to f1 and a decay envelope. */
-function sweptSine(
-  out: Float32Array,
-  sr: number,
-  f0: number,
-  f1: number,
-  sweepTau: number,
-  t60: number,
-  gain: number,
-  attack = 0.001,
-): void {
-  const sweepK = Math.exp(-1 / (sweepTau * sr));
-  const decayK = t60Coef(t60, sr);
-  const attackN = Math.max(1, attack * sr);
-  let sweep = 1;
-  let decay = 1;
-  let phase = 0;
-  for (let i = 0; i < out.length; i++) {
-    const f = f1 + (f0 - f1) * sweep;
-    out[i] =
-      out[i]! +
-      gain * (i < attackN ? i / attackN : 1) * decay * sinCycles(phase);
-    phase += f / sr;
-    if (phase >= 1) phase -= 1;
-    sweep *= sweepK;
-    decay *= decayK;
-  }
 }
 
 function decayingNoise(
@@ -144,16 +116,15 @@ export function renderKick(sr: number, seed: number): Float32Array {
   const rng = seededRandom(seed);
   const n = samples(0.5, sr);
   const out = new Float32Array(n);
-  sweptSine(
-    out,
-    sr,
-    96 * (1 + 0.04 * (rng() - 0.5)),
-    50,
-    0.03,
-    0.42 + 0.06 * rng(),
-    1,
-    0.0015,
-  );
+  addThump(out, sr, {
+    at: 0,
+    frequency: 96 * (1 + 0.04 * (rng() - 0.5)),
+    glideTo: 50,
+    sweep: 0.03,
+    t60: 0.42 + 0.06 * rng(),
+    gain: 1,
+    attack: 0.0015,
+  });
   const click = decayingNoise(samples(0.012, sr), sr, seed + 1, 0.0005, 0.008);
   biquad(click, "lowpass", 2600, 0.7, sr);
   for (let i = 0; i < click.length; i++) out[i] = out[i]! + click[i]! * 0.35;
@@ -181,7 +152,14 @@ export function renderBrushTap(
   const wires = decayingNoise(n, sr, seed + 7, 0.001, ghost ? 0.06 : 0.12);
   biquad(wires, "bandpass", 7500, 1.2, sr);
   const out = new Float32Array(n);
-  sweptSine(out, sr, 205, 185, 0.02, ghost ? 0.05 : 0.09, 0.22);
+  addThump(out, sr, {
+    at: 0,
+    frequency: 205,
+    glideTo: 185,
+    sweep: 0.02,
+    t60: ghost ? 0.05 : 0.09,
+    gain: 0.22,
+  });
   for (let i = 0; i < n; i++)
     out[i] = out[i]! + hiss[i]! * 1.2 + wires[i]! * 0.5;
   return finish(out, sr, 0.03);
