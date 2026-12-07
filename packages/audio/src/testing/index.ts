@@ -171,7 +171,13 @@ export class FakeAudioBuffer {
   readonly numberOfChannels: number;
   readonly length: number;
   readonly sampleRate: number;
-  private readonly channels: Float32Array[];
+  /** Seconds of audio: `length / sampleRate`. */
+  readonly duration: number;
+  /**
+   * The samples of `channel`. An own property, like the fields above, so a
+   * spread copy (`{ ...buffer, numberOfChannels: 3 }`) keeps it.
+   */
+  readonly getChannelData: (channel: number) => Float32Array;
   constructor(options: {
     numberOfChannels?: number;
     length: number;
@@ -180,22 +186,19 @@ export class FakeAudioBuffer {
     this.numberOfChannels = options.numberOfChannels ?? 1;
     this.length = options.length;
     this.sampleRate = options.sampleRate;
-    this.channels = Array.from(
+    this.duration = options.length / options.sampleRate;
+    const channels = Array.from(
       { length: this.numberOfChannels },
       () => new Float32Array(options.length),
     );
-  }
-  /** Seconds of audio: `length / sampleRate`. */
-  get duration(): number {
-    return this.length / this.sampleRate;
-  }
-  getChannelData(channel: number): Float32Array {
-    const data = this.channels[channel];
-    if (!data)
-      throw new Error(
-        `FakeAudioBuffer.getChannelData: no channel ${channel} in ${this.numberOfChannels}.`,
-      );
-    return data;
+    this.getChannelData = (channel) => {
+      const data = channels[channel];
+      if (!data)
+        throw new Error(
+          `FakeAudioBuffer.getChannelData: no channel ${channel} in ${channels.length}.`,
+        );
+      return data;
+    };
   }
   /** This buffer typed as an `AudioBuffer`. */
   asBuffer(): AudioBuffer {

@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { AudioManager } from "./AudioManager.js";
 import { clearRegisteredSounds, registerSound } from "./assets.js";
-import { FakeAudioContext, fakeBuffer } from "./test-helpers.js";
+import {
+  FakeAudioBuffer,
+  FakeAudioContext,
+  fakeBuffer,
+} from "./test-helpers.js";
 import type { FakeNode } from "./test-helpers.js";
 import type { AudioConfig } from "./types.js";
 
@@ -264,10 +268,14 @@ describe("convolver insert", () => {
     });
   });
   it("rejects an impulse with a channel count a convolver cannot take", () => {
-    registerSound("surround", {
-      ...fakeBuffer(1),
-      numberOfChannels: 3,
-    } as AudioBuffer);
+    registerSound(
+      "surround",
+      new FakeAudioBuffer({
+        numberOfChannels: 3,
+        length: 44100,
+        sampleRate: 44100,
+      }).asBuffer(),
+    );
     const audio = room();
     const hall = context.convolvers[0]!.connections[0]!;
     const events = hall.gain.events.length;
@@ -303,11 +311,10 @@ describe("convolver insert", () => {
         },
       }),
     ).toThrow('convolver insert "room" impulse "nope" is not registered');
-    registerSound("odd", {
-      ...fakeBuffer(1),
-      sampleRate: 48000,
-      duration: 1,
-    } as AudioBuffer);
+    registerSound(
+      "odd",
+      new FakeAudioBuffer({ length: 48000, sampleRate: 48000 }).asBuffer(),
+    );
     const audio = room();
     expect(() => audio.setInsert("reverb", "room", { impulse: "odd" })).toThrow(
       'impulse "odd" must be at the context sample rate 44100, got 48000',

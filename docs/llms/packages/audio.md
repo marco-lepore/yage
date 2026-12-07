@@ -503,8 +503,10 @@ sc.volume;
 - `audio.random`: the `RandomService` `playRandom` picks with (global live, the
   seeded one an offline render passes).
 - `handle.started`: true once the sound has played past its booked start
-  (paused time does not count); keeps its value after the sound ends, so a
-  sound stopped before its start stays `false`.
+  (paused time does not count), before the earliest of its booked stop
+  (`stop(at)`, `release`, a `stopOnComplete` fade), its end and now. It keeps
+  its value after the sound ends, so a sound stopped or released before its
+  start stays `false`, even when its end is reported late.
 - `handle.scheduled`: active start lies in the future; `playing` includes paused
   and booked voices. `handle.setVolume`, `setSpeed`, `setPan` accept automation
   options. Speed must remain finite and positive at Web Audio's 32-bit float
