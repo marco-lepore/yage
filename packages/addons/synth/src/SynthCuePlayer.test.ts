@@ -292,6 +292,60 @@ describe("SynthCuePlayer", () => {
     expect(context.sources.at(-1)!.startTime).toBeCloseTo(0.21, 9);
   });
 
+  it("keeps playing after its channel is removed and recreated", () => {
+    audio.createChannel("ui");
+    const cues = player({ hit: { channel: "ui", minInterval: 0.1 } });
+    context.currentTime = 100;
+    expect(cues.play("hit")).toBeDefined();
+    context.currentTime = 100.2;
+    audio.removeChannel("ui");
+    audio.createChannel("ui");
+    expect(cues.play("hit")).toBeDefined();
+  });
+
+  it("staggers from the last start across a recreated channel", () => {
+    audio.createChannel("ui");
+    const cues = player({ coin: { channel: "ui", stagger: 0.05 } });
+    context.currentTime = 100;
+    cues.play("coin");
+    context.currentTime = 100.02;
+    audio.removeChannel("ui");
+    audio.createChannel("ui");
+    expect(cues.play("coin")).toBeDefined();
+    expect(context.sources.at(-1)!.startTime).toBeCloseTo(100.05, 9);
+  });
+
+  it("rejects holes in ladder semitones and gains", () => {
+    // eslint-disable-next-line no-sparse-arrays
+    const semitones = [0, , 7] as number[];
+    expect(() => player({ coin: { ladder: { semitones } } })).toThrow(
+      'SynthCuePlayer cue "coin": ladder.semitones[1] must be a finite number from -24 to 24, got undefined.',
+    );
+    const gains = new Array<number>(2);
+    gains[0] = 1;
+    expect(() => player({ coin: { ladder: { gains } } })).toThrow(
+      "ladder.gains[1] must be a finite number from 0 to 2, got undefined.",
+    );
+  });
+
+  it("plays cues whose ids are object property names", () => {
+    registerSound("__proto__", fakeBuffer(1));
+    registerSound("constructor", fakeBuffer(1));
+    try {
+      const cues = player(
+        JSON.parse(
+          '{"__proto__": {"gain": 0.5}, "constructor": {"voices": 1}}',
+        ) as Record<string, SynthCue>,
+      );
+      expect(cues.ids).toEqual(["__proto__", "constructor"]);
+      expect(cues.play("__proto__")!.volume).toBe(0.5);
+      expect(cues.play("constructor")!.alias).toBe("constructor");
+    } finally {
+      unregisterSound("__proto__");
+      unregisterSound("constructor");
+    }
+  });
+
   it("checks that each cue's channel exists", () => {
     expect(() => player({ hit: { channel: "ui" } })).toThrow(
       'SynthCuePlayer cue "hit": unknown channel "ui".',

@@ -416,9 +416,10 @@ declare class SynthCuePlayer {
   `gain` × rung gain × gain jitter, capped at 1.
 - A staggered play is booked with `at`; one that would start more than 0.25 s
   after it was asked for is dropped.
-- `minInterval` and `stagger` count on `audio.channelTime(channel)`: they hold
-  still while the cue's channel (or a parent) is paused, also after the
-  spacing voice has ended. A play during a pause is booked and waits for the
+- `minInterval` and `stagger` count on `audio.channelTime(channel)`: they
+  hold still while the cue's channel (or a parent) is paused, also after the
+  spacing voice has ended. The clock never goes backwards, so a removed and
+  recreated channel keeps playing its cues. A play during a pause is booked and waits for the
   resume like any sound. The next play is spaced from the latest start of a
   voice that is alive or has sounded (`SoundHandle.started`); a booked voice
   stopped before its start spaces nothing. A voice the game paused itself

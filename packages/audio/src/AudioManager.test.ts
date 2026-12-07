@@ -515,30 +515,45 @@ describe("levels and latency", () => {
   });
 });
 describe("channel time", () => {
-  it("counts a channel's unpaused seconds through nested pauses", () => {
+  it("removes a channel's paused time, its own and its parents', from the clock", () => {
     context.currentTime = 1;
     audio.createChannel("world");
     audio.createChannel("steps", { parent: "world" });
     context.currentTime = 3;
-    expect(audio.channelTime("steps")).toBe(2);
+    expect(audio.channelTime("steps")).toBe(3);
     audio.pauseChannel("world");
     context.currentTime = 5;
-    expect(audio.channelTime("steps")).toBe(2);
+    // The pause in progress counts.
+    expect(audio.channelTime("steps")).toBe(3);
     audio.pauseChannel("steps");
     context.currentTime = 6;
     audio.resumeChannel("world");
     // Still held by its own pause.
     context.currentTime = 7;
-    expect(audio.channelTime("steps")).toBe(2);
-    expect(audio.channelTime("world")).toBe(3);
+    expect(audio.channelTime("steps")).toBe(3);
+    expect(audio.channelTime("world")).toBe(4);
     audio.resumeChannel("steps");
     context.currentTime = 8.5;
-    expect(audio.channelTime("steps")).toBe(3.5);
-    expect(audio.channelTime("world")).toBe(4.5);
+    expect(audio.channelTime("steps")).toBe(4.5);
+    expect(audio.channelTime("world")).toBe(5.5);
   });
-  it("reports 0 for an unknown channel without creating it", () => {
+  it("never goes backwards for a name when the channel is recreated", () => {
+    audio.createChannel("ui");
+    context.currentTime = 2;
+    audio.pauseChannel("ui");
+    context.currentTime = 10;
+    audio.resumeChannel("ui");
+    context.currentTime = 12;
+    const before = audio.channelTime("ui");
+    expect(before).toBe(4);
+    audio.removeChannel("ui");
+    audio.createChannel("ui");
+    expect(audio.channelTime("ui")).toBe(12);
+    expect(audio.channelTime("ui")).toBeGreaterThanOrEqual(before);
+  });
+  it("reads the audio clock for an unknown channel without creating it", () => {
     context.currentTime = 4;
-    expect(audio.channelTime("nowhere")).toBe(0);
+    expect(audio.channelTime("nowhere")).toBe(4);
     expect(audio.getChannelNames()).not.toContain("nowhere");
   });
 });
