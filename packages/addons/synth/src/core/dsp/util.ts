@@ -6,6 +6,9 @@
 
 export const TWO_PI = Math.PI * 2;
 
+/** ln(2)/1200: `Math.exp(cents * CENT)` is the frequency ratio of `cents`, and `1 + cents * CENT` is close to it for a few cents. */
+export const CENT = Math.LN2 / 1200;
+
 const SINE_BITS = 12;
 const SINE_SIZE = 1 << SINE_BITS;
 const SINE_MASK = SINE_SIZE - 1;
@@ -290,6 +293,33 @@ export function prepareTonalLoop(
   );
   makeLoopable(buf, loopStart, end, xfade, "linear");
   return end;
+}
+
+/**
+ * Finish a sustained render already levelled to about 0.85: join a sustain
+ * loop near [loopStartSeconds, loopEndSeconds] in phase with
+ * `prepareTonalLoop`, cap the peak at 0.97 and return the samples with the
+ * loop in sample indices.
+ */
+export function tonalLoop(
+  buf: Float32Array,
+  sr: number,
+  freq: number,
+  loopStartSeconds: number,
+  loopEndSeconds: number,
+  crossfadeSeconds: number,
+): { samples: Float32Array; loopStart: number; loopEnd: number } {
+  const loopStart = samples(loopStartSeconds, sr);
+  const loopEnd = prepareTonalLoop(
+    buf,
+    sr,
+    loopStart,
+    samples(loopEndSeconds, sr),
+    freq,
+    samples(crossfadeSeconds, sr),
+  );
+  limit(buf, 0.97);
+  return { samples: buf, loopStart, loopEnd };
 }
 
 /** Hermite (4-point, 3rd order) interpolation of `buf` at fractional index `x`. */

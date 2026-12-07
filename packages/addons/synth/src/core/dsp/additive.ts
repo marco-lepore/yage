@@ -1,5 +1,6 @@
 import { seededRandom } from "../random.js";
 import {
+  CENT,
   sinCycles,
   normalize,
   prepareTonalLoop,
@@ -15,6 +16,8 @@ interface AdditiveNote {
   readonly seed?: number;
   readonly harmonics: readonly number[];
   readonly breath: boolean;
+  readonly vibratoCents?: number;
+  readonly scoopCents?: number;
 }
 
 function smooth(value: number): number {
@@ -31,6 +34,8 @@ function renderAdditiveNote({
   seed = 1,
   harmonics: harmonicWeights,
   breath: hasBreath,
+  vibratoCents,
+  scoopCents = -3,
 }: AdditiveNote): Float32Array {
   if (
     !Number.isFinite(sampleRate) ||
@@ -55,13 +60,19 @@ function renderAdditiveNote({
   }
   const rng = seededRandom(seed);
   const output = new Float32Array(Math.round(duration * sampleRate));
+  const vibratoDepth = vibratoCents ?? 6 + 4 * velocity;
+  // The highest pitch the vibrato, the scoop and the wander reach: a
+  // harmonic stays only while it is below the band limit there.
+  const top = hasBreath
+    ? Math.exp((Math.abs(vibratoDepth) + Math.max(0, scoopCents) + 0.9) * CENT)
+    : 1;
   const harmonics = harmonicWeights
     .map((weight, i) => ({
       order: i + 1,
       weight:
         weight * Math.exp(-(((i * frequency) / (3200 + 1400 * velocity)) ** 2)),
     }))
-    .filter(({ order }) => order * frequency < sampleRate * 0.45);
+    .filter(({ order }) => order * frequency * top < sampleRate * 0.45);
   const attack = 0.045 - 0.018 * velocity;
   const release = Math.min(0.1, duration / 4);
   const vibratoPhase = rng();
@@ -87,14 +98,14 @@ function renderAdditiveNote({
     const wander =
       previousWander +
       (nextWander - previousWander) * smooth((i % wanderSpan) / wanderSpan);
-    const vibrato = sinCycles(5.1 * t + vibratoPhase);
+    const vibrato = sinCycles(VIBRATO_RATE * t + vibratoPhase);
     const vibratoFade = smooth((t - 0.15) / 0.3);
     const cents = !hasBreath
       ? 0
       : 0.9 * wander +
-        (6 + 4 * velocity) * vibratoFade * vibrato -
-        3 * Math.exp(-t / 0.025);
-    phase = (phase + (frequency / sampleRate) * 2 ** (cents / 1200)) % 1;
+        vibratoDepth * vibratoFade * vibrato +
+        scoopCents * Math.exp(-t / 0.025);
+    phase = (phase + (frequency / sampleRate) * Math.exp(cents * CENT)) % 1;
 
     let tone = 0;
     for (const { order, weight } of harmonics) {
@@ -143,19 +154,62 @@ export interface SynthAdditiveOptions {
   readonly harmonics: readonly number[];
   /** Breath noise, vibrato and pitch wander, as in a wind instrument. False for an organ. */
   readonly breath: boolean;
+  /**
+   * Peak vibrato depth in cents, -1200 to 1200, swelling in from 0.15 s. With
+   * `breath` only. Default 8.6.
+   */
+  readonly vibratoCents?: number;
+  /**
+   * Starting pitch offset in cents, -1200 to 1200, gliding home with a 25 ms
+   * time constant: a player tonguing up into the note. With `breath` only.
+   * Default -3.
+   */
+  readonly scoopCents?: number;
 }
+
+/** Vibrato rate of a breath voice in Hz; the sustain loop holds whole cycles of it. */
+const VIBRATO_RATE = 5.1;
 
 /**
  * A two-second sustained note built from harmonics, with a phase-matched
- * sustain loop in sample indices. Normalised to 0.9.
+ * sustain loop in sample indices that holds six whole vibrato cycles.
+ * Normalised to 0.9. A harmonic the vibrato or the scoop would carry to
+ * 0.45 × sampleRate is left out.
  */
 export function renderAdditive(
-  { frequency, seed, harmonics, breath }: SynthAdditiveOptions,
+  {
+    frequency,
+    seed,
+    harmonics,
+    breath,
+    vibratoCents,
+    scoopCents,
+  }: SynthAdditiveOptions,
   sampleRate: number,
 ): SynthRenderLoop {
   harmonics.forEach((weight, i) =>
     requireFinite("renderAdditive", { [`harmonics[${i}]`]: weight }),
   );
+  for (const [name, value] of [
+    ["vibratoCents", vibratoCents],
+    ["scoopCents", scoopCents],
+  ] as const)
+    if (
+      value !== undefined &&
+      (!Number.isFinite(value) || value < -1200 || value > 1200)
+    )
+      throw new Error(
+        `renderAdditive: ${name} must be -1200..1200, got ${value}`,
+      );
+  const reach =
+    frequency *
+    Math.exp(
+      (Math.abs(vibratoCents ?? 0) + Math.max(0, scoopCents ?? 0)) * CENT,
+    );
+  if (breath && !(reach < sampleRate * 0.45))
+    throw new Error(
+      `renderAdditive: the highest pitch with the vibrato and scoop, ${reach.toFixed(2)} Hz, must be below 0.45 × sampleRate`,
+    );
   const data = renderAdditiveNote({
     harmonics,
     breath,
@@ -163,13 +217,15 @@ export function renderAdditive(
     sampleRate,
     seed,
     duration: 2,
+    ...(vibratoCents === undefined ? {} : { vibratoCents }),
+    ...(scoopCents === undefined ? {} : { scoopCents }),
   });
   const loopStart = Math.round(0.6 * sampleRate);
   const loopEnd = prepareTonalLoop(
     data,
     sampleRate,
     loopStart,
-    Math.round(1.8 * sampleRate),
+    Math.round((0.6 + 6 / VIBRATO_RATE) * sampleRate),
     frequency,
     Math.round(0.04 * sampleRate),
   );

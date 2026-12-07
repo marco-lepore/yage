@@ -7,7 +7,7 @@ const {
   expectDeterministic,
   expectHealthy,
   expectPitch,
-  expectValidated,
+  expectTopNoteRenders,
 } = instrumentHealth(expect);
 
 describe("piano", () => {
@@ -31,7 +31,7 @@ describe("piano", () => {
     expectDeterministic(piano);
   });
 
-  it("checks its options before rendering", () => {
-    expectValidated(piano);
+  it("renders its top note at the lowest sample rate", () => {
+    expectTopNoteRenders(piano);
   });
 });

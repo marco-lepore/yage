@@ -11,16 +11,17 @@
 import { biquad } from "./filters.js";
 import { seededRandom } from "../random.js";
 import {
-  TWO_PI,
+  CENT,
   dcBlock,
   fadeOut,
   limit,
   normalize,
-  samples,
-  sinCycles,
   requireFinite,
   requireNonNegative,
   requirePositive,
+  samples,
+  sinCycles,
+  TWO_PI,
 } from "./util.js";
 
 export interface SynthModalPartial {
@@ -78,7 +79,7 @@ export function renderModal(o: SynthModalOptions, sr: number): Float32Array {
   const n = out.length;
   const attackN = Math.max(1, o.attack * sr);
   for (const p of o.partials) {
-    const f = o.frequency * p.ratio * Math.pow(2, (p.cents ?? 0) / 1200);
+    const f = o.frequency * p.ratio * Math.exp((p.cents ?? 0) * CENT);
     if (f >= sr * 0.45 || p.amp <= 0) continue;
     const w = (TWO_PI * f) / sr;
     const d = Math.pow(0.001, 1 / Math.max(1e-4, p.t60 * sr));
@@ -371,7 +372,7 @@ export function renderMusicBox(
     },
     sr,
   );
-  biquad(out, "highpass", 220, 0.7, sr);
+  biquad(out, "highpass", Math.max(60, freq * 0.4), 0.7, sr);
   biquad(out, "peaking", 900, 1.2, sr, 3); // the little wooden case
   return finish(out, sr, 0.12);
 }
@@ -410,7 +411,7 @@ export function renderGlockenspiel(
     },
     sr,
   );
-  biquad(out, "highpass", 300, 0.7, sr);
+  biquad(out, "highpass", Math.max(60, freq * 0.3), 0.7, sr);
   return finish(out, sr, 0.15);
 }
 
@@ -446,7 +447,7 @@ export function renderToyPiano(
     },
     sr,
   );
-  biquad(out, "highpass", 160, 0.7, sr);
+  biquad(out, "highpass", Math.max(60, freq * 0.5), 0.7, sr);
   biquad(out, "peaking", 1300, 1.4, sr, 4); // the hollow plastic body
   return finish(out, sr, 0.1);
 }

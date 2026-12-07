@@ -1,8 +1,9 @@
 import { defineInstrument } from "../core/defineInstrument.js";
 import { renderBowed } from "../core/dsp/bowed.js";
 
-// A cello or bass section: a quick bite, no vibrato and a dark body, so a
-// fast re-bowed tremolo of short notes stays on pitch.
+// A low bowed string, in a cello's or a bass's register: a quick bite, no
+// vibrato and a dark body, so a fast re-bowed tremolo of short notes speaks
+// at once and stays on pitch.
 export const lowString = /* @__PURE__ */ defineInstrument(
   "lowString",
   (frequency, sampleRate, seed) =>
@@ -12,7 +13,6 @@ export const lowString = /* @__PURE__ */ defineInstrument(
         seed,
         attack: 0.012,
         vibratoCents: 0,
-        vibratoDelay: 1,
         bowNoise: 0.07,
         formants: [
           { frequency: 200, q: 2, gain: 1 },

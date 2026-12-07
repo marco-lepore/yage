@@ -13,7 +13,7 @@ const {
   expectHealthy,
   expectSoftAttack,
   expectSustainLoop,
-  expectValidated,
+  expectTopNoteRenders,
 } = instrumentHealth(expect);
 
 describe("mutedTrumpet", () => {
@@ -46,7 +46,7 @@ describe("mutedTrumpet", () => {
     expectDeterministic(mutedTrumpet);
   });
 
-  it("checks its options before rendering", () => {
-    expectValidated(mutedTrumpet);
+  it("renders its top note at the lowest sample rate", () => {
+    expectTopNoteRenders(mutedTrumpet);
   });
 });

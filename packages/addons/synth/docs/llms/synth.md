@@ -697,7 +697,7 @@ ring out once and stop.
 
 | Name            | Sound                                                       | Sustain loop |
 | --------------- | ----------------------------------------------------------- | ------------ |
-| `accordion`     | A musette accordion: two detuned reeds on a bellows tremolo | yes          |
+| `accordion`     | A musette accordion: two beating reeds on a bellows tremolo | yes          |
 | `banjo`         | A bright steel string under a pick, short decay             | no           |
 | `bass`          | A warm plucked bass with a round thump                      | no           |
 | `bell`          | A cast bell: hum, prime, tierce and a bright strike         | no           |
@@ -715,7 +715,7 @@ ring out once and stop.
 | `guzheng`       | A plucked zither with a bend into pitch                     | no           |
 | `kalimba`       | A thumb piano tine in a wooden box                          | no           |
 | `kick`          | A felt-beater bass drum                                     | no           |
-| `lowString`     | A cello or bass section: a dark body and no vibrato         | yes          |
+| `lowString`     | A low bowed string: a dark body and no vibrato              | yes          |
 | `marimba`       | A wooden bar under a soft mallet                            | no           |
 | `musicBox`      | A plucked steel comb tooth, pure and thin                   | no           |
 | `mutedTrumpet`  | A trumpet into a Harmon mute: nasal, with a late vibrato    | yes          |
@@ -759,7 +759,7 @@ engine.use(
       piano: piano.sound(),
       squeezebox: accordion.sound({ frequency: 220 }),
       melody: fiddle.sound({ frequency: 440, seed: 3 }),
-      cellos: lowString.sound({ frequency: 65.406391, volume: 0.25 }),
+      cello: lowString.sound({ frequency: 65.406391, volume: 0.25 }),
       chime: musicBox.sound({ frequency: 1046.502261 }),
     },
   }),
@@ -853,9 +853,15 @@ twangCents?, twangTime?, vibrato?, thump? }, sampleRate)`: Karplus–Strong
 - `renderModal({ frequency, duration, partials: { ratio, amp, t60, cents? }[],
 attack, strike, strikeFrequency, strikeTime?, seed }, sampleRate)`: decaying
   partials plus a strike click, not normalised.
-- `renderAdditive({ frequency, seed, harmonics, breath }, sampleRate)`:
-  `{ samples, loopStart, loopEnd }`, two seconds, normalised to 0.9; throws outside
-  the instrument ranges (sampleRate 8000–96000, frequency 20–min(4000, sampleRate/4)).
+- `renderAdditive({ frequency, seed, harmonics, breath, vibratoCents? = 8.6,
+scoopCents? = -3 }, sampleRate)`: `{ samples, loopStart, loopEnd }`, two
+  seconds, normalised to 0.9, the loop six whole vibrato cycles (5.1 Hz) from
+  0.6 s. `vibratoCents` (swelling in from 0.15 s) and `scoopCents` (gliding
+  home with a 25 ms time constant) apply with `breath` only, each -1200..1200.
+  A harmonic the vibrato or scoop would carry to 0.45 × sampleRate is left
+  out. Throws outside the instrument ranges (sampleRate 8000–96000, frequency
+  20–min(4000, sampleRate/4)) and when the fundamental's highest pitch with
+  the vibrato and scoop reaches 0.45 × sampleRate.
 - `renderMetal({ duration, t60, frequencyScale, seed, noise?, squares?,
 attack? }, sampleRate)`: six detuned squares plus noise, not normalised.
 - `renderNoise({ color: "white" | "pink" | "brown", duration, seed, loop? },
@@ -1368,6 +1374,8 @@ Unknown fields throw. Portable data limits duration
 and delay to 30 seconds each, layers to 32 patches, and jingles to 256 notes
 within 60 seconds. Volumes are 0–1 and seeds are uint32.
 
-Flute and clarinet combine authored harmonic spectra with breath noise and
-pitch motion. Organ combines harmonic oscillators. All three include a
-sustain region and use the package's MIT license.
+Flute, clarinet and whistle combine authored harmonic spectra with breath
+noise and pitch motion; the whistle sets a deeper vibrato and a wider scoop
+with `renderAdditive`'s `vibratoCents` and `scoopCents`. Organ combines
+harmonic oscillators. All four include a sustain region and use the
+package's MIT license.

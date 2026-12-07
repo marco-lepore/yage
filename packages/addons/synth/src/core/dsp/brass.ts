@@ -8,25 +8,15 @@
  */
 import { seededRandom } from "../random.js";
 import type { SynthRenderLoop } from "../result.js";
+import { renderBuzz } from "./buzz.js";
 import { biquad, svf } from "./filters.js";
-import {
-  dcBlock,
-  limit,
-  normalize,
-  polyBlep,
-  prepareTonalLoop,
-  samples,
-  sinCycles,
-} from "./util.js";
-
-/** ln(2)/1200: small cent offsets as a linear frequency factor. */
-const CENT = Math.LN2 / 1200;
+import { dcBlock, limit, normalize, samples, tonalLoop } from "./util.js";
 
 /**
  * A muted trumpet note: an attack and a phase-matched sustain loop of whole
  * vibrato cycles, in sample indices, peaking at about 0.85. The caller
- * checks the frequency (`defineInstrument` keeps it at or below a quarter
- * of the sample rate); every filter stays below 0.45 × the sample rate.
+ * checks the frequency; `defineInstrument` keeps it at or below a quarter
+ * of the sample rate.
  */
 export function renderMutedTrumpet(
   freq: number,
@@ -34,37 +24,33 @@ export function renderMutedTrumpet(
   seed: number,
 ): SynthRenderLoop {
   const band = sr * 0.45;
-  const vibratoHz = 5.4;
-  const loopStartSeconds = 0.55;
-  const loopEndSeconds = loopStartSeconds + 8 / vibratoHz;
-  const n = samples(loopEndSeconds + 0.06, sr);
-  const rng = seededRandom(seed);
-  const buzz = new Float32Array(n);
-  const breath = new Float32Array(n);
-  for (let i = 0; i < n; i++) breath[i] = rng() * 2 - 1;
+  const vibratoRate = 5.4;
+  const loopStart = 0.55;
+  const loopEnd = loopStart + 8 / vibratoRate;
+  const { tone: buzz, noise: breath } = renderBuzz(
+    {
+      frequency: freq,
+      length: samples(loopEnd + 0.06, sr),
+      // A soft "doo": the tongue releases the air over 30 ms.
+      attack: 0.03,
+      attackCurve: "cosine",
+      vibratoRate,
+      vibratoCents: 9,
+      vibratoDelay: 0.32,
+      vibratoSwell: 0.3,
+      scoopCents: -35,
+      scoopTime: 0.035,
+      // Breath rides the buzz, strongest as the tongue releases the air.
+      noiseLevel: 0.05,
+      noiseOnset: 6,
+      noiseOnsetTime: 0.025,
+      noiseFloor: 0.6,
+      noiseFollow: 0.4,
+    },
+    sr,
+    seededRandom(seed),
+  );
   svf(breath, "band", Math.min(sr * 0.4, 1800), 1.2, sr);
-
-  const attack = 0.03 * sr;
-  const scoopK = Math.exp(-1 / (0.035 * sr));
-  const chiffK = Math.exp(-1 / (0.025 * sr));
-  let scoop = -35;
-  let chiff = 1;
-  let phase = rng();
-  for (let i = 0; i < n; i++) {
-    const t = i / sr;
-    const depth = 9 * Math.min(1, Math.max(0, (t - 0.32) / 0.3));
-    const f = freq * (1 + (scoop + depth * sinCycles(vibratoHz * t)) * CENT);
-    const dt = f / sr;
-    const saw = 2 * phase - 1 - polyBlep(phase, dt);
-    // A soft "doo": the tongue releases the air over 30 ms.
-    const env = i < attack ? 0.5 - 0.5 * Math.cos((Math.PI * i) / attack) : 1;
-    buzz[i] = saw * env;
-    breath[i] = breath[i]! * (0.05 + 0.3 * chiff) * env * (0.6 + 0.4 * saw);
-    phase += dt;
-    if (phase >= 1) phase -= 1;
-    scoop *= scoopK;
-    chiff *= chiffK;
-  }
   // The lips take a moment to buzz brightly: the upper harmonics bloom in.
   svf(
     buzz,
@@ -73,8 +59,8 @@ export function renderMutedTrumpet(
     0.7,
     sr,
   );
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) out[i] = buzz[i]! + breath[i]!;
+  const out = buzz;
+  for (let i = 0; i < out.length; i++) out[i] = out[i]! + breath[i]!;
   // The mute: no body, a nasal peak, a smaller one above, the top tamed.
   biquad(out, "highpass", 560, 0.8, sr);
   biquad(out, "highpass", 560, 0.8, sr);
@@ -84,15 +70,5 @@ export function renderMutedTrumpet(
   biquad(out, "lowpass", Math.min(7000, band), 0.7, sr);
   dcBlock(out, sr);
   limit(normalize(out, 0.85));
-  const loopStart = samples(loopStartSeconds, sr);
-  const loopEnd = prepareTonalLoop(
-    out,
-    sr,
-    loopStart,
-    samples(loopEndSeconds, sr),
-    freq,
-    samples(0.08, sr),
-  );
-  limit(out, 0.97);
-  return { samples: out, loopStart, loopEnd };
+  return tonalLoop(out, sr, freq, loopStart, loopEnd, 0.08);
 }

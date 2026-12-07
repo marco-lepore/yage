@@ -7,6 +7,7 @@
 import { seededRandom } from "../random.js";
 import { svf } from "./filters.js";
 import {
+  CENT,
   dcBlock,
   polyBlep,
   requireFinite,
@@ -16,9 +17,6 @@ import {
   saturate,
   sinCycles,
 } from "./util.js";
-
-/** ln(2)/1200: cents as a linear frequency factor. */
-const CENT = Math.LN2 / 1200;
 
 /** A linear attack, then an exponential fall to `sustain`. */
 export interface SynthEnvelope {

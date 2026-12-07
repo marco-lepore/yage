@@ -215,7 +215,7 @@ ring out once and stop.
 
 | Name            | Sound                                                       | Sustain loop |
 | --------------- | ----------------------------------------------------------- | ------------ |
-| `accordion`     | A musette accordion: two detuned reeds on a bellows tremolo | yes          |
+| `accordion`     | A musette accordion: two beating reeds on a bellows tremolo | yes          |
 | `banjo`         | A bright steel string under a pick, short decay             | no           |
 | `bass`          | A warm plucked bass with a round thump                      | no           |
 | `bell`          | A cast bell: hum, prime, tierce and a bright strike         | no           |
@@ -233,7 +233,7 @@ ring out once and stop.
 | `guzheng`       | A plucked zither with a bend into pitch                     | no           |
 | `kalimba`       | A thumb piano tine in a wooden box                          | no           |
 | `kick`          | A felt-beater bass drum                                     | no           |
-| `lowString`     | A cello or bass section: a dark body and no vibrato         | yes          |
+| `lowString`     | A low bowed string: a dark body and no vibrato              | yes          |
 | `marimba`       | A wooden bar under a soft mallet                            | no           |
 | `musicBox`      | A plucked steel comb tooth, pure and thin                   | no           |
 | `mutedTrumpet`  | A trumpet into a Harmon mute: nasal, with a late vibrato    | yes          |
@@ -277,7 +277,7 @@ engine.use(
       piano: piano.sound(),
       squeezebox: accordion.sound({ frequency: 220 }),
       melody: fiddle.sound({ frequency: 440, seed: 3 }),
-      cellos: lowString.sound({ frequency: 65.406391, volume: 0.25 }),
+      cello: lowString.sound({ frequency: 65.406391, volume: 0.25 }),
       chime: musicBox.sound({ frequency: 1046.502261 }),
     },
   }),
@@ -505,6 +505,8 @@ Unknown fields throw. Portable data limits duration
 and delay to 30 seconds each, layers to 32 patches, and jingles to 256 notes
 within 60 seconds. Volumes are 0–1 and seeds are uint32.
 
-Flute and clarinet combine authored harmonic spectra with breath noise and
-pitch motion. Organ combines harmonic oscillators. All three include a
-sustain region and use the package's MIT license.
+Flute, clarinet and whistle combine authored harmonic spectra with breath
+noise and pitch motion; the whistle sets a deeper vibrato and a wider scoop
+with `renderAdditive`'s `vibratoCents` and `scoopCents`. Organ combines
+harmonic oscillators. All four include a sustain region and use the
+package's MIT license.

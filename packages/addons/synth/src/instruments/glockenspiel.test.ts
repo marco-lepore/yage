@@ -8,15 +8,16 @@ const {
   expectDeterministic,
   expectHealthy,
   expectPitch,
-  expectValidated,
+  expectTopNoteRenders,
 } = instrumentHealth(expect);
 
 describe("glockenspiel", () => {
   it("renders an in-tune note across its range that rings out", () => {
-    for (const midi of [79, 86, 93, 100]) {
+    for (const midi of [24, 36, 79, 86, 93, 100]) {
       const sample = renderNote(glockenspiel, midi);
       expectHealthy(sample, 0.7, 2.21);
-      expectPitch(sample, midi, 0.15, 12);
+      // After the struck overtones have faded, which takes longest in the bass.
+      expectPitch(sample, midi, 0.3, 12);
       expectDecay(sample);
       expect(sample.rootNote).toBeCloseTo(midi, 3);
     }
@@ -34,7 +35,7 @@ describe("glockenspiel", () => {
     expectDeterministic(glockenspiel);
   });
 
-  it("checks its options before rendering", () => {
-    expectValidated(glockenspiel);
+  it("renders its top note at the lowest sample rate", () => {
+    expectTopNoteRenders(glockenspiel);
   });
 });

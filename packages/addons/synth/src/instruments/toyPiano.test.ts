@@ -7,12 +7,12 @@ const {
   expectDeterministic,
   expectHealthy,
   expectPitch,
-  expectValidated,
+  expectTopNoteRenders,
 } = instrumentHealth(expect);
 
 describe("toyPiano", () => {
   it("renders an in-tune note across its range that rings out", () => {
-    for (const midi of [60, 67, 74, 81]) {
+    for (const midi of [24, 36, 60, 67, 74, 81]) {
       const sample = renderNote(toyPiano, midi);
       expectHealthy(sample, 0.5, 1.81);
       expectPitch(sample, midi, 0.12, 25);
@@ -32,7 +32,7 @@ describe("toyPiano", () => {
     expectDeterministic(toyPiano);
   });
 
-  it("checks its options before rendering", () => {
-    expectValidated(toyPiano);
+  it("renders its top note at the lowest sample rate", () => {
+    expectTopNoteRenders(toyPiano);
   });
 });

@@ -9,16 +9,17 @@
 import { biquad, onePoleLP } from "./filters.js";
 import { seededRandom } from "../random.js";
 import {
+  CENT,
   dcBlock,
   fadeIn,
   fadeOut,
   hermite,
   limit,
   normalize,
-  samples,
-  sinCycles,
   requireFinite,
   requirePositive,
+  samples,
+  sinCycles,
 } from "./util.js";
 
 export interface SynthStringOptions {
@@ -97,19 +98,19 @@ export function renderString(o: SynthStringOptions, sr: number): Float32Array {
   }
   for (let i = 0; i < exLen; i++) ex[i] = ex[i]! / exPeak;
 
-  const twang = (o.twangCents ?? 0) / 1200;
+  const twang = o.twangCents ?? 0;
   const twangTau = Math.max(1e-3, o.twangTime ?? 0.05) * sr;
   const glideEnd = twang !== 0 ? Math.min(n, Math.ceil(8 * twangTau)) : 0;
   const vib = o.vibrato;
   const vibStart = vib ? Math.round(vib.delay * sr) : n;
   const vibRamp = 0.4 * sr;
   for (let i = 0; i < n; i++) {
-    let octaves = i < glideEnd ? twang * Math.exp(-i / twangTau) : 0;
+    let cents = i < glideEnd ? twang * Math.exp(-i / twangTau) : 0;
     if (vib && i > vibStart) {
-      const depth = Math.min(1, (i - vibStart) / vibRamp) * (vib.cents / 1200);
-      octaves += depth * sinCycles(((i - vibStart) * vib.hz) / sr);
+      const depth = Math.min(1, (i - vibStart) / vibRamp) * vib.cents;
+      cents += depth * sinCycles(((i - vibStart) * vib.hz) / sr);
     }
-    const glide = octaves !== 0 ? Math.pow(2, octaves) : 1;
+    const glide = cents !== 0 ? Math.exp(cents * CENT) : 1;
     const delay = period / glide - s;
     const p = i - delay;
     let fb = 0;

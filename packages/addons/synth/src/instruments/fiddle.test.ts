@@ -7,7 +7,7 @@ const {
   expectHealthy,
   expectSoftAttack,
   expectSustainLoop,
-  expectValidated,
+  expectTopNoteRenders,
 } = instrumentHealth(expect);
 
 describe("fiddle", () => {
@@ -41,7 +41,7 @@ describe("fiddle", () => {
     expectDeterministic(fiddle);
   });
 
-  it("checks its options before rendering", () => {
-    expectValidated(fiddle);
+  it("renders its top note at the lowest sample rate", () => {
+    expectTopNoteRenders(fiddle);
   });
 });

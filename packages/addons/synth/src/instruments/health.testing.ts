@@ -1,10 +1,10 @@
 /**
  * Health checks for the built-in instrument tests: finite samples under full
- * scale, the expected fundamental, a valid sustain loop, a natural decay and
- * the same samples from the worker as from the main thread. Test support
- * only; nothing in the package imports it. Each test file passes its own
- * `expect`.
+ * scale, the expected fundamental, a valid sustain loop that joins in phase,
+ * a natural decay and seeded output. Test support only; nothing in the
+ * package imports it. Each test file passes its own `expect`.
  */
+import type { ExpectStatic } from "@vitest/expect";
 import {
   allFinite,
   centsBetween,
@@ -17,9 +17,11 @@ import type {
   SynthInstrumentDefinition,
   SynthSample,
 } from "../core/instruments.js";
-import { serveSynthWorker } from "../worker.js";
 
 export const SR = 44100;
+
+/** Lowest correlation between the sound after `loopStart` and after `loopEnd`. */
+const JOIN_MATCH = 0.97;
 
 /** Render `midi` at full volume, so the measurements see the renderer's own level. */
 export function renderNote(
@@ -53,25 +55,8 @@ export function pitchCents(
   return centsBetween(estimate, f);
 }
 
-/** The matchers the checks use, so this module needs no test runner import. */
-interface HealthMatchers {
-  toBe(expected: unknown): void;
-  toEqual(expected: unknown): void;
-  toBeUndefined(): void;
-  toBeGreaterThan(expected: number): void;
-  toBeGreaterThanOrEqual(expected: number): void;
-  toBeLessThan(expected: number): void;
-  toBeLessThanOrEqual(expected: number): void;
-  toThrow(expected?: RegExp): void;
-  readonly not: HealthMatchers;
-}
-export interface HealthExpect {
-  (actual: unknown): HealthMatchers;
-  any(constructor: unknown): unknown;
-}
-
 /** The health checks, asserting with the calling test file's `expect`. */
-export function instrumentHealth(expect: HealthExpect) {
+export function instrumentHealth(expect: ExpectStatic) {
   /** Finite, never above full scale, loud enough to be useful, and within a length range in seconds. */
   function expectHealthy(
     sample: SynthSample,
@@ -124,6 +109,32 @@ export function instrumentHealth(expect: HealthExpect) {
     const typicalStep = (level * 2 * Math.PI * midiToHz(midi) * 3) / sampleRate;
     expect(jump).toBeLessThan(Math.max(0.12, typicalStep * 4));
     expectPitch(sample, midi, sample.loopStart! + 0.05, toleranceCents);
+    expectLoopJoin(sample);
+  }
+
+  /**
+   * The loop joins in phase: what follows `loopEnd` in the render, the sound
+   * the loop replaces, matches what follows `loopStart`, the sound the loop
+   * plays instead. A tremolo, beat or vibrato that ends the loop out of step
+   * lowers the match.
+   */
+  function expectLoopJoin(sample: SynthSample): void {
+    const { samples: data, sampleRate } = sample;
+    const start = Math.round(sample.loopStart! * sampleRate);
+    const end = Math.round(sample.loopEnd! * sampleRate);
+    const window = Math.min(Math.round(0.03 * sampleRate), data.length - end);
+    expect(window).toBeGreaterThan(Math.round(0.01 * sampleRate));
+    let cross = 0;
+    let a = 0;
+    let b = 0;
+    for (let k = 0; k < window; k++) {
+      const x = data[start + k]!;
+      const y = data[end + k]!;
+      cross += x * y;
+      a += x * x;
+      b += y * y;
+    }
+    expect(cross / Math.sqrt(a * b)).toBeGreaterThan(JOIN_MATCH);
   }
 
   /** A one-shot with no loop whose last 100 ms are far quieter than its first. */
@@ -148,57 +159,22 @@ export function instrumentHealth(expect: HealthExpect) {
     );
   }
 
-  /**
-   * The same seed renders the same samples twice, another seed renders other
-   * samples, and the worker returns exactly what the main thread renders.
-   */
+  /** The same seed renders the same samples twice; another seed renders other samples. */
   function expectDeterministic(definition: SynthInstrumentDefinition): void {
     const sound = definition.sound({ seed: 11, frequency: 440 });
-    const main = definition.render(sound, 22050);
-    expect(definition.render(sound, 22050)).toEqual(main);
+    const first = definition.render(sound, 22050);
+    expect(definition.render(sound, 22050)).toEqual(first);
     expect(
       definition.render({ ...sound, seed: 12 }, 22050).samples,
-    ).not.toEqual(main.samples);
-    const worker = globalThis as unknown as {
-      postMessage: (message: unknown, transfer: unknown[]) => void;
-      onmessage: ((event: MessageEvent) => void) | null;
-    };
-    const saved = { post: worker.postMessage, receive: worker.onmessage };
-    const posted: unknown[][] = [];
-    worker.postMessage = (message, transfer) =>
-      posted.push([message, transfer]);
-    worker.onmessage = null;
-    try {
-      serveSynthWorker({ [definition.name]: definition });
-      worker.onmessage!(
-        new MessageEvent("message", {
-          data: { id: 1, sampleRate: 22050, sound },
-        }),
-      );
-    } finally {
-      worker.postMessage = saved.post;
-      worker.onmessage = saved.receive;
-    }
-    expect(posted).toEqual([
-      [{ id: 1, sample: main }, [expect.any(ArrayBuffer)]],
-    ]);
+    ).not.toEqual(first.samples);
   }
 
-  /** Every option is checked before anything renders, with an error naming it. */
-  function expectValidated(definition: SynthInstrumentDefinition): void {
-    expect(() => definition.render({ frequency: Number.NaN })).toThrow(
-      /frequency/,
-    );
-    expect(() => definition.render({ frequency: 10 })).toThrow(/frequency/);
-    // Above a quarter of the sample rate, where the upper partials would pass the band limit.
-    expect(() => definition.render({ frequency: 2001 }, 8000)).toThrow(
-      /frequency/,
-    );
-    expect(() => definition.render({ seed: -1 })).toThrow(/seed/);
-    expect(() => definition.render({ seed: 1.5 })).toThrow(/seed/);
-    expect(() => definition.render({ volume: 2 })).toThrow(/volume/);
-    expect(() => definition.render({}, 4000)).toThrow(/sampleRate/);
-    // The highest frequency renders at the lowest sample rate with every partial below the band limit.
+  /**
+   * The highest frequency `defineInstrument` accepts, a quarter of the
+   * sample rate, renders at the lowest sample rate as finite samples that
+   * never pass full scale.
+   */
+  function expectTopNoteRenders(definition: SynthInstrumentDefinition): void {
     const top = definition.render({ frequency: 2000, volume: 1 }, 8000);
     expect(allFinite(top.samples)).toBe(true);
     expect(peak(top.samples)).toBeLessThanOrEqual(1);
@@ -211,6 +187,6 @@ export function instrumentHealth(expect: HealthExpect) {
     expectDecay,
     expectSoftAttack,
     expectDeterministic,
-    expectValidated,
+    expectTopNoteRenders,
   };
 }

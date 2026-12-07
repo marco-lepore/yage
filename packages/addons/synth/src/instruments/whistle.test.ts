@@ -7,14 +7,14 @@ const {
   expectHealthy,
   expectSoftAttack,
   expectSustainLoop,
-  expectValidated,
+  expectTopNoteRenders,
 } = instrumentHealth(expect);
 
 describe("whistle", () => {
   it("renders an in-tune sustain loop across its range", () => {
     for (const midi of [76, 86]) {
       const sample = renderNote(whistle, midi);
-      expectHealthy(sample, 2.1, 2.3);
+      expectHealthy(sample, 1.9, 2.1);
       expectSustainLoop(sample, midi, 25);
       expect(sample.rootNote).toBeCloseTo(midi, 3);
     }
@@ -37,7 +37,7 @@ describe("whistle", () => {
     expectDeterministic(whistle);
   });
 
-  it("checks its options before rendering", () => {
-    expectValidated(whistle);
+  it("renders its top note at the lowest sample rate", () => {
+    expectTopNoteRenders(whistle);
   });
 });

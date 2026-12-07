@@ -8,7 +8,7 @@ const {
   expectHealthy,
   expectSoftAttack,
   expectSustainLoop,
-  expectValidated,
+  expectTopNoteRenders,
 } = instrumentHealth(expect);
 
 describe("accordion", () => {
@@ -39,7 +39,7 @@ describe("accordion", () => {
     expectDeterministic(accordion);
   });
 
-  it("checks its options before rendering", () => {
-    expectValidated(accordion);
+  it("renders its top note at the lowest sample rate", () => {
+    expectTopNoteRenders(accordion);
   });
 });

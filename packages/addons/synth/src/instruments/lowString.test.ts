@@ -12,7 +12,7 @@ const {
   expectDeterministic,
   expectHealthy,
   expectSustainLoop,
-  expectValidated,
+  expectTopNoteRenders,
 } = instrumentHealth(expect);
 
 describe("lowString", () => {
@@ -44,7 +44,7 @@ describe("lowString", () => {
     expectDeterministic(lowString);
   });
 
-  it("checks its options before rendering", () => {
-    expectValidated(lowString);
+  it("renders its top note at the lowest sample rate", () => {
+    expectTopNoteRenders(lowString);
   });
 });
