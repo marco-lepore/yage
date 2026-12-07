@@ -347,6 +347,37 @@ describe("loop lifecycle", () => {
       }
   });
 
+  it("updates a filter whose id is an object property name", () => {
+    const loop = new SynthLoop(
+      audio,
+      defineLoop({
+        voices: [{ sound: "bed" }],
+        filters: [{ id: "__proto__", kind: "lowpass", frequency: [200, 3200] }],
+      }),
+    );
+    expect(context.filters[0]!.frequency.value).toBe(200);
+    loop.set(1);
+    expect(context.filters[0]!.frequency.events.at(-1)).toMatchObject({
+      value: 3200,
+    });
+    expect(loop.settingsAt(1).filters["__proto__"]).toEqual({
+      frequency: 3200,
+    });
+  });
+
+  it("stops a voice paused on its own at once, so the loop still cleans up", () => {
+    const before = audio.getChannelNames();
+    const loop = new SynthLoop(audio, drill);
+    loop.voices[0]!.paused = true;
+    loop.stop(0.1);
+    expect(loop.voices[0]!.playing).toBe(false);
+    context.currentTime = 0.1;
+    endSources();
+    audio.updateSchedule(0.1);
+    expect(audio.getChannelNames()).toEqual(before);
+    expect(audio.getDiagnostics().schedulerCount).toBe(0);
+  });
+
   it("checks the definition, the value and the sounds before creating anything", () => {
     expect(() => defineLoop({ voices: [] })).toThrow(
       "defineLoop: voices must not be empty.",

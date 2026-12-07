@@ -351,6 +351,9 @@ export class SynthLoop {
       this.remove();
       return;
     }
+    // A voice paused on its own would never reach the stop below.
+    for (const handle of this.voiceHandles)
+      if (handle.playing && handle.paused) handle.stop();
     const at = this.audio.currentTime + fade;
     this.audio.setChannelVolume(this.channel, 0, { duration: fade });
     this.audio.stopChannel(this.channel, at);

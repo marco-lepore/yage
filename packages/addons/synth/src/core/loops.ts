@@ -67,7 +67,10 @@ export function mapSynthLoop(
   mapping: SynthLoopMapping,
   value: number,
 ): SynthLoopSettings {
-  const filters: SynthLoopSettings["filters"] = {};
+  // No prototype: a filter id such as "__proto__" stays an own key.
+  const filters: SynthLoopSettings["filters"] = Object.create(
+    null,
+  ) as SynthLoopSettings["filters"];
   for (const filter of mapping.filters ?? []) {
     const settings: SynthLoopSettings["filters"][string] = {
       frequency: logRange(filter.frequency, value),

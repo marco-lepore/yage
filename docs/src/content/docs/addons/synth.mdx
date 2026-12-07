@@ -530,6 +530,8 @@ The loop plays through its own channel under `sfx`, or under the `channel`
 you name in `defineLoop`. Pausing that parent channel pauses the loop's
 voices, and `tick` does not run while it is paused. Stopping a loop while
 its channel is paused removes it at once, since nothing is audible to fade.
+A single voice you paused yourself stops at once when the loop stops, and the
+other voices fade out as usual.
 </Aside>
 
 ## Save and load
