@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
-import { createKeyStore, parseKey, takeFragmentKey } from "./keyStore.js";
+import {
+  createKeyStore,
+  parseKey,
+  putFragmentKey,
+  takeFragmentKey,
+} from "./keyStore.js";
 
 function blockStorage(writesOnly = false) {
   const real = localStorage;
@@ -75,4 +80,16 @@ it("shares the memory fallback between stores for the same server", () => {
   expect(createKeyStore("https://shared.test/").get()).toBe("memory-key");
   first.clear();
   expect(createKeyStore("https://shared.test/").get()).toBeUndefined();
+});
+
+it("adds the key to the fragment without erasing the game's own state", () => {
+  history.replaceState(
+    null,
+    "",
+    "/game/?level=2#route=map&yage-feedback-key=old",
+  );
+  putFragmentKey("new+key");
+  expect(location.hash).toBe("#route=map&yage-feedback-key=new%2Bkey");
+  expect(takeFragmentKey()).toBe("new+key");
+  expect(location.hash).toBe("#route=map");
 });

@@ -2,7 +2,7 @@ import { FeedbackClient } from "../client/FeedbackClient.js";
 import { FeedbackRequestError } from "../shared/errors.js";
 import {
   createKeyStore,
-  KEY_FRAGMENT,
+  putFragmentKey,
   takeFragmentKey,
 } from "../shared/keyStore.js";
 import type { KeyStore } from "../shared/keyStore.js";
@@ -54,12 +54,7 @@ export function promptFeedbackKey(server: string): Promise<boolean> {
     openKeyPrompt(server, keyStoreFor(server, { keyFromUrl: false }), {
       accepted: (key, persisted) => {
         accepted = true;
-        if (!persisted)
-          history.replaceState(
-            history.state,
-            "",
-            `${location.pathname}${location.search}#${KEY_FRAGMENT}=${encodeURIComponent(key)}`,
-          );
+        if (!persisted) putFragmentKey(key);
       },
       closed: () => resolve(accepted),
     });

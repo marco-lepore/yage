@@ -92,3 +92,20 @@ export function takeFragmentKey(): string | undefined {
   );
   return key;
 }
+
+/**
+ * Adds `yage-feedback-key=KEY` to the address's fragment for the next load,
+ * keeping any other fragment parameters the game uses.
+ */
+export function putFragmentKey(key: string): void {
+  const parts = location.hash
+    .replace(/^#/, "")
+    .split("&")
+    .filter((part) => part && !part.startsWith(`${KEY_FRAGMENT}=`));
+  parts.push(`${KEY_FRAGMENT}=${encodeURIComponent(key)}`);
+  history.replaceState(
+    history.state,
+    "",
+    `${location.pathname}${location.search}#${parts.join("&")}`,
+  );
+}
