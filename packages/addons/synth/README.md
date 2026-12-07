@@ -120,7 +120,7 @@ Buffers are rendered once and played back; per-play variation comes from
 
 Import instruments by name from `@yagejs-addons/synth/instruments`. An
 ESM bundle keeps only the instruments it imports. A `require()` of
-`@yagejs-addons/synth/instruments` loads all 25 instruments, because
+`@yagejs-addons/synth/instruments` loads all 26 instruments, because
 CommonJS cannot drop unused exports.
 Each definition provides `sound(options?)` for a portable descriptor and
 `render(options?, sampleRate?)` for samples with optional sustain points.
@@ -147,7 +147,7 @@ engine.use(
 Available names: banjo, bass, uprightBass, guzheng, marimba, kalimba,
 glassBell, vibraphone, bell, electricPiano, pad, flute, clarinet, organ,
 kick, brushTap, brushSwish, shaker, rim, clap, ride, cymbal, tom,
-pinkNoise and brownNoise. `synthInstruments` from
+pinkNoise, brownNoise and whiteNoise. `synthInstruments` from
 `@yagejs-addons/synth/instruments` contains every definition when the
 application needs the complete catalogue.
 
@@ -188,7 +188,8 @@ pass them to `registerSound(alias, buffer, { loopStart, loopEnd, rootNote })`.
 into an instrument that works in `SynthPlugin`, a worker and music tracks.
 The same entry exports DSP building blocks
 (`renderString`, `renderModal`, `renderAdditive`, `renderMetal`,
-`renderNoise`, filters and level tools):
+`renderNoise`, `renderPiano`, `renderBowed`, `renderSynth`, filters, level
+tools, `normalizeLoudness` and `timeStretch`):
 
 ```ts
 import {
@@ -260,8 +261,11 @@ engine.use(
 // Later, from a component: audio.play(synthAlias("coin", { step: combo }))
 ```
 
-Take every random choice from `random`, so a recipe renders the same samples
-on the main thread and in a worker. A recipe that throws is recorded on the
+The `add…` effect blocks (`addTone`, `addThump`, `addNoise`, `addClick`,
+`addPing` with `synthMaterials`, `addGrains`, `addTear`, `addChirp`) mix
+layers into a recipe's buffer from a start time. Take every random choice
+from `random`, so a recipe renders the same samples on the main thread and
+in a worker. A recipe that throws is recorded on the
 engine's error boundary and stops rendering.
 
 ## Background rendering
