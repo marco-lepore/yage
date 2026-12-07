@@ -149,6 +149,38 @@ this.use(SynthCuePlayerKey).play("coin", { step: 2 }); // 7 semitones up
 included. The interval and stagger count on the channel's own clock
 (`audio.channelTime`), so they hold still while the channel is paused.
 
+## Loops
+
+`defineLoop` describes a continuous sound whose gain, filters, voice volumes
+and speeds follow one 0–1 value. `LoopSound` plays one for its entity on a
+private child channel, and fades it out and removes the channel on disable
+and destroy.
+
+```ts
+import { Component, Entity } from "@yagejs/core";
+import { defineLoop, LoopSound } from "@yagejs-addons/synth";
+
+// "rumble" is a registered noise bed, e.g. synthPresets.roomTone().
+const crowd = defineLoop({
+  filters: [{ id: "tone", kind: "lowpass", frequency: [400, 3000] }],
+  voices: [{ sound: "rumble", volume: [0.2, 1], randomStart: 4 }],
+});
+
+class CrowdLevel extends Component {
+  level = 0;
+  update(): void {
+    this.entity.get(LoopSound).set(this.level);
+  }
+}
+
+class Crowd extends Entity {
+  setup(): void {
+    this.add(new LoopSound(crowd));
+    this.add(new CrowdLevel());
+  }
+}
+```
+
 ## Instruments and sustain regions
 
 Import instruments by name from `@yagejs-addons/synth/instruments`. An

@@ -524,6 +524,8 @@ loopEnd?, rootNote? }`. The loop pair is the default sustain region used when
   pitch at the original rate; the music addon transposes against it.
 - `getSoundMetadata(ref): SoundMetadata | undefined`: copy of the registered
   loop points and root note; `undefined` for an unregistered alias.
+- `getSoundDuration(ref): number | undefined`: length in seconds of the
+  registered sound; `undefined` for an unregistered alias.
 - `addScheduler((now, horizon) => void): () => void`: independent of scene time.
   Defaults: `AudioConfig.lookahead = 0.12`, `tickInterval = 0.025` seconds;
   both positive finite, interval < lookahead. The plugin owns timer cleanup.

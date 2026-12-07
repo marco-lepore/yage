@@ -337,6 +337,14 @@ export class AudioManager {
     return getSound(aliasOf(ref)) !== undefined;
   }
   /**
+   * The length in seconds of the sound registered under `ref`'s alias, or
+   * `undefined` when nothing is registered under it. Read it to keep an
+   * `offset` or a loop point inside the sound.
+   */
+  getSoundDuration(ref: SoundRef): number | undefined {
+    return getSound(aliasOf(ref))?.duration;
+  }
+  /**
    * A copy of the loop points and root note registered with a sound, or
    * `undefined` when nothing is registered under its alias.
    */

@@ -265,6 +265,12 @@ describe("lookup, random choice and global mute", () => {
     expect(new Set(picks(7))).toEqual(new Set(["tone", "other"]));
     expect(() => audio.playRandom([])).toThrow("must not be empty");
   });
+  it("reports a registered sound's length", () => {
+    registerSound("short", fakeBuffer(0.75));
+    expect(audio.getSoundDuration("short")).toBe(0.75);
+    expect(audio.getSoundDuration(sound("short"))).toBe(0.75);
+    expect(audio.getSoundDuration("missing")).toBeUndefined();
+  });
   it("exposes the random service it picks with", () => {
     const random = createRandomService(3);
     const manager = new AudioManager(
