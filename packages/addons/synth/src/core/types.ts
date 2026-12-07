@@ -1,4 +1,5 @@
 import type { SynthInstrument } from "./instruments.js";
+import type { SynthRecipeSound } from "./recipes.js";
 /** Oscillator shape. `"noise"` plays white noise and ignores `frequency`. */
 export type SynthWave = "sine" | "square" | "sawtooth" | "triangle" | "noise";
 
@@ -22,6 +23,8 @@ export interface SynthFilter {
 export interface SynthPatch {
   /** Never set on a patch; it tells a patch apart from an instrument descriptor. */
   instrument?: never;
+  /** Never set on a patch; it tells a patch apart from a recipe descriptor. */
+  recipe?: never;
   /** Default `"sine"`. */
   wave?: SynthWave;
   /** Starting pitch in Hz. Default 440. */
@@ -82,11 +85,16 @@ export interface SynthJingle {
 }
 
 /**
- * Anything renderable: one voice, layered voices, a note sequence, or an
- * instrument descriptor whose name is one of `Name`.
+ * Anything renderable: one voice, layered voices, a note sequence, an
+ * instrument descriptor whose name is one of `Name`, or a recipe descriptor
+ * whose name is one of `Recipe`.
  */
-export type SynthSound<Name extends string = string> =
+export type SynthSound<
+  Name extends string = string,
+  Recipe extends string = string,
+> =
   | SynthPatch
   | readonly SynthPatch[]
   | SynthJingle
-  | SynthInstrument<Name>;
+  | SynthInstrument<Name>
+  | SynthRecipeSound<Recipe>;

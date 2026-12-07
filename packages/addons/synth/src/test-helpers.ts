@@ -3,6 +3,7 @@
 import {
   biquad,
   defineInstrument,
+  defineRecipe,
   limit,
   normalize,
   renderAdditive,
@@ -46,4 +47,20 @@ export const hat = defineInstrument(
     return limit(normalize(out, 0.9));
   },
   { pitched: false },
+);
+
+/** A recipe with seeded noise, a ladder pitch and a family level. */
+export const blip = defineRecipe(
+  "blip",
+  ({ sampleRate, step, family, random }) => {
+    const out = new Float32Array(Math.round(sampleRate * 0.04));
+    const frequency = 660 * 2 ** (step / 12);
+    const level = family === "soft" ? 0.2 : 0.6;
+    for (let i = 0; i < out.length; i++)
+      out[i] =
+        level *
+        (0.7 * Math.sin((2 * Math.PI * frequency * i) / sampleRate) +
+          0.3 * (random() * 2 - 1));
+    return out;
+  },
 );

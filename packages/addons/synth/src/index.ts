@@ -52,12 +52,27 @@ export type {
 } from "./core/instruments.js";
 export { renderSynthSample } from "./core/sample.js";
 export { parseSynthSound } from "./core/parse.js";
+export { renderSynthRecipe } from "./core/recipes.js";
+export type {
+  SynthRecipeBank,
+  SynthRecipeContext,
+  SynthRecipeDefinition,
+  SynthRecipeNames,
+  SynthRecipeOptions,
+  SynthRecipeSound,
+} from "./core/recipes.js";
+export { renderReverbImpulse } from "./core/reverb.js";
+export type { SynthImpulse, SynthReverbSpec } from "./core/reverb.js";
+export { synthAlias, synthKeymap } from "./core/keymap.js";
+export type { SynthAliasParts, SynthKeymapSample } from "./core/keymap.js";
 
 // --- YAGE integration (L2) ---
 export { synthBuffer } from "./buffer.js";
-export { sampleBuffer } from "./sample.js";
+export { impulseBuffer, sampleBuffer } from "./sample.js";
 export { SynthPlugin } from "./SynthPlugin.js";
 export type {
+  SynthImpulseEntry,
+  SynthKeymapEntry,
   SynthPluginConfig,
   SynthSoundEntry,
   SynthVariantEntry,

@@ -105,6 +105,10 @@ unit-testable.
   one sound, for `playRandom`.
 - `seamless: true` — renders a loop-clean buffer for ambient beds, played with
   `loop: true`.
+- `defineRecipe` — free-form sound effects, rendered per ladder step and
+  family.
+- Background rendering in priority order, with `whenReady`.
+- Keymaps for music instruments and generated reverb impulses.
 
 Full reference: `docs/llms/synth.md` in this package, and
 [yage.dev/addons/synth](https://yage.dev/addons/synth/).
@@ -162,11 +166,12 @@ console.log(sample.samples.length, sample.loopStart, sample.loopEnd);
 console.log(sample.rootNote); // 69
 ```
 
-`renderSynthSample(sound, sampleRate?, instruments?)` renders a descriptor,
-patch, patch array or jingle. The instrument set defaults to empty; an
-instrument absent from that set throws naming the instrument. The same
+`renderSynthSample(sound, sampleRate?, instruments?, recipes?)` renders an
+instrument or recipe descriptor, patch, patch array or jingle. Both sets
+default to empty; a name absent from its set throws naming it. The same
 third argument applies to `renderSynthInstrument`, `renderSynthSound` and
-`synthBuffer`. Patches and jingles need no instrument set.
+`synthBuffer`, and the fourth to `renderSynthSound` and `synthBuffer`.
+Patches and jingles need neither set.
 
 `sampleBuffer(sample)` creates an AudioBuffer. Pad, flute, clarinet, organ
 and noise samples include sustain regions in seconds. SynthPlugin registers
@@ -216,29 +221,126 @@ Pass it with `instruments: { harp }` and use `harp.sound()` in `sounds`. See
 [Writing your own instrument](https://yage.dev/addons/synth/#writing-your-own-instrument) for the full
 contract.
 
+## Recipes, ladders and families
+
+`defineRecipe` from `@yagejs-addons/synth/render` turns any render function
+into a sound effect. It receives `{ sampleRate, seed, step, family, random }`
+and returns samples at the level the sound plays:
+
+```ts yage-group="readme-recipes" yage-file="sounds.ts"
+import { defineRecipe } from "@yagejs-addons/synth/render";
+
+/** A coin chime that climbs a whole tone per combo step. */
+export const coin = defineRecipe("coin", ({ sampleRate, step }) => {
+  const out = new Float32Array(Math.round(sampleRate * 0.15));
+  const frequency = 988 * 2 ** ((2 * step) / 12);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sampleRate;
+    out[i] = 0.4 * Math.exp(-t * 25) * Math.sin(2 * Math.PI * frequency * t);
+  }
+  return out;
+});
+```
+
+A plugin entry with `steps` renders one take per step, and `families` one
+per family; `synthAlias` names the take to play:
+
+```ts yage-group="readme-recipes" yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin } from "@yagejs-addons/synth";
+import { coin } from "./sounds.js";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    recipes: { coin },
+    sounds: { coin: { sound: coin.sound(), steps: 8 } }, // coin.0 … coin.7
+  }),
+);
+// Later, from a component: audio.play(synthAlias("coin", { step: combo }))
+```
+
+Take every random choice from `random`, so a recipe renders the same samples
+on the main thread and in a worker. A recipe that throws is recorded on the
+engine's error boundary and stops rendering.
+
+## Background rendering
+
+Large sound sets lengthen boot. `startup: "background"` lets the engine start
+while sounds render, lowest `priority` first, and `whenReady(aliases?)`
+resolves when they are playable. A `sampleRate` on an entry overrides the
+plugin's for that entry:
+
+```ts yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin, synthPresets } from "@yagejs-addons/synth";
+
+const synth = new SynthPlugin({
+  startup: "background",
+  sounds: {
+    click: { sound: synthPresets.uiClick(), priority: -1 },
+    ambience: { sound: synthPresets.wind({ duration: 8 }), sampleRate: 22050 },
+  },
+});
+engine.use(new AudioPlugin());
+engine.use(synth);
+await engine.start();
+await synth.whenReady(["click"]);
+```
+
+## Keymaps and reverb impulses
+
+A keymap entry `{ sound, roots, variants }` renders a pitched instrument at
+several MIDI roots. `synthKeymap(alias, roots, variants)` lists those aliases
+with their root notes, in the `samples` shape a `@yagejs-addons/music`
+instrument takes. An entry `{ impulse: spec, seed }` renders a stereo reverb
+impulse at the audio context's sample rate for a `convolver` insert;
+`renderReverbImpulse(spec, sampleRate, seed)` renders one yourself:
+
+```ts yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin, synthKeymap } from "@yagejs-addons/synth";
+import { electricPiano } from "@yagejs-addons/synth/instruments";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    instruments: { electricPiano },
+    sounds: {
+      keys: { sound: electricPiano.sound(), roots: [48, 60, 72] },
+      hall: { impulse: { seconds: 2.4 }, seed: 41 },
+    },
+  }),
+);
+// Music instrument samples: keys.48, keys.60 and keys.72 with their root notes.
+export const keys = { samples: synthKeymap("keys", [48, 60, 72]) };
+```
+
 ## Worker rendering and readiness
 
 For many sounds, provide a dedicated module worker. Import the same
-instrument definitions in the worker and the plugin so main-thread fallback
-can render every sound. An empty set supports patches and jingles only:
+instrument and recipe definitions in the worker and the plugin so
+main-thread fallback can render every sound. Empty sets support patches and
+jingles only:
 
 ```ts
 import { serveSynthWorker } from "@yagejs-addons/synth/worker";
 import { flute } from "@yagejs-addons/synth/instruments";
-serveSynthWorker({ flute });
+serveSynthWorker({ flute }); // recipes go in a second set: serveSynthWorker({ flute }, { coin })
 ```
 
 Pass `worker: new Worker(new URL("./synth-worker.ts", import.meta.url),
 { type: "module" })` to SynthPlugin in a bundler that supports module workers.
-The plugin owns and terminates that worker. Engine startup awaits every sound;
-play sources only after startup. With no worker, it renders on the main
+The plugin owns and terminates that worker. With the default
+`startup: "await"`, engine startup awaits every sound; play sources only
+after startup, or use `startup: "background"` and `whenReady`. With no worker, it renders on the main
 thread using the same seeded functions.
 
 `plugin.getDiagnostics()` reports state, mode, completed/total, fallbackReason
 and failure. Worker transport errors or inactivity (default `workerTimeout:
 5000` ms) fall back to main-thread rendering with an explicit reason. Invalid
-sound data rejects installation. Destruction cancels pending work and removes
-registered aliases. A disposed plugin cannot be installed again.
+sound data throws when the plugin is created. Destruction cancels pending work and removes
+registered aliases. A plugin installs once: after a failed install it stays failed, and a failed or destroyed plugin cannot be installed again.
 
 ## Portable sound data
 
@@ -259,8 +361,9 @@ const sample = renderSynthSample(descriptor, 44100, instruments);
 console.log(sample.samples.length, sample.loopStart, sample.loopEnd);
 ```
 
-`parseSynthSound(unknown, instruments?)` validates and copies portable instrument, patch,
-layer and jingle data. Instrument names must be present in the supplied set.
+`parseSynthSound(unknown, instruments?, recipes?)` validates and copies portable instrument,
+recipe, patch, layer and jingle data. Instrument and recipe names must be
+present in the supplied sets.
 Unknown fields throw. Portable data limits duration
 and delay to 30 seconds each, layers to 32 patches, and jingles to 256 notes
 within 60 seconds. Volumes are 0–1 and seeds are uint32.

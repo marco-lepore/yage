@@ -2,6 +2,7 @@ import type {
   SynthBankNames,
   SynthInstrumentBank,
 } from "./core/instruments.js";
+import type { SynthRecipeBank, SynthRecipeNames } from "./core/recipes.js";
 import { renderSynthSound, SYNTH_SAMPLE_RATE } from "./core/render.js";
 import type { SynthSound } from "./core/types.js";
 
@@ -25,12 +26,14 @@ import type { SynthSound } from "./core/types.js";
  */
 export function synthBuffer<
   Bank extends SynthInstrumentBank = SynthInstrumentBank,
+  Recipes extends SynthRecipeBank = SynthRecipeBank,
 >(
-  sound: SynthSound<SynthBankNames<Bank>>,
+  sound: SynthSound<SynthBankNames<Bank>, SynthRecipeNames<Recipes>>,
   sampleRate: number = SYNTH_SAMPLE_RATE,
   instruments?: Bank,
+  recipes?: Recipes,
 ): AudioBuffer {
-  const samples = renderSynthSound(sound, sampleRate, instruments);
+  const samples = renderSynthSound(sound, sampleRate, instruments, recipes);
   const buffer = new AudioBuffer({
     numberOfChannels: 1,
     length: samples.length,
