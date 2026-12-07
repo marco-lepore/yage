@@ -563,3 +563,23 @@ describe("channel time", () => {
     expect(audio.getChannelNames()).not.toContain("nowhere");
   });
 });
+describe("channel voice count", () => {
+  it("counts a channel's and its children's sounds until each ends", () => {
+    audio.createChannel("world");
+    audio.createChannel("steps", { parent: "world" });
+    expect(audio.channelVoiceCount("world")).toBe(0);
+    const near = audio.play("tone", { channel: "world" });
+    const step = audio.play("tone", { channel: "steps", at: 5 });
+    expect(audio.channelVoiceCount("world")).toBe(2);
+    expect(audio.channelVoiceCount("steps")).toBe(1);
+    step.paused = true;
+    expect(audio.channelVoiceCount("steps")).toBe(1);
+    near.stop();
+    step.stop();
+    expect(audio.channelVoiceCount("world")).toBe(0);
+  });
+  it("reports 0 for an unknown channel without creating it", () => {
+    expect(audio.channelVoiceCount("nowhere")).toBe(0);
+    expect(audio.getChannelNames()).not.toContain("nowhere");
+  });
+});

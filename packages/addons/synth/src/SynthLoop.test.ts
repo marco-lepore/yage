@@ -365,6 +365,40 @@ describe("loop lifecycle", () => {
     });
   });
 
+  it("lets a one-shot on the loop channel finish its fade before removing the channel", () => {
+    const before = audio.getChannelNames();
+    const loop = new SynthLoop(audio, drill);
+    const shot = audio.play("bed", { channel: loop.channel });
+    const shotSource = context.sources.at(-1)!;
+    for (const voice of loop.voices) voice.paused = true;
+    loop.stop(1);
+    expect(loop.voices.every((v) => !v.playing)).toBe(true);
+    context.currentTime = 0.5;
+    audio.updateSchedule(0.5);
+    // The one-shot is still fading out over the whole second.
+    expect(audio.getChannelNames()).toContain(loop.channel);
+    expect(shot.playing).toBe(true);
+    expect(shotSource.stopTime).toBe(1);
+    context.currentTime = 1;
+    shotSource.end();
+    audio.updateSchedule(1);
+    expect(audio.getChannelNames()).toEqual(before);
+    expect(audio.getDiagnostics().schedulerCount).toBe(0);
+  });
+
+  it("waits for a one-shot when its voices are stopped from outside", () => {
+    const before = audio.getChannelNames();
+    const loop = new SynthLoop(audio, drill);
+    const shot = audio.play("bed", { channel: loop.channel });
+    for (const voice of loop.voices) voice.stop();
+    audio.updateSchedule(0.1);
+    expect(loop.stopped).toBe(true);
+    expect(audio.getChannelNames()).toContain(loop.channel);
+    shot.stop();
+    audio.updateSchedule(0.2);
+    expect(audio.getChannelNames()).toEqual(before);
+  });
+
   it("stops a voice paused on its own at once, so the loop still cleans up", () => {
     const before = audio.getChannelNames();
     const loop = new SynthLoop(audio, drill);

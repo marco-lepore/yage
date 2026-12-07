@@ -312,7 +312,7 @@ export class SynthLoop {
     }
     if (this.ended()) {
       this.stopping = true;
-      this.remove();
+      this.removeWhenSilent();
       return;
     }
     if (duration === undefined && value === this.current) return;
@@ -331,9 +331,9 @@ export class SynthLoop {
 
   /**
    * Fade out over `fade` seconds (default: the definition's `fadeOut`), then
-   * remove the loop's channel and everything in it. A fade of 0, or a stop
-   * while the loop's channel is paused (nothing is audible to fade), removes
-   * it now.
+   * remove the loop's channel once nothing on it sounds any more: its voices
+   * and any one-shot played on `channel`. A fade of 0, or a stop while the
+   * loop's channel is paused (nothing is audible to fade), removes it now.
    */
   stop(fade = this.definition.fadeOut): void {
     if (!Number.isFinite(fade) || fade < 0)
@@ -360,12 +360,10 @@ export class SynthLoop {
   }
 
   private onTick(now: number): void {
-    if (this.stopping || this.ended()) {
-      // Every voice has ended, by the fade-out or from outside: clean up.
-      if (this.ended()) {
-        this.stopping = true;
-        this.remove();
-      }
+    // Every loop voice ended from outside: the loop is over.
+    if (!this.stopping && this.ended()) this.stopping = true;
+    if (this.stopping) {
+      this.removeWhenSilent();
       return;
     }
     const tick = this.definition.tick;
@@ -378,6 +376,14 @@ export class SynthLoop {
 
   private ended(): boolean {
     return this.voiceHandles.every((handle) => !handle.playing);
+  }
+
+  /**
+   * Remove the channel once nothing on it sounds any more: the loop's voices
+   * and every one-shot played on `channel`, as the audio manager counts them.
+   */
+  private removeWhenSilent(): void {
+    if (this.audio.channelVoiceCount(this.channel) === 0) this.remove();
   }
 
   private remove(): void {

@@ -631,16 +631,21 @@ declare class LoopSound extends Component {
 - `LoopSound` starts the loop on enable and fades it out on disable and
   destroy; enabling again starts a new loop from the kept value.
 - `stop(fade)` fades the channel and stops everything in it at the end of
-  the fade, then removes the channel, its inserts and the scheduler hook on
-  the next audio tick. One-shots played on `loop.channel` go with it. A fade
+  the fade. On the first audio tick where nothing on the channel sounds any
+  more (`audio.channelVoiceCount(loop.channel) === 0`: the loop's voices and
+  every one-shot played on `loop.channel`), it removes the channel, its
+  inserts and the scheduler hook. A one-shot therefore always finishes its
+  fade, even when every loop voice was paused and stopped at once. A one-shot
+  the game paused itself keeps the channel until it ends. A fade
   of 0, or a stop while the loop's channel is paused, removes it at once. A
   voice the game paused on its own (`loop.voices[i].paused = true`) stops at
   once; the rest fade. Filter ids may be any string, `__proto__` included.
 - `set(value)` without `duration` does nothing when `value` equals the
   current value. It does nothing on a stopped loop. When the parent channel
   was removed, or every voice ended from outside (`stopAll`, `stopChannel`),
-  the loop removes what is left, `stopped` turns true, and `set` does nothing;
-  a scheduler tick notices ended voices too.
+  `stopped` turns true and `set` does nothing; the channel is removed once
+  nothing on it sounds (a removed parent took it already). A scheduler tick
+  notices ended voices too.
 - Pausing the parent channel pauses the voices and skips `tick`. `tick` runs
   on the audio scheduler (every ~25 ms while audio is unlocked), through
   `ErrorBoundary.wrapCallback` (kind `Synth loop tick`); a throw is recorded

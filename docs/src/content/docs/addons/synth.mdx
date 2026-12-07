@@ -515,15 +515,17 @@ again.
 
 `LoopSound` starts the loop when the component is enabled. It fades the loop
 out (`fadeOut`, default 0.1 s) when the component is disabled or the entity
-is destroyed, then removes the loop's channel and everything in it. The value
+is destroyed. Once nothing on the loop's channel sounds any more, it removes
+the channel and everything in it. A sound you played on `loop.channel` always
+finishes its fade first. The value
 is kept, so enabling the component again starts from it. Without a
 component, `new SynthLoop(audio, drillLoop)` starts a loop and `stop()` ends
 it.
 
 A loop also ends when every one of its voices is stopped some other way, for
-example by `audio.stopAll()`, or when its parent channel is removed. It then
-removes what is left, its `stopped` turns true, and later `set` calls do
-nothing.
+example by `audio.stopAll()`, or when its parent channel is removed. Its
+`stopped` turns true, later `set` calls do nothing, and its channel goes once
+nothing on it sounds.
 
 <Aside type="note">
 The loop plays through its own channel under `sfx`, or under the `channel`
