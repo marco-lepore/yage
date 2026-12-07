@@ -2,13 +2,19 @@ import { Engine } from "@yagejs/core";
 import { RendererPlugin } from "@yagejs/renderer";
 import { DebugPlugin } from "@yagejs/debug";
 import { InputPlugin } from "@yagejs/input";
-import { FeedbackPlugin } from "../src/index.js";
+import {
+  FeedbackPlugin,
+  hasFeedbackKey,
+  promptFeedbackKey,
+} from "../src/index.js";
 import { FormationScene } from "./formation.js";
 
 const params = new URLSearchParams(location.search);
-const debug = params.get("debug") !== "false";
 // ?hosted=https://feedback.example.com/ saves to a hosted server with a key.
+// Like a deployed build, it turns feedback and debug on only with a key.
 const hosted = params.get("hosted");
+const debug =
+  params.get("debug") !== "false" && (!hosted || hasFeedbackKey(hosted));
 const engine = new Engine({ debug });
 const container = document.querySelector<HTMLElement>("#game")!;
 engine.use(
@@ -42,10 +48,17 @@ const feedback = new FeedbackPlugin({
 engine.use(feedback);
 await engine.start();
 await engine.scenes.push(new FormationScene());
-// A game menu entry: opens comment mode, asking for the key first if needed.
+// A game menu entry: enters the key on a device without one, then reloads
+// with feedback on; afterwards it opens comment mode.
 const menu = document.querySelector<HTMLButtonElement>("#menu-feedback")!;
 menu.hidden = !hosted;
-menu.onclick = () => feedback.open();
+menu.onclick = () => {
+  if (debug) feedback.open();
+  else if (hosted)
+    void promptFeedbackKey(hosted).then((accepted) => {
+      if (accepted) location.reload();
+    });
+};
 document.querySelector<HTMLButtonElement>("#destroy")!.onclick = () => {
   engine.destroy();
 };

@@ -220,18 +220,20 @@
       a {
         color: #79d8d1;
       }
-      .hosted button,
-      .hosted select,
-      .hosted input:not([type="checkbox"]) {
-        min-height: 44px;
-        font-size: 16px;
-      }
-      .hosted input[type="checkbox"] {
-        width: 24px;
-        height: 24px;
-      }
-      .hosted label {
-        min-height: 44px;
+      @media (hover: none) and (pointer: coarse) {
+        button,
+        select,
+        input:not([type="checkbox"]) {
+          min-height: 44px;
+          font-size: 16px;
+        }
+        input[type="checkbox"] {
+          width: 24px;
+          height: 24px;
+        }
+        label {
+          min-height: 44px;
+        }
       }
       .access {
         max-width: 520px;

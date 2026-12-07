@@ -372,7 +372,6 @@ get("forget").onclick = () => {
   render();
   askKey("Key forgotten.");
 };
-if (hosted) document.body.classList.add("hosted");
 if (keys && !keys.get()) askKey();
 else {
   get("forget").hidden = !keys;

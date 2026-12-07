@@ -9,23 +9,14 @@ import { FeedbackClient } from "../client/FeedbackClient.js";
 import { FeedbackSession } from "./session/FeedbackSession.js";
 import { RuntimeFeedbackHost } from "./runtime/RuntimeFeedbackHost.js";
 import { FeedbackPanel } from "./ui/FeedbackPanel.js";
-import { KeyPrompt } from "./ui/KeyPrompt.js";
-import {
-  createKeyStore,
-  takeFragmentKey,
-  KEY_FRAGMENT,
-} from "../shared/keyStore.js";
+import { KEY_FRAGMENT } from "../shared/keyStore.js";
 import type { KeyStore } from "../shared/keyStore.js";
-import { FeedbackRequestError } from "../shared/errors.js";
+import type { KeyPrompt } from "./ui/KeyPrompt.js";
+import { keyStoreFor, openKeyPrompt } from "./access.js";
+import type { FeedbackKeyOptions } from "./access.js";
 
-/** A deployed build saving to a hosted feedback server that needs an access key. */
-export interface FeedbackHostedOptions {
-  /**
-   * Read the key from `#yage-feedback-key=KEY` in the page address once, then
-   * remove it from the address bar. Defaults to true.
-   */
-  keyFromUrl?: boolean;
-}
+/** Options for a hosted server that needs an access key. */
+export type FeedbackHostedOptions = FeedbackKeyOptions;
 
 export interface FeedbackOptions {
   /** Use the same debug flag supplied to Engine. Disabled plugins mount no UI. */
@@ -33,9 +24,9 @@ export interface FeedbackOptions {
   /** Full API base URL. Defaults to dev-server metadata, then localhost:5212. Required with `hosted`. */
   server?: string;
   /**
-   * The server is hosted and needs an access key. Without a key on this
-   * device the plugin shows nothing; the game opens the key prompt with
-   * `promptKey()` or `open()`. Controls are sized for touch.
+   * The server is hosted and needs an access key. Requests carry the key
+   * stored on this device; a rejected or missing key opens the key prompt.
+   * Only the data flow changes; the UI is the same as in local mode.
    */
   hosted?: boolean | FeedbackHostedOptions;
   /** Defaults to F8/F9 for feedback/freeze and F10/Shift+F10 for stepping. Override individual bindings or pass false to disable all. */
@@ -49,7 +40,6 @@ export class FeedbackPlugin implements Plugin {
   readonly dependencies = ["renderer", "debug"] as const;
   private context: EngineContext | undefined;
   private panel: FeedbackPanel | undefined;
-  private session: FeedbackSession | undefined;
   private prompt: KeyPrompt | undefined;
   private readonly client: FeedbackClient;
   private readonly shortcuts: ResolvedFeedbackShortcuts;
@@ -71,16 +61,11 @@ export class FeedbackPlugin implements Plugin {
         (configured ? new URL(configured, location.href).href : undefined),
       { key: () => this.keys?.get() },
     );
-    if (options.hosted) {
-      this.keys = createKeyStore(this.client.server);
-      const fromUrl =
-        options.hosted === true || options.hosted.keyFromUrl !== false;
-      const key =
-        fromUrl && typeof location !== "undefined"
-          ? takeFragmentKey()
-          : undefined;
-      if (key) this.keys.set(key);
-    }
+    if (options.hosted)
+      this.keys = keyStoreFor(
+        this.client.server,
+        options.hosted === true ? {} : options.hosted,
+      );
   }
   /** Hosted mode: true when this device remembers an access key. */
   get hasKey(): boolean {
@@ -92,57 +77,32 @@ export class FeedbackPlugin implements Plugin {
   onStart(): void {
     if (!this.options.enabled || !this.context) return;
     const host = new RuntimeFeedbackHost(this.context, this.options.context);
-    this.session = new FeedbackSession(host, this.client);
-    if (!this.keys || this.hasKey) this.mount();
+    const keys = this.keys;
+    this.panel = new FeedbackPanel(
+      new FeedbackSession(host, this.client),
+      this.shortcuts,
+      keys
+        ? () =>
+            `${this.client.galleryUrl}#${KEY_FRAGMENT}=${encodeURIComponent(keys.get() ?? "")}`
+        : this.client.galleryUrl,
+      keys ? { changeKey: () => this.promptKey() } : undefined,
+    );
   }
-  /**
-   * Opens comment mode. In hosted mode without a key, opens the key prompt
-   * first. Does nothing when the plugin is disabled.
-   */
+  /** Opens comment mode, as the launcher does. Does nothing when disabled. */
   open(): void {
-    if (!this.started()) return;
-    if (this.keys && !this.hasKey) this.askKey(() => this.panel?.open());
-    else this.panel?.open();
+    if (this.started()) this.panel?.open();
   }
   /**
-   * Hosted mode: asks for the access key, for example from the game's own
-   * menu on a device without a keyboard. Does nothing when disabled.
+   * Hosted mode: shows the access-key prompt, for example from the game's own
+   * menu. Does nothing when disabled.
    */
   promptKey(): void {
-    if (!this.keys)
-      throw new Error(
-        "FeedbackPlugin.promptKey: the plugin is not in hosted mode; set hosted: true.",
-      );
-    if (this.started()) this.askKey();
-  }
-  private askKey(then?: () => void): void {
-    const keys = this.keys;
-    if (!keys || this.prompt?.open) return;
-    this.prompt = new KeyPrompt(
+    const keys = this.requireKeys("promptKey");
+    if (!this.started() || this.prompt) return;
+    this.prompt = openKeyPrompt(
+      this.client.server,
+      keys,
       {
-        verify: async (key) => {
-          const probe = new FeedbackClient(this.client.server, {
-            key: () => key,
-          });
-          try {
-            await probe.list();
-          } catch (error) {
-            if (error instanceof FeedbackRequestError && error.unauthorized)
-              throw new Error("The feedback server rejected this key.", {
-                cause: error,
-              });
-            throw new Error(
-              `Could not reach the feedback server: ${error instanceof Error ? error.message : String(error)}`,
-              { cause: error },
-            );
-          }
-        },
-        accept: (key) => {
-          keys.set(key);
-          this.mount();
-          then?.();
-        },
-        ...(this.hasKey ? { forget: () => this.forgetKey() } : {}),
         closed: () => {
           this.prompt = undefined;
         },
@@ -152,41 +112,28 @@ export class FeedbackPlugin implements Plugin {
         : undefined,
     );
   }
-  /** Hosted mode: removes the key from this device and hides the controls. */
+  /** Hosted mode: removes the access key from this device. */
   forgetKey(): void {
-    if (!this.keys)
-      throw new Error(
-        "FeedbackPlugin.forgetKey: the plugin is not in hosted mode; set hosted: true.",
-      );
-    this.keys.clear();
-    this.panel?.destroy();
-    this.panel = undefined;
+    this.requireKeys("forgetKey").clear();
   }
   onDestroy(): void {
     this.prompt?.close();
     this.panel?.destroy();
     this.panel = undefined;
-    this.session = undefined;
+  }
+  private requireKeys(method: string): KeyStore {
+    if (!this.keys)
+      throw new Error(
+        `FeedbackPlugin.${method}: the plugin is not in hosted mode; set hosted: true.`,
+      );
+    return this.keys;
   }
   private started(): boolean {
     if (!this.options.enabled) return false;
-    if (!this.session)
+    if (!this.panel)
       throw new Error(
         "FeedbackPlugin: call open() or promptKey() after engine.start().",
       );
     return true;
-  }
-  private mount(): void {
-    if (this.panel || !this.session) return;
-    const keys = this.keys;
-    this.panel = new FeedbackPanel(
-      this.session,
-      this.shortcuts,
-      keys
-        ? () =>
-            `${this.client.galleryUrl}#${KEY_FRAGMENT}=${encodeURIComponent(keys.get() ?? "")}`
-        : this.client.galleryUrl,
-      keys ? { changeKey: () => this.promptKey() } : undefined,
-    );
   }
 }

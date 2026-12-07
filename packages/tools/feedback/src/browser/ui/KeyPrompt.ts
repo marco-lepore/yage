@@ -25,7 +25,7 @@ export class KeyPrompt {
     const dialog = this.dialog;
     this.style.textContent = CSS;
     document.head.append(this.style);
-    dialog.className = "yage-feedback yage-feedback-touch yage-feedback-key";
+    dialog.className = "yage-feedback yage-feedback-key";
     dialog.setAttribute("aria-label", "Feedback access key");
     dialog.innerHTML = `<form method="dialog"><h2>Feedback access key</h2>
       <p>Enter the key for this feedback server. It is remembered on this device.</p>

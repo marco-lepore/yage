@@ -141,36 +141,51 @@ npx yage-feedback serve --hosted --public-url https://feedback.example.com \
   from `@yagejs-tools/feedback/server`; `server.url` is public,
   `server.listening` is `{ host, port }`.
 
-Runtime plugin (deployed build includes `DebugPlugin`, `Engine({ debug: true })`):
+Runtime plugin: hosted mode changes only the data flow (target server, bearer
+key, key prompt, key store). Launcher, comment mode, drafts, retry and the
+gallery UI are the same code as local mode. The game decides visibility with
+`enabled`; a deployed build includes `DebugPlugin` and turns feedback and
+`Engine({ debug })` on only on devices with a key:
 
 ```ts yage-context="engine"
-import { FeedbackPlugin } from "@yagejs-tools/feedback";
+import {
+  FeedbackPlugin,
+  hasFeedbackKey,
+  promptFeedbackKey,
+} from "@yagejs-tools/feedback";
 
+const server = "https://feedback.example.com/";
+const feedbackOn = hasFeedbackKey(server); // also reads #yage-feedback-key=KEY
 const feedback = new FeedbackPlugin({
-  enabled: true,
+  enabled: feedbackOn, // same value as Engine({ debug })
   hosted: true, // or { keyFromUrl: false }
-  server: "https://feedback.example.com/", // required with hosted
+  server, // required with hosted
 });
 engine.use(feedback);
 // After engine.start(), from the game's own menu:
 document.querySelector("#menu-feedback")?.addEventListener("click", () => {
-  feedback.open();
+  if (feedbackOn) feedback.open();
+  else void promptFeedbackKey(server).then((ok) => ok && location.reload());
 });
 ```
 
-- No key on the device → no controls, no shortcuts. `open()` prompts for the
-  key first (verified against the server), then opens comment mode.
-  `promptKey()`, `forgetKey()`, `hasKey`. `promptKey`/`forgetKey` throw
-  without `hosted`; all no-op when `enabled` is false; calls before
-  `engine.start()` throw.
+- `hasFeedbackKey(server, { keyFromUrl? }): boolean`: key stored for that
+  server; consumes `#yage-feedback-key=KEY` from the page URL (removed from
+  the address bar) unless `keyFromUrl: false`.
+- `promptFeedbackKey(server): Promise<boolean>`: key prompt without the
+  engine; the key is verified against the server before it is stored.
+- Plugin: `open()` (any mode), `promptKey()`, `forgetKey()`, `hasKey`.
+  `promptKey`/`forgetKey` throw without `hosted`; all no-op when `enabled` is
+  false; calls before `engine.start()` throw.
 - Key stored per server URL in localStorage (try/catch, memory fallback).
-  `#yage-feedback-key=KEY` in the page URL is read once and removed from the
-  address bar unless `keyFromUrl: false`.
-- Touch UI: one collapsed **Feedback** button (Close, **Move** cycles corners
-  and is remembered, **Access key** changes/forgets the key); targets >=44 CSS
-  px, no hover-only controls; **Tap adds to selection** replaces Shift in
-  Entities mode. A 401 on save keeps the draft and shows **Change access
-  key**; retry sends the new key.
+  **Access key** in the controls changes/forgets it. A 401 on save (wrong or
+  missing key) opens the key prompt and keeps the draft; **Retry save** sends
+  the new key.
+- Touch screens (`(hover: none) and (pointer: coarse)`, both modes, re-checked
+  on change): controls fold behind a **Feedback** button with **Freeze /
+  resume** beside it; **Move** cycles corners (remembered); targets >=44 CSS
+  px; no hover-only controls; **Tap adds to selection** replaces Shift in
+  Entities mode. Mouse devices keep the row.
 
 CLI remote: `--server https://...` sends `YAGE_FEEDBACK_KEY` as
 `Authorization: Bearer`; a proxy that injects the header works with a

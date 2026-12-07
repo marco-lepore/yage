@@ -81,6 +81,14 @@ adds no DOM controls or keyboard listeners. The compact controls become fully
 visible on hover or keyboard focus. F8 opens feedback; F9 toggles freeze.
 Set `shortcuts: false` if your host reserves those keys.
 
+On a touch screen without hover, the controls follow the device. A
+**Feedback** button and **Freeze / resume** sit in a corner, so freezing
+takes one tap. **Feedback** unfolds the other controls and **Close** folds
+them. **Move** sends the buttons to the next corner, so they never stay over
+the game's own buttons. Every control is at least 44 CSS pixels and none
+depends on hover. In **Entities** mode, turn on **Tap adds to selection**
+instead of holding Shift. A mouse keeps the row of buttons.
+
 Override keyboard bindings in the runtime plugin:
 
 ```ts yage-group="plugin"
@@ -251,57 +259,66 @@ caller is counted by its own address.
 
 ### Configure the game
 
+Hosted mode changes only where requests go and the key they carry. The
+controls, comment mode, drafts, and the gallery work exactly as they do
+locally.
+
 A deployed build that offers feedback includes `DebugPlugin` and
-`FeedbackPlugin`, as a dev build does. Set `hosted: true` and point `server`
-at the API URL. Give the game a menu entry that calls `open()`:
+`FeedbackPlugin`, as a dev build does. Players should not see the tool, so
+turn it on, together with debug mode, only on devices that have the key.
+`hasFeedbackKey(server)` answers that before the engine starts, and
+`promptFeedbackKey(server)` lets a menu entry ask for the key:
 
 ```ts
 /// <reference types="vite/client" />
 import { Engine } from "@yagejs/core";
 import { RendererPlugin } from "@yagejs/renderer";
 import { DebugPlugin } from "@yagejs/debug";
-import { FeedbackPlugin } from "@yagejs-tools/feedback";
+import {
+  FeedbackPlugin,
+  hasFeedbackKey,
+  promptFeedbackKey,
+} from "@yagejs-tools/feedback";
 
 // Set at build time, for example VITE_FEEDBACK_SERVER=https://feedback.example.com/
 const server: string | undefined = import.meta.env.VITE_FEEDBACK_SERVER;
-const engine = new Engine({ debug: server !== undefined });
+const feedbackOn = server !== undefined && hasFeedbackKey(server);
+const engine = new Engine({ debug: feedbackOn });
 engine.use(new RendererPlugin({ width: 800, height: 450 }));
 engine.use(new DebugPlugin());
 const feedback = new FeedbackPlugin({
-  enabled: server !== undefined,
+  enabled: feedbackOn,
   ...(server ? { hosted: true, server } : {}),
 });
 engine.use(feedback);
 await engine.start();
 
 document.querySelector("#menu-feedback")?.addEventListener("click", () => {
-  feedback.open();
+  if (feedbackOn) feedback.open();
+  else if (server)
+    void promptFeedbackKey(server).then((accepted) => {
+      if (accepted) location.reload();
+    });
 });
 ```
 
-A player without a key sees nothing from the tool: no controls and no
-shortcuts. `open()` asks for the key first when the device has none, checks
-it against the server, and then opens comment mode. `promptKey()` shows only
-the key prompt, `forgetKey()` removes the key and hides the controls, and
-`hasKey` reports whether the device remembers one.
+`promptFeedbackKey` checks the key against the server before storing it and
+resolves `true` once it is stored. `feedback.open()` opens comment mode, as
+**Leave feedback** does. `feedback.promptKey()` shows the key prompt,
+`feedback.forgetKey()` removes the key, and `feedback.hasKey` reports
+whether the device has one.
 
-### Use it on a phone
+### Enter the key
 
 Enter the key once per device. It is stored in the game's `localStorage`, or
-kept in memory until reload when storage is blocked. You can also open the
-game with `#yage-feedback-key=KEY` at the end of the URL; the plugin reads
-the key once and removes it from the address bar. Set
-`hosted: { keyFromUrl: false }` to turn that off.
+kept in memory until reload when storage is blocked. On a phone without a
+keyboard, open the game once with `#yage-feedback-key=KEY` at the end of the
+URL; the key is read once and removed from the address bar. Pass
+`{ keyFromUrl: false }` to `hasFeedbackKey` and `hosted` to turn that off.
 
-With a key stored, a **Feedback** button sits in a corner of the screen. Tap
-it to show the controls, and **Close** to collapse them. **Move** sends the
-button to the next corner, so it never stays on top of the game's own
-buttons. **Access key** changes or forgets the key. Every control is at
-least 44 CSS pixels and none depends on hover. In **Entities** mode, turn on
-**Tap adds to selection** instead of holding Shift.
-
-If the server rejects the key while you save, the dialog says so and keeps
-your draft. Tap **Change access key**, enter the new key, then **Retry save**.
+**Access key** in the controls changes or forgets the key. If the server
+rejects the key while you save, or the device has none, the key prompt opens
+and your draft stays. Enter the key, then tap **Retry save**.
 
 ### Read comments remotely
 
