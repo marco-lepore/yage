@@ -1,5 +1,8 @@
 export { FeedbackPlugin } from "./browser/FeedbackPlugin.js";
-export type { FeedbackOptions } from "./browser/FeedbackPlugin.js";
+export type {
+  FeedbackOptions,
+  FeedbackHostedOptions,
+} from "./browser/FeedbackPlugin.js";
 export type {
   AuthoredComment,
   FeedbackStatus,

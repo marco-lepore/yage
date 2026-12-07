@@ -25,4 +25,25 @@ export const CSS = `
 .yage-feedback .entity-selection {color:#bac9e2;font-size:12px;margin-top:6px;overflow-wrap:anywhere}
 .yage-feedback .status {min-height:24px;color:#b5d4ff;white-space:pre-wrap}.yage-feedback .history {max-height:150px;overflow:auto;padding-left:20px}
 @media(max-width:760px){.yage-feedback .layout{grid-template-columns:1fr}}
+.yage-feedback-launch.yage-feedback-touch {opacity:1;flex-direction:column;align-items:flex-end;flex-wrap:nowrap;gap:8px;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom))}
+.yage-feedback-launch.yage-feedback-touch[data-corner$="left"] {right:auto;left:max(12px,env(safe-area-inset-left));align-items:flex-start}
+.yage-feedback-launch.yage-feedback-touch[data-corner^="top"] {bottom:auto;top:max(12px,env(safe-area-inset-top));flex-direction:column-reverse}
+.yage-feedback-launch.yage-feedback-touch .controls {display:flex;flex-wrap:wrap;gap:8px;justify-content:inherit;max-width:min(520px,calc(100vw - 24px));padding:8px;border-radius:12px;background:#0b1424e6}
+.yage-feedback-launch.yage-feedback-touch .controls[hidden] {display:none}
+.yage-feedback-launch.yage-feedback-touch button {min-height:44px;min-width:44px;padding:10px 14px;font-size:16px;touch-action:manipulation}
+.yage-feedback-launch.yage-feedback-touch .toggle {opacity:.75}
+.yage-feedback-launch.yage-feedback-touch .toggle[aria-expanded="true"] {opacity:1}
+.yage-feedback.yage-feedback-touch button,.yage-feedback.yage-feedback-touch select {min-height:44px;min-width:44px;padding:10px 14px;margin:2px 4px 2px 0;touch-action:manipulation}
+.yage-feedback.yage-feedback-touch textarea,.yage-feedback.yage-feedback-touch input,.yage-feedback.yage-feedback-touch select {font-size:16px}
+.yage-feedback.yage-feedback-touch input[type="checkbox"] {width:24px;height:24px;flex:none;margin:0}
+.yage-feedback.yage-feedback-touch .entity-results label,.yage-feedback.yage-feedback-touch label.multi {display:flex;align-items:center;gap:10px;min-height:44px}
+.yage-feedback.yage-feedback-touch label.multi[hidden] {display:none}
+.yage-feedback.yage-feedback-touch .entity-picker summary {min-height:44px;display:flex;align-items:center}
+.yage-feedback.yage-feedback-touch .entity-picker input[type="search"] {min-height:44px}
+.yage-feedback.yage-feedback-touch .entity-results {max-height:240px}
+.yage-feedback-key {width:min(480px,94vw)}
+.yage-feedback-key input {display:block;width:100%;min-height:44px;margin-top:6px;padding:8px;color:#edf3ff;background:#20304b;border:1px solid #536789;border-radius:6px}
+.yage-feedback-key .actions {display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:760px),(max-height:500px){.yage-feedback.yage-feedback-touch:not(.yage-feedback-key){width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0;padding:12px max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left))}.yage-feedback.yage-feedback-touch h2{font-size:18px}}
+@media(max-height:500px) and (min-width:600px){.yage-feedback.yage-feedback-touch .layout{grid-template-columns:minmax(0,1fr) 280px;gap:12px}}
 `;

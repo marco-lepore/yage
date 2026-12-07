@@ -69,12 +69,12 @@ read/copy operation mutates status. Agent skill is installed separately.
 `npx yage-feedback list [--status STATUS] [--server URL]`, `npx yage-feedback show ID [--server URL]`.
 `show` returns JSON with comment, capture (full snapshot/context), absolute
 PNG path, and HTTP image path including the API prefix. `--server` accepts
-full local HTTP base URLs with paths, with or without trailing slash.
+full loopback HTTP or HTTPS base URLs with paths, with or without trailing slash.
 `serve --port 0` prints an OS-allocated port. Standalone gallery is API base +
 `gallery/`; project defaults to working directory. Stop Vite before opening the
 same storage with `serve`. Data remains readable after browser/server
 restart. One server per directory. Retries are idempotent; conflicting IDs
-reject. Server binds loopback. Default allowed cross-origin browsers:
+reject. Without `--hosted` the server binds loopback. Default allowed cross-origin browsers:
 `http://localhost:5173` and `http://127.0.0.1:5173`; repeated `--origin`
 replaces them. Set the plugin's `server` to the printed API URL when Vite
 does not host feedback.
@@ -104,6 +104,87 @@ Stepping is blocked while a comment dialog is open or another clock owner holds
 a lease. Configured step keys remain reserved outside editable fields/dialogs
 even when stepping is unavailable. Captured evidence remains immutable; return to the game before stepping.
 
+## Hosted mode
+
+Feedback from a deployed build (for example on a phone) to a standalone
+server on an always-on machine behind HTTPS. Local behaviour is unchanged
+without `--hosted`.
+
+```sh
+npx yage-feedback serve --hosted --public-url https://feedback.example.com \
+  --key-file /srv/yage-feedback/key --dir /srv/yage-feedback/data \
+  --origin https://game.example.com [--host 127.0.0.1] [--port 5212] [--base-path /]
+```
+
+- Key: `--key-file PATH` (trimmed) or env `YAGE_FEEDBACK_KEY`, never an
+  argument; both set is an error. >=32 printable ASCII chars, no spaces
+  (`openssl rand -base64 32`). `--hosted` without a key or `--public-url`
+  fails; `--public-url`/`--key-file` without `--hosted` fail.
+- `--public-url`: HTTPS origin, no path/credentials/query/fragment. Printed
+  API URL = origin + `--base-path`. `--host` defaults to `127.0.0.1`;
+  non-loopback `--host` without `--hosted` fails.
+- Hosted origins default to none: only the public origin (gallery) plus each
+  `--origin`. Preflight `OPTIONS` needs no key and allows `Authorization`.
+- Every API request: `Authorization: Bearer <key>`, timing-safe compare;
+  missing/wrong → `401` (`code: "unauthorized"`, `WWW-Authenticate: Bearer`).
+  20 rejections per client per 10 min → `429` + `Retry-After`. Client = last
+  `X-Forwarded-For` entry when the peer is loopback/private, else the peer.
+- Server is plain HTTP; TLS ends at the proxy, which forwards paths
+  unchanged. Host check: `Host`, or first `X-Forwarded-Host`, must equal the
+  public URL's host (`:443` normalized), else `403 invalid-host`.
+- The gallery page and script are served without the key and hold no data;
+  the gallery asks for the key, stores it in its origin's localStorage, and
+  loads screenshots with the header. Upload validation and the 24 MiB limit
+  are unchanged.
+- `startFeedbackServer({ directory, hosted: { key, publicUrl }, host?, origins?, ... })`
+  from `@yagejs-tools/feedback/server`; `server.url` is public,
+  `server.listening` is `{ host, port }`.
+
+Runtime plugin (deployed build includes `DebugPlugin`, `Engine({ debug: true })`):
+
+```ts yage-context="engine"
+import { FeedbackPlugin } from "@yagejs-tools/feedback";
+
+const feedback = new FeedbackPlugin({
+  enabled: true,
+  hosted: true, // or { keyFromUrl: false }
+  server: "https://feedback.example.com/", // required with hosted
+});
+engine.use(feedback);
+// After engine.start(), from the game's own menu:
+document.querySelector("#menu-feedback")?.addEventListener("click", () => {
+  feedback.open();
+});
+```
+
+- No key on the device → no controls, no shortcuts. `open()` prompts for the
+  key first (verified against the server), then opens comment mode.
+  `promptKey()`, `forgetKey()`, `hasKey`. `promptKey`/`forgetKey` throw
+  without `hosted`; all no-op when `enabled` is false; calls before
+  `engine.start()` throw.
+- Key stored per server URL in localStorage (try/catch, memory fallback).
+  `#yage-feedback-key=KEY` in the page URL is read once and removed from the
+  address bar unless `keyFromUrl: false`.
+- Touch UI: one collapsed **Feedback** button (Close, **Move** cycles corners
+  and is remembered, **Access key** changes/forgets the key); targets >=44 CSS
+  px, no hover-only controls; **Tap adds to selection** replaces Shift in
+  Entities mode. A 401 on save keeps the draft and shows **Change access
+  key**; retry sends the new key.
+
+CLI remote: `--server https://...` sends `YAGE_FEEDBACK_KEY` as
+`Authorization: Bearer`; a proxy that injects the header works with a
+placeholder or no variable. The key is never printed. 401 → exit 1 with a
+hint. `show` downloads the PNG to `<tmpdir>/yage-feedback/<host>/<captureId>.png`
+and reports it as `screenshotPath`. Plain HTTP is accepted only for loopback.
+
+Deploy: `--dir` on a persistent disk, one server per directory, supervisor
+restarts it, `SIGTERM` releases the lock. Stale `.server.lock` after a crash:
+confirm no server uses the directory (container PIDs repeat), then delete.
+Back up by copying the directory (stop or snapshot for an exact copy). Rotate
+by replacing the key and restarting. A leaked key reads all comments,
+screenshots and snapshots, saves comments, and changes status; no deletes, no
+access outside the directory.
+
 ## Workflow
 
 open → ingested → addressed → resolved; reopen any non-open comment.
@@ -126,7 +207,7 @@ to retry it. The draft lasts until saved, discarded, or the plugin is destroyed
 The server validates PNG checksums and decodes the pixels before saving.
 Screenshots must be non-interlaced and contain at most 16,777,216 pixels. The
 server accepts only loopback Host headers, including CLI requests without an
-Origin header. Object-property order does not affect upload retry identity.
+Origin header, unless it runs in hosted mode. Object-property order does not affect upload retry identity.
 
 The 0.10 engine packages do not provide the inspector clock leases used for
 comment mode, which is why the peer range starts at 0.11.

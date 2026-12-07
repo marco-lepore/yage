@@ -6,6 +6,12 @@ import { normalizeBasePath } from "../../shared/endpoint.js";
 import type { FeedbackDetail } from "../../shared/protocol.js";
 import { readGalleryScript } from "../files/GalleryAssets.js";
 import galleryHtml from "../../gallery/gallery.html?raw";
+import {
+  clientAddress,
+  FailureLimiter,
+  resolveHostedAccess,
+} from "./access.js";
+import type { FeedbackHostedServerOptions } from "./access.js";
 
 export interface FeedbackApplicationOptions {
   directory: string;
@@ -13,6 +19,8 @@ export interface FeedbackApplicationOptions {
   galleryPath?: string;
   project?: string;
   origins?: string[];
+  /** Accept remote clients that send the access key. Omit for loopback-only feedback. */
+  hosted?: FeedbackHostedServerOptions;
 }
 export function createFeedbackApplication(
   options: FeedbackApplicationOptions,
@@ -24,6 +32,10 @@ export function createFeedbackApplication(
   const galleryPath = normalizeBasePath(
     options.galleryPath ?? basePath + "gallery/",
   );
+  const hosted = options.hosted
+    ? resolveHostedAccess(options.hosted)
+    : undefined;
+  const limiter = hosted ? new FailureLimiter() : undefined;
   const store = new FeedbackService(options.directory);
   const release = acquireDirectoryLock(store.directory);
   const active = new Set<Promise<void>>();
@@ -44,34 +56,47 @@ export function createFeedbackApplication(
     response: ServerResponse,
   ): Promise<void> {
     // Same-origin GET requests can omit Origin. Validate authority first.
-    const remote = request.socket.remoteAddress;
-    if (!remote || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(remote)) {
-      send(response, 403, {
-        error: "Feedback is only available on this machine.",
-      });
-      return;
-    }
-    const host = request.headers.host;
-    if (
-      !host ||
-      !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/i.test(host)
-    ) {
-      send(response, 403, {
-        code: "invalid-host",
-        error: "Expected a loopback Host header.",
-      });
-      return;
+    let self: string;
+    if (hosted) {
+      // TLS ends at the proxy, which must forward Host or X-Forwarded-Host.
+      if (!hosted.acceptsHost(request)) {
+        send(response, 403, {
+          code: "invalid-host",
+          error: "Host does not match the feedback server's public URL.",
+        });
+        return;
+      }
+      self = hosted.origin;
+    } else {
+      const remote = request.socket.remoteAddress;
+      if (
+        !remote ||
+        !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(remote)
+      ) {
+        send(response, 403, {
+          error: "Feedback is only available on this machine.",
+        });
+        return;
+      }
+      const host = request.headers.host;
+      if (
+        !host ||
+        !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/i.test(host)
+      ) {
+        send(response, 403, {
+          code: "invalid-host",
+          error: "Expected a loopback Host header.",
+        });
+        return;
+      }
+      self = `http://${host}`;
     }
     if (closing) {
       send(response, 503, { error: "Feedback is shutting down." });
       return;
     }
     const origin = request.headers.origin;
-    if (
-      origin &&
-      origin !== `http://${host}` &&
-      !options.origins?.includes(origin)
-    ) {
+    if (origin && origin !== self && !options.origins?.includes(origin)) {
       send(response, 403, {
         error: "Origin is not allowed. Pass --origin to the feedback server.",
       });
@@ -82,7 +107,9 @@ export function createFeedbackApplication(
     if (request.method === "OPTIONS") {
       response.writeHead(204, {
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type",
+        "Access-Control-Allow-Headers": hosted
+          ? "Content-Type, Authorization"
+          : "Content-Type",
       });
       response.end();
       return;
@@ -117,8 +144,35 @@ export function createFeedbackApplication(
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
       });
-      response.end(galleryHtml.replace("FEEDBACK_API_PATH", basePath));
+      response.end(
+        galleryHtml
+          .replace("FEEDBACK_API_PATH", basePath)
+          .replace("FEEDBACK_HOSTED", hosted ? "true" : "false"),
+      );
       return;
+    }
+    // The gallery page and script above are static and hold no feedback
+    // data; the gallery sends the key with each request it makes below.
+    if (hosted && limiter) {
+      const client = clientAddress(request);
+      const wait = limiter.retryAfter(client);
+      if (wait) {
+        response.setHeader("Retry-After", String(wait));
+        send(response, 429, {
+          code: "rate-limited",
+          error: `Too many rejected access keys. Retry in ${wait} s.`,
+        });
+        return;
+      }
+      if (!hosted.authorized(request.headers.authorization)) {
+        limiter.fail(client);
+        response.setHeader("WWW-Authenticate", 'Bearer realm="yage-feedback"');
+        send(response, 401, {
+          code: "unauthorized",
+          error: "Missing or rejected feedback access key.",
+        });
+        return;
+      }
     }
     if (!url.pathname.startsWith(basePath)) {
       send(response, 404, { error: "Unknown feedback route." });

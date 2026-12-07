@@ -1,5 +1,11 @@
 import { FeedbackClient } from "../client/FeedbackClient.js";
 import type { FeedbackComment } from "../shared/protocol.js";
+import { FeedbackRequestError } from "../shared/errors.js";
+import {
+  createKeyStore,
+  parseKey,
+  takeFragmentKey,
+} from "../shared/keyStore.js";
 
 const get = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const element = document.getElementById(id);
@@ -10,7 +16,39 @@ const api = new URL(
   document.querySelector<HTMLMetaElement>('meta[name="feedback-api"]')!.content,
   location.href,
 );
-const client = new FeedbackClient(api.href);
+const hosted =
+  document.querySelector<HTMLMetaElement>('meta[name="feedback-hosted"]')
+    ?.content === "true";
+const keys = hosted ? createKeyStore(api.href) : undefined;
+if (keys) {
+  const key = takeFragmentKey();
+  if (key) keys.set(key);
+}
+const client = new FeedbackClient(api.href, { key: () => keys?.get() });
+// Hosted images need the key header, so they load as object URLs.
+let objectUrls: string[] = [];
+const loadImage = (img: HTMLImageElement, url: string): void => {
+  if (!hosted) {
+    img.src = new URL(url, api).href;
+    return;
+  }
+  client.screenshot(url).then(
+    (bytes) => {
+      const objectUrl = URL.createObjectURL(
+        new Blob([bytes], { type: "image/png" }),
+      );
+      objectUrls.push(objectUrl);
+      img.src = objectUrl;
+    },
+    () => {
+      img.alt = "Screenshot unavailable";
+    },
+  );
+};
+const releaseImages = (): void => {
+  for (const url of objectUrls) URL.revokeObjectURL(url);
+  objectUrls = [];
+};
 const selected = new Set<string>();
 let comments: FeedbackComment[] = [];
 let project = "",
@@ -56,6 +94,7 @@ function selectionChanged() {
 }
 function render() {
   const items = filtered();
+  releaseImages();
   page = Math.min(page, Math.max(0, Math.ceil(items.length / pageSize) - 1));
   get("cards").replaceChildren();
   for (const comment of items.slice(page * pageSize, (page + 1) * pageSize)) {
@@ -66,7 +105,7 @@ function render() {
       "aria-label",
       `View evidence: ${comment.text.slice(0, 100)}`,
     );
-    img.src = new URL(`captures/${comment.captureId}/screenshot.png`, api).href;
+    loadImage(img, `captures/${comment.captureId}/screenshot.png`);
     img.alt = "Captured game view";
     img.loading = "lazy";
     preview.append(img);
@@ -134,8 +173,10 @@ async function refresh() {
     render();
     message("");
   } catch (error) {
-    if (current === generation)
-      message(error instanceof Error ? error.message : String(error), true);
+    if (current !== generation) return;
+    if (error instanceof FeedbackRequestError && error.unauthorized)
+      askKey("The server rejected this key. Enter it again.");
+    else message(error instanceof Error ? error.message : String(error), true);
   } finally {
     if (current === generation)
       get<HTMLButtonElement>("refresh").disabled = false;
@@ -153,7 +194,7 @@ async function showDetail(id: string) {
       layout = node("div", undefined, "detail-grid"),
       figure = node("div", undefined, "capture"),
       img = node("img");
-    img.src = new URL(data.screenshotUrl, api).href;
+    loadImage(img, data.screenshotUrl);
     img.alt = `Original capture at frame ${capture.frame}`;
     figure.append(img);
     const boxes =
@@ -212,7 +253,7 @@ async function showDetail(id: string) {
 async function copy(agent: "codex" | "claude") {
   const ids = [...selected];
   if (!ids.length || !project) return;
-  const instruction = `${agent === "claude" ? "/yage-feedback" : "$yage-feedback"} Address these feedback comments: ${ids.join(", ")}.\nProject: ${JSON.stringify(project)}\nFeedback server: ${api.href}\nInspect each comment's screenshot and inspector snapshot, then follow the skill's acknowledgement and verification workflow. Limit this batch to the listed IDs.`;
+  const instruction = `${agent === "claude" ? "/yage-feedback" : "$yage-feedback"} Address these feedback comments: ${ids.join(", ")}.\nProject: ${JSON.stringify(project)}\nFeedback server: ${api.href}\n${hosted ? "The server needs its access key: set YAGE_FEEDBACK_KEY, or use an HTTPS proxy that sends Authorization: Bearer.\n" : ""}Inspect each comment's screenshot and inspector snapshot, then follow the skill's acknowledgement and verification workflow. Limit this batch to the listed IDs.`;
   try {
     await navigator.clipboard.writeText(instruction);
     message(
@@ -263,4 +304,36 @@ get("close-copy").onclick = () => get<HTMLDialogElement>("copy").close();
 get<HTMLDialogElement>("detail").addEventListener("close", () => {
   detailGeneration++;
 });
-void refresh();
+function askKey(text = ""): void {
+  get("access").hidden = false;
+  get("access-message").textContent = text;
+  get("access-message").className = text ? "error" : "";
+  get("forget").hidden = !keys?.get();
+  get<HTMLInputElement>("key").focus();
+}
+get<HTMLFormElement>("access-form").onsubmit = (event) => {
+  event.preventDefault();
+  const key = parseKey(get<HTMLInputElement>("key").value);
+  if (!key) {
+    askKey("Enter the key: printable characters without spaces.");
+    return;
+  }
+  keys?.set(key);
+  get<HTMLInputElement>("key").value = "";
+  get("access").hidden = true;
+  get("forget").hidden = false;
+  void refresh();
+};
+get("forget").onclick = () => {
+  keys?.clear();
+  comments = [];
+  selected.clear();
+  render();
+  askKey("Key forgotten.");
+};
+if (hosted) document.body.classList.add("hosted");
+if (keys && !keys.get()) askKey();
+else {
+  get("forget").hidden = !keys;
+  void refresh();
+}

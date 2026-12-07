@@ -148,3 +148,43 @@ it("rebinds frame stepping and enables it only while frozen outside dialogs", ()
   key("Period");
   expect(state.frames()).toBe(11);
 });
+it("collapses hosted controls to one touch toggle with key and corner actions", () => {
+  let changed = 0;
+  let opened = 0;
+  const launcher = new FeedbackLauncher(
+    {
+      open: () => opened++,
+      toggleFreeze: () => true,
+      canStep: () => false,
+      step: () => {},
+    },
+    resolveShortcuts(true),
+    () => "https://feedback.test/gallery/#yage-feedback-key=k",
+    { changeKey: () => changed++ },
+  );
+  launchers.push(launcher);
+  const element = launcher.element;
+  expect(element.classList.contains("yage-feedback-touch")).toBe(true);
+  const controls = element.querySelector<HTMLElement>(".controls")!;
+  const toggle = element.querySelector<HTMLButtonElement>(".toggle")!;
+  expect(controls.hidden).toBe(true);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  toggle.click();
+  expect(controls.hidden).toBe(false);
+  const button = (name: string) =>
+    [...controls.querySelectorAll("button")].find(
+      (one) => one.textContent === name,
+    )!;
+  button("Leave feedback").click();
+  button("Access key").click();
+  expect([opened, changed]).toEqual([1, 1]);
+  expect(element.dataset["corner"]).toBe("bottom-right");
+  button("Move").click();
+  expect(element.dataset["corner"]).toBe("bottom-left");
+  expect(localStorage.getItem("yage-feedback-corner")).toBe("bottom-left");
+  toggle.click();
+  expect(controls.hidden).toBe(true);
+  launcher.error(new Error("Clock is owned"));
+  expect(controls.hidden).toBe(false);
+  localStorage.clear();
+});

@@ -8,6 +8,14 @@ export interface FeedbackLauncherActions {
   step(frames: 1 | 10): void;
 }
 
+/** Hosted mode: touch-sized controls that collapse to one button. */
+export interface FeedbackLauncherHosted {
+  changeKey(): void;
+}
+
+const CORNERS = ["bottom-right", "bottom-left", "top-left", "top-right"];
+const CORNER_STORAGE = "yage-feedback-corner";
+
 /** Compact DOM controls and shortcuts; no engine or network access. */
 export class FeedbackLauncher {
   readonly element = document.createElement("nav");
@@ -16,6 +24,7 @@ export class FeedbackLauncher {
   private readonly stepFrame = document.createElement("button");
   private readonly stepTenFrames = document.createElement("button");
   private readonly timer: number;
+  private expand: (() => void) | undefined;
   private readonly sync = (): void => {
     const disabled =
       !!document.querySelector("dialog[open]") || !this.actions.canStep();
@@ -65,7 +74,8 @@ export class FeedbackLauncher {
   constructor(
     private readonly actions: FeedbackLauncherActions,
     private readonly shortcuts: ResolvedFeedbackShortcuts,
-    galleryUrl?: string,
+    galleryUrl?: string | (() => string),
+    hosted?: FeedbackLauncherHosted,
   ) {
     this.element.className = "yage-feedback-launch";
     this.element.setAttribute("aria-label", "Feedback controls");
@@ -94,7 +104,10 @@ export class FeedbackLauncher {
     }
     this.stepFrame.onclick = () => this.step(1);
     this.stepTenFrames.onclick = () => this.step(10);
-    this.element.append(
+    const controls: HTMLElement = hosted
+      ? document.createElement("div")
+      : this.element;
+    controls.append(
       this.feedback,
       this.freeze,
       this.stepFrame,
@@ -104,10 +117,15 @@ export class FeedbackLauncher {
       const gallery = document.createElement("button");
       gallery.textContent = "Feedback gallery";
       gallery.onclick = () => {
-        window.open(galleryUrl, "_blank", "noopener,noreferrer");
+        window.open(
+          typeof galleryUrl === "string" ? galleryUrl : galleryUrl(),
+          "_blank",
+          "noopener,noreferrer",
+        );
       };
-      this.element.append(gallery);
+      controls.append(gallery);
     }
+    if (hosted) this.collapsible(controls, hosted);
     for (const type of [
       "keydown",
       "keyup",
@@ -123,6 +141,51 @@ export class FeedbackLauncher {
     this.sync();
     // Query the host because other debug tools can change clock ownership.
     this.timer = window.setInterval(this.sync, 200);
+  }
+  /** One toggle button stays on screen; Move picks the corner it occupies. */
+  private collapsible(
+    controls: HTMLElement,
+    hosted: FeedbackLauncherHosted,
+  ): void {
+    this.element.classList.add("yage-feedback-touch");
+    controls.className = "controls";
+    controls.hidden = true;
+    const toggle = document.createElement("button");
+    toggle.className = "toggle";
+    toggle.textContent = "Feedback";
+    toggle.setAttribute("aria-expanded", "false");
+    const show = (open: boolean): void => {
+      controls.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = open ? "Close" : "Feedback";
+    };
+    toggle.onclick = () => show(controls.hidden);
+    this.expand = () => show(true);
+    const key = document.createElement("button");
+    key.textContent = "Access key";
+    key.onclick = () => hosted.changeKey();
+    const move = document.createElement("button");
+    move.textContent = "Move";
+    move.title = "Move these controls to the next corner";
+    let corner = CORNERS[0]!;
+    try {
+      const stored = localStorage.getItem(CORNER_STORAGE);
+      if (stored && CORNERS.includes(stored)) corner = stored;
+    } catch {
+      // Default corner.
+    }
+    this.element.dataset["corner"] = corner;
+    move.onclick = () => {
+      corner = CORNERS[(CORNERS.indexOf(corner) + 1) % CORNERS.length]!;
+      this.element.dataset["corner"] = corner;
+      try {
+        localStorage.setItem(CORNER_STORAGE, corner);
+      } catch {
+        // The corner lasts until reload.
+      }
+    };
+    controls.append(key, move);
+    this.element.append(controls, toggle);
   }
   private toggle(): void {
     try {
@@ -146,6 +209,7 @@ export class FeedbackLauncher {
     this.sync();
   }
   error(error: unknown): void {
+    this.expand?.();
     this.feedback.textContent =
       error instanceof Error ? error.message : String(error);
   }
