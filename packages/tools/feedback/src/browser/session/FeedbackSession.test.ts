@@ -71,7 +71,9 @@ async function setup(timeout = 30000) {
   };
   const session = new FeedbackSession(
     host,
-    new FeedbackClient(`http://127.0.0.1:${address.port}`, timeout),
+    new FeedbackClient(`http://127.0.0.1:${address.port}`, {
+      timeoutMs: timeout,
+    }),
   );
   return {
     session,

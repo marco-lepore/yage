@@ -1,5 +1,6 @@
 import { shortcutLabel, shortcutActions } from "../../shared/shortcuts.js";
 import type { ResolvedFeedbackShortcuts } from "../../shared/shortcuts.js";
+import { touchQuery } from "./touch.js";
 
 export interface FeedbackLauncherActions {
   open(): void;
@@ -7,6 +8,14 @@ export interface FeedbackLauncherActions {
   canStep(): boolean;
   step(frames: 1 | 10): void;
 }
+
+/** Present when the plugin keeps an access key for a hosted server. */
+export interface FeedbackLauncherAccess {
+  changeKey(): void;
+}
+
+const CORNERS = ["bottom-right", "bottom-left", "top-left", "top-right"];
+const CORNER_STORAGE = "yage-feedback-corner";
 
 /** Compact DOM controls and shortcuts; no engine or network access. */
 export class FeedbackLauncher {
@@ -16,6 +25,36 @@ export class FeedbackLauncher {
   private readonly stepFrame = document.createElement("button");
   private readonly stepTenFrames = document.createElement("button");
   private readonly timer: number;
+  private readonly controls = document.createElement("div");
+  private readonly bar = document.createElement("div");
+  private readonly toggleButton = document.createElement("button");
+  private readonly extras: HTMLButtonElement[] = [];
+  private readonly move = document.createElement("button");
+  private readonly query = touchQuery();
+  private readonly layout = (): void => {
+    const touch = this.query?.matches ?? false;
+    this.element.classList.toggle("yage-feedback-touch", touch);
+    if (touch) {
+      // Folded panel; Freeze / resume stays one tap away beside the toggle.
+      this.controls.replaceChildren(
+        this.feedback,
+        this.stepFrame,
+        this.stepTenFrames,
+        ...this.extras,
+        this.move,
+      );
+      this.bar.replaceChildren(this.freeze, this.toggleButton);
+      this.element.replaceChildren(this.controls, this.bar);
+      this.expanded(false);
+    } else
+      this.element.replaceChildren(
+        this.feedback,
+        this.freeze,
+        this.stepFrame,
+        this.stepTenFrames,
+        ...this.extras,
+      );
+  };
   private readonly sync = (): void => {
     const disabled =
       !!document.querySelector("dialog[open]") || !this.actions.canStep();
@@ -65,7 +104,8 @@ export class FeedbackLauncher {
   constructor(
     private readonly actions: FeedbackLauncherActions,
     private readonly shortcuts: ResolvedFeedbackShortcuts,
-    galleryUrl?: string,
+    galleryUrl?: string | (() => string),
+    access?: FeedbackLauncherAccess,
   ) {
     this.element.className = "yage-feedback-launch";
     this.element.setAttribute("aria-label", "Feedback controls");
@@ -94,20 +134,27 @@ export class FeedbackLauncher {
     }
     this.stepFrame.onclick = () => this.step(1);
     this.stepTenFrames.onclick = () => this.step(10);
-    this.element.append(
-      this.feedback,
-      this.freeze,
-      this.stepFrame,
-      this.stepTenFrames,
-    );
     if (galleryUrl) {
       const gallery = document.createElement("button");
       gallery.textContent = "Feedback gallery";
       gallery.onclick = () => {
-        window.open(galleryUrl, "_blank", "noopener,noreferrer");
+        window.open(
+          typeof galleryUrl === "string" ? galleryUrl : galleryUrl(),
+          "_blank",
+          "noopener,noreferrer",
+        );
       };
-      this.element.append(gallery);
+      this.extras.push(gallery);
     }
+    if (access) {
+      const key = document.createElement("button");
+      key.textContent = "Access key";
+      key.onclick = () => access.changeKey();
+      this.extras.push(key);
+    }
+    this.folding();
+    this.layout();
+    this.query?.addEventListener("change", this.layout);
     for (const type of [
       "keydown",
       "keyup",
@@ -123,6 +170,37 @@ export class FeedbackLauncher {
     this.sync();
     // Query the host because other debug tools can change clock ownership.
     this.timer = window.setInterval(this.sync, 200);
+  }
+  /** The toggle and Move used by the touch layout. */
+  private folding(): void {
+    this.controls.className = "controls";
+    this.bar.className = "bar";
+    this.toggleButton.className = "toggle";
+    this.toggleButton.onclick = () => this.expanded(this.controls.hidden);
+    this.move.textContent = "Move";
+    this.move.title = "Move these controls to the next corner";
+    let corner = CORNERS[0]!;
+    try {
+      const stored = localStorage.getItem(CORNER_STORAGE);
+      if (stored && CORNERS.includes(stored)) corner = stored;
+    } catch {
+      // Default corner.
+    }
+    this.element.dataset["corner"] = corner;
+    this.move.onclick = () => {
+      corner = CORNERS[(CORNERS.indexOf(corner) + 1) % CORNERS.length]!;
+      this.element.dataset["corner"] = corner;
+      try {
+        localStorage.setItem(CORNER_STORAGE, corner);
+      } catch {
+        // The corner lasts until reload.
+      }
+    };
+  }
+  private expanded(open: boolean): void {
+    this.controls.hidden = !open;
+    this.toggleButton.setAttribute("aria-expanded", String(open));
+    this.toggleButton.textContent = open ? "Close" : "Feedback";
   }
   private toggle(): void {
     try {
@@ -146,6 +224,8 @@ export class FeedbackLauncher {
     this.sync();
   }
   error(error: unknown): void {
+    if (this.element.classList.contains("yage-feedback-touch"))
+      this.expanded(true);
     this.feedback.textContent =
       error instanceof Error ? error.message : String(error);
   }
@@ -160,6 +240,7 @@ export class FeedbackLauncher {
     window.removeEventListener("keydown", this.keyboard, true);
     window.removeEventListener("keyup", this.keyboard, true);
     window.removeEventListener("blur", this.blur);
+    this.query?.removeEventListener("change", this.layout);
     this.consumed.clear();
     window.clearInterval(this.timer);
     this.element.remove();
