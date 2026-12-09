@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { midiFrequency, synthAlias, synthKeymap } from "./keymap.js";
+import { midiFrequency } from "./dsp/util.js";
+import { synthAlias, synthKeymap } from "./keymap.js";
 
 describe("synthAlias", () => {
   it("joins the parts an entry configures, in a fixed order", () => {
