@@ -517,7 +517,9 @@ again.
 out (`fadeOut`, default 0.1 s) when the component is disabled or the entity
 is destroyed. It removes the loop's channel, and everything still on it,
 once every sound there has ended or the fade is over. A sound you played on
-`loop.channel` always finishes its fade first. The value
+`loop.channel` always finishes its fade first. Calling `stop()` again
+during the fade never restarts or extends it: a shorter fade ends the loop
+sooner, and any other call changes nothing. The value
 is kept, so enabling the component again starts from it. Without a
 component, `new SynthLoop(audio, drillLoop)` starts a loop and `stop()` ends
 it.

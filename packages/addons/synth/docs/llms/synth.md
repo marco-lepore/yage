@@ -635,7 +635,9 @@ declare class LoopSound extends Component {
   the end of the stop's fade. A one-shot on `loop.channel` always finishes its
   fade. A fade of 0, or a stop while the loop's channel is paused, removes it
   at once. `stop` also works after the voices ended from outside, while
-  sounds remain on the channel. A
+  sounds remain on the channel. A `stop` during a fade-out never restarts or
+  extends it: a shorter `fade` moves the end earlier, any other is ignored,
+  so calling `stop()` every frame still ends on time. A
   voice the game paused on its own (`loop.voices[i].paused = true`) stops at
   once; the rest fade. Filter ids may be any string, `__proto__` included.
 - `set(value)` without `duration` does nothing when `value` equals the

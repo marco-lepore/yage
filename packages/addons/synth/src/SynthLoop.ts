@@ -340,6 +340,10 @@ export class SynthLoop {
    * of 0, or a stop while the loop's channel is paused (nothing is audible
    * to fade), removes it now. It also works after the voices ended from
    * outside, while sounds on the channel remain.
+   *
+   * A stop during a fade-out never restarts or extends it: the fade keeps
+   * the earlier end. A shorter `fade` moves the end earlier; any other is
+   * ignored, so calling `stop()` every frame still ends on time.
    */
   stop(fade = this.definition.fadeOut): void {
     if (!Number.isFinite(fade) || fade < 0)
@@ -359,6 +363,10 @@ export class SynthLoop {
       this.remove();
       return;
     }
+    // A fade already under way keeps the earlier end: a later stop must not
+    // push the end, or the sounds' booked stops, further away.
+    const end = this.audio.channelTime(this.channel) + fade;
+    if (this.fadeEnd !== undefined && end >= this.fadeEnd) return;
     // A voice paused on its own would never reach the stop below.
     for (const handle of this.voiceHandles)
       if (handle.playing && handle.paused) handle.stop();
@@ -366,7 +374,7 @@ export class SynthLoop {
     // Everything on the channel is silent once the fade ends, even a sound
     // that will never finish (paused on its own, or looping and played after
     // the stop), so the wait for the channel to empty ends there too.
-    this.fadeEnd = this.audio.channelTime(this.channel) + fade;
+    this.fadeEnd = end;
     this.audio.setChannelVolume(this.channel, 0, { duration: fade });
     this.audio.stopChannel(this.channel, at);
   }
