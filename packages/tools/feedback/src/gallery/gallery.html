@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="feedback-api" content="FEEDBACK_API_PATH" />
+    <meta name="feedback-hosted" content="FEEDBACK_HOSTED" />
     <title>YAGE feedback</title>
     <style>
       :root {
@@ -219,6 +220,43 @@
       a {
         color: #79d8d1;
       }
+      @media (hover: none) and (pointer: coarse) {
+        button,
+        select,
+        input:not([type="checkbox"]) {
+          min-height: 44px;
+          font-size: 16px;
+        }
+        input[type="checkbox"] {
+          width: 24px;
+          height: 24px;
+        }
+        label {
+          min-height: 44px;
+        }
+      }
+      .access {
+        max-width: 520px;
+        margin: 24px 0;
+        padding: 20px;
+        border: 1px solid #4b6375;
+        border-radius: 10px;
+        background: #192631;
+      }
+      .access form {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .access input {
+        flex: 1;
+        min-width: 200px;
+      }
+      .header-actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
       @media (max-width: 720px) {
         main {
           padding: 16px;
@@ -242,8 +280,30 @@
           <h1>Feedback</h1>
           <p class="muted project" id="project">Loading project…</p>
         </div>
-        <button id="refresh">Refresh</button>
+        <div class="header-actions">
+          <button id="refresh">Refresh</button
+          ><button id="forget" hidden>Forget key</button>
+        </div>
       </header>
+      <section class="access" id="access" hidden>
+        <h2>Access key</h2>
+        <p>
+          This feedback server needs its access key. It is remembered in this
+          browser.
+        </p>
+        <form id="access-form">
+          <input
+            type="password"
+            id="key"
+            aria-label="Access key"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+          /><button type="submit">Open gallery</button>
+        </form>
+        <p id="access-message" role="status"></p>
+      </section>
       <div class="toolbar">
         <label
           >Status

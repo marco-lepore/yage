@@ -548,7 +548,7 @@ as runtime textures. `plugin.aliases` lists what it registered, and
 
 Import instruments by name from `@yagejs-addons/synth/instruments`. An
 ESM bundle keeps only the instruments it imports. A `require()` of
-`@yagejs-addons/synth/instruments` loads all 26 instruments, because
+`@yagejs-addons/synth/instruments` loads all 52 instruments, because
 CommonJS cannot drop unused exports.
 Each definition provides `sound(options?)` for a portable descriptor and
 `render(options?, sampleRate?)` for samples with optional sustain points.
@@ -577,11 +577,88 @@ pinkNoise, brownNoise and whiteNoise. `synthInstruments` from
 `@yagejs-addons/synth/instruments` contains every definition when the
 application needs the complete catalogue.
 
+The percussion and electronic instruments:
+
+| Instrument | Sound |
+| --- | --- |
+| `acid` | Resonant sawtooth line note whose filter snaps open and shut |
+| `acidAccent` | The accented acid note: wider, faster filter and more resonance |
+| `anvil` | Ringing struck steel; `rootNote` 84 |
+| `breakSnare` | Higher, shorter snare for chopped breakbeats |
+| `clockTick` | A clock's bright tick: a metal click over a wooden knock |
+| `clockTock` | The lower, rounder half of the tick-tock pair |
+| `concertBassDrum` | Deep, soft-beater boom with a long skin ring |
+| `crash` | Hard, bright crash cymbal with a long wash |
+| `downlifter` | Falling noise sweep and sub drop over 1.5 s |
+| `gong` | Gong around 104 Hz whose upper modes bloom after the strike; rings 4 s |
+| `hatClosed` | Closed hi-hat tick |
+| `hatOpen` | Open hi-hat ringing about half a second |
+| `hatPedal` | Hi-hat closed with the foot: a short "chick" |
+| `heartbeat` | A soft, low heartbeat thud |
+| `hoover` | Sustained rave lead that dives into the note from a fifth above; 2.5 s loop |
+| `punchKick` | Electronic kick: a fast pitch drop into a 52 Hz body, a click and drive |
+| `reese` | Sustained bass of two sawtooths phasing slowly; the loop holds four phasing cycles |
+| `riser` | Noise sweep that builds for 2 s and peaks at its end |
+| `sawBass` | Driven two-sawtooth bass with a sub |
+| `sawPad` | Sustained dark sawtooth pad with a slow swell |
+| `scratch` | A vinyl scratch: a sung vowel dragged back and forth |
+| `snare` | Snare: a tuned head around 190 Hz under a bright noise crack |
+| `stab` | Short chord stab through a fast filter |
+| `supersaw` | Sustained lead of seven detuned sawtooths |
+| `synthTom` | Synth tom that drops into its note within 30 ms; `rootNote` 45 |
+| `woodblock` | Hollow, dry woodblock; `rootNote` 81 |
+
+The sustained voices and the bass, acid and stab notes follow `frequency`;
+the drums and effects ignore it. A small kit, played through the cue
+player, so a closed hat chokes the open one and repeated hits vary:
+
+```ts yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin } from "@yagejs-addons/synth";
+import {
+  hatClosed,
+  hatOpen,
+  punchKick,
+  snare,
+} from "@yagejs-addons/synth/instruments";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    instruments: { punchKick, snare, hatClosed, hatOpen },
+    sounds: {
+      kick: punchKick.sound(),
+      snare: { sound: snare.sound(), variants: 3 },
+      hat: { sound: hatClosed.sound({ volume: 0.2 }), variants: 4 },
+      openHat: hatOpen.sound({ volume: 0.2 }),
+    },
+    cues: {
+      kick: { voices: 2 },
+      snare: { variants: 3, gainJitter: 0.1 },
+      hat: { variants: 4, voices: 2, gainJitter: 0.2 },
+      openHat: { voices: 1 },
+    },
+  }),
+);
+```
+
+```ts yage-context="component"
+import { SynthCuePlayerKey } from "@yagejs-addons/synth";
+
+const cues = this.use(SynthCuePlayerKey);
+cues.play("kick");
+cues.play("openHat"); // rings for about half a second
+// On the next beat, the closed hat chokes the open one:
+cues.stop("openHat", 0.02);
+cues.play("hat", { pan: 0.2 });
+```
+
 Options are `frequency` (default 261.625565 Hz), `seed` (default 1), and
 `volume` (default 0.3). Drums and noise ignore pitch, and their definitions
 have `pitched: false`. A pitched instrument's sample reports `rootNote`, the
-MIDI pitch of its frequency (440 Hz is 69). The tom sounds at a fixed pitch and
-reports `rootNote` 43. Rendering accepts sample rates
+MIDI pitch of its frequency (440 Hz is 69). The tuned percussion sounds at a
+fixed pitch and reports it as `rootNote`: tom 43, synthTom 45, woodblock 81
+and anvil 84. Rendering accepts sample rates
 8000–96000 Hz, frequency 20–min(4000, sampleRate/4) Hz, volume 0–1, and
 uint32 seeds.
 
@@ -599,8 +676,9 @@ third argument applies to `renderSynthInstrument`, `renderSynthSound` and
 `synthBuffer`, and the fourth to `renderSynthSound` and `synthBuffer`.
 Patches and jingles need neither set.
 
-`sampleBuffer(sample)` creates an AudioBuffer. Pad, flute, clarinet, organ
-and noise samples include sustain regions in seconds. SynthPlugin registers
+`sampleBuffer(sample)` creates an AudioBuffer. Pad, flute, clarinet, organ,
+reese, supersaw, sawPad, hoover and noise samples include sustain regions in
+seconds. SynthPlugin registers
 each sample's sustain region and root note with its alias, so the music addon
 transposes notes without a `rootNote` in the song. With manual registration,
 pass them to `registerSound(alias, buffer, { loopStart, loopEnd, rootNote })`.

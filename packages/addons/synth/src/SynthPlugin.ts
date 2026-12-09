@@ -25,7 +25,8 @@ import {
 } from "./core/reverb.js";
 import { parseSynthSound } from "./core/parse.js";
 import { checkSeed, offsetSeed } from "./core/result.js";
-import { checkKeymap, midiFrequency, synthAlias } from "./core/keymap.js";
+import { checkKeymap, synthAlias } from "./core/keymap.js";
+import { midiFrequency } from "./core/dsp/util.js";
 import { synthVariants } from "./core/variants.js";
 import type { SynthSound } from "./core/types.js";
 import {

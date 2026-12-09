@@ -960,6 +960,23 @@ export default tseslint.config(
         },
       ],
     ],
+    [
+      "server/local",
+      [
+        NO_BROWSER,
+        {
+          group: [
+            "**/files/**",
+            "**/service/**",
+            "**/client/**",
+            "@yagejs/*",
+            "pixi.js",
+          ],
+          message:
+            "Local CLI files are the hosted key file and downloaded screenshot copies; comments go through HTTP.",
+        },
+      ],
+    ],
   ].map(([directory, patterns]) => ({
     files: [`packages/tools/feedback/src/${directory}/**/*.ts`],
     ignores: ["**/*.test.ts"],

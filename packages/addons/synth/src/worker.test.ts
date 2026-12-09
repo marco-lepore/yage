@@ -1,6 +1,15 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { serveSynthWorker } from "./worker.js";
 import { flute } from "./instruments/flute.js";
+import {
+  gong,
+  hatOpen,
+  punchKick,
+  scratch,
+  snare,
+  supersaw,
+  synthInstruments,
+} from "./instruments.js";
 import { blip, hat } from "./test-helpers.js";
 import { renderSynthSample } from "./core/sample.js";
 
@@ -71,4 +80,33 @@ it("reports a recipe missing from the worker's set", () => {
     id: 7,
     error: 'renderSynthRecipe: recipe "blip" is not registered.',
   });
+});
+it("renders the percussion and electronic instruments in the worker with the main thread's samples", () => {
+  for (const definition of [
+    snare,
+    hatOpen,
+    gong,
+    punchKick,
+    scratch,
+    supersaw,
+  ]) {
+    vi.stubGlobal("postMessage", post);
+    vi.stubGlobal("onmessage", null);
+    post.mockClear();
+    serveSynthWorker(synthInstruments);
+    const handler: (event: MessageEvent) => void = globalThis.onmessage!;
+    handler(
+      new MessageEvent("message", {
+        data: {
+          id: 3,
+          sampleRate: 16000,
+          sound: definition.sound({ seed: 9 }),
+        },
+      }),
+    );
+    expect(post).toHaveBeenCalledWith(
+      { id: 3, sample: definition.render({ seed: 9 }, 16000) },
+      [expect.any(ArrayBuffer)],
+    );
+  }
 });

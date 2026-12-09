@@ -72,7 +72,8 @@ fails with a lock error; it never creates a different directory silently.
 Restarting Vite preserves comments and releases/reacquires the lock.
 
 The integration requires local HTTP. Feedback routes reject nonlocal clients
-even when the game dev server is exposed on the network. Closing Vite stops
+even when the game dev server is exposed on the network. To collect feedback
+from a deployed build, use [hosted mode](#hosted-mode). Closing Vite stops
 feedback; use the standalone server with the same directory to review saved
 comments afterward.
 
@@ -171,6 +172,202 @@ directory lock prevents simultaneous servers. Graceful shutdown releases it.
 After a crash, check the PID recorded in `.server.lock` before removing a
 stale lock.
 
+## Hosted mode
+
+Hosted mode lets you leave feedback on a deployed build, for example from a
+phone, and read it with the same CLI. The standalone server runs on an
+always-on machine behind HTTPS and accepts remote clients that send an access
+key. Without `--hosted`, the server, the Vite plugin, the CLI, and the UI stay
+local only.
+
+### Run the server
+
+Generate a key and start the server with it:
+
+```sh
+openssl rand -base64 32 > /srv/yage-feedback/key
+chmod 600 /srv/yage-feedback/key
+npx yage-feedback serve --hosted \
+  --public-url https://feedback.example.com \
+  --key-file /srv/yage-feedback/key \
+  --dir /srv/yage-feedback/data \
+  --origin https://game.example.com
+```
+
+- The key comes from `--key-file PATH` or the `YAGE_FEEDBACK_KEY`
+  environment variable, never from an argument, because process lists show
+  arguments. It must be at least 32 printable characters without spaces. The
+  server refuses to start in hosted mode without one.
+- `--public-url` is the HTTPS origin your proxy serves, without a path. The
+  printed API URL is that origin plus `--base-path`.
+- `--host` is the bind address. It defaults to `127.0.0.1`, which suits a
+  proxy on the same machine. Use `0.0.0.0` only when the proxy runs elsewhere.
+  Binding a non-loopback address without `--hosted` fails.
+- `--origin URL` lists the game origins allowed to save comments. Without it,
+  only the server's own gallery can use the API.
+
+Every API request needs `Authorization: Bearer <key>`. The key is compared in
+constant time. After 20 rejected keys from one client within 10 minutes, the
+server answers `429` with `Retry-After` until the window ends. Accepted
+requests are never counted. Upload validation and the 24 MiB request limit
+are the same as in local mode.
+
+### Behind an HTTPS proxy
+
+The server speaks plain HTTP. Put it behind whatever terminates TLS on your
+host: a reverse proxy such as Caddy or nginx, or a platform's HTTPS router.
+The proxy must forward request paths unchanged.
+
+- **Host check.** The server accepts a request when its `Host` header, or
+  the first `X-Forwarded-Host` value for proxies that rewrite `Host`, equals
+  the host of `--public-url`. Other requests get `403`.
+- **Origin check.** Browser requests from the public origin itself (the
+  gallery) and from each `--origin` are allowed. Preflight requests are
+  answered without the key, since browsers never send credentials with them.
+- **Rate limit.** A request from loopback is treated as coming from the
+  proxy, so the last `X-Forwarded-For` entry names the client. For a proxy on
+  another machine, pass its address with repeatable `--trust-proxy IP`. Any
+  other caller is counted by its own address, so it cannot lock out another
+  client by claiming that client's address.
+
+### Configure the game
+
+Hosted mode changes only where requests go and the key they carry. The
+controls, comment mode, drafts, and the gallery work as they do locally.
+
+A deployed build that offers feedback includes `DebugPlugin` and
+`FeedbackPlugin`, as a dev build does. Players should not see the tool, so
+turn it on, together with debug mode, only on devices that have the key.
+`hasFeedbackKey(server)` checks before the engine starts:
+
+```ts
+/// <reference types="vite/client" />
+import { Engine } from "@yagejs/core";
+import { RendererPlugin } from "@yagejs/renderer";
+import { DebugPlugin } from "@yagejs/debug";
+import {
+  FeedbackPlugin,
+  hasFeedbackKey,
+  promptFeedbackKey,
+} from "@yagejs-tools/feedback";
+
+// Set at build time, for example VITE_FEEDBACK_SERVER=https://feedback.example.com/
+const server: string | undefined = import.meta.env.VITE_FEEDBACK_SERVER;
+const feedbackOn = server !== undefined && hasFeedbackKey(server);
+const engine = new Engine({ debug: feedbackOn });
+engine.use(new RendererPlugin({ width: 800, height: 450 }));
+engine.use(new DebugPlugin());
+const feedback = new FeedbackPlugin({
+  enabled: feedbackOn,
+  ...(server ? { hosted: true, server } : {}),
+});
+engine.use(feedback);
+await engine.start();
+
+// An entry in the game's own menu, for example in a settings screen.
+document.querySelector("#menu-feedback")?.addEventListener("click", () => {
+  if (feedbackOn) feedback.open();
+  else if (server)
+    void promptFeedbackKey(server).then((accepted) => {
+      if (accepted) location.reload();
+    });
+});
+```
+
+- `hasFeedbackKey(server, { keyFromUrl? })` is true when this device has a
+  key for the server, including one handed over in the page URL.
+- `promptFeedbackKey(server)` shows the key prompt without the engine. It
+  resolves `true` once the server accepted the key and it is stored.
+- `feedback.open()` opens comment mode, as **Leave feedback** does. It works
+  in local mode too.
+- `feedback.promptKey()` shows the key prompt, `feedback.forgetKey()` removes
+  the key, and `feedback.hasKey` reports whether one is stored.
+
+`promptKey()` and `forgetKey()` throw when `hosted` is not set. The plugin
+methods do nothing when `enabled` is false.
+
+### Enter the key
+
+The key is entered once per device. The prompt checks it against the server
+before saving it. It is stored in the game origin's `localStorage`. When
+storage is blocked, the key stays in memory for the page, and
+`promptFeedbackKey` also puts it in the URL fragment so the reload in the
+example above keeps it.
+
+On a phone without a keyboard, open the game once with
+`#yage-feedback-key=KEY` at the end of its URL. The key is read once and
+removed from the address bar. Pass `{ keyFromUrl: false }` to
+`hasFeedbackKey` and `hosted` to turn that off.
+
+**Access key** in the controls changes or forgets the key. When the server
+rejects the key, or the device has none, saving opens the key prompt and
+keeps the draft. **Retry save** then sends it with the new key.
+
+### Read comments remotely
+
+Pass the HTTPS API URL to the CLI and put the key in `YAGE_FEEDBACK_KEY`:
+
+```sh
+export YAGE_FEEDBACK_KEY="$(cat feedback.key)"
+npx yage-feedback list --status open --server https://feedback.example.com/
+npx yage-feedback show COMMENT_ID --server https://feedback.example.com/
+```
+
+The CLI sends the variable as `Authorization: Bearer`. When an HTTPS proxy
+injects that header itself, as agents in cloud sessions get credentials, the
+variable can hold any placeholder or be unset. The CLI never prints the key.
+`show` downloads the screenshot into a new private folder in the system temp
+directory and reports that local file as `screenshotPath`. Workflow commands work as they do
+locally.
+
+The gallery is at `https://feedback.example.com/gallery/`. Its page asks for
+the key and remembers it in that browser; **Forget key** removes it. The
+gallery page and its script hold no feedback data, so they load without the
+key; every comment, screenshot, and status request sends it. **Feedback
+gallery** in the game passes the stored key in the gallery URL's fragment.
+Copied agent instructions mention `YAGE_FEEDBACK_KEY` but never contain the
+key.
+
+### Deploy
+
+Any always-on machine or container with a persistent disk works:
+
+1. Put `--dir` on the persistent disk. It holds every comment, capture, and
+   screenshot as plain files. Run one server per directory.
+2. Store the key in a file readable only by the server's user, or in the
+   host's secret store as `YAGE_FEEDBACK_KEY`.
+3. Run the server under a supervisor that restarts it, such as a system
+   service or a container restart policy. `SIGTERM` stops it gracefully and
+   releases the directory lock.
+4. Point the HTTPS proxy at the bind address and port.
+
+After a crash, `.server.lock` stays in the directory and the next start
+fails. Confirm no feedback server is using the directory, then delete the
+lock. In a container, the recorded PID may belong to a new process after a
+restart, so check for a running server rather than the PID alone.
+
+To back up, copy the directory. Copying while the server runs can catch a
+comment mid-write; stop the server or take a disk snapshot for an exact copy.
+Restore by copying the files back while the server is stopped.
+
+To rotate the key, replace the key file or variable and restart. Devices with
+the old key see the rejection message and ask for the new one.
+
+### Security
+
+| Place   | Where the key lives                                                        |
+| ------- | -------------------------------------------------------------------------- |
+| Server  | `--key-file` (mode 600) or `YAGE_FEEDBACK_KEY`                             |
+| Game    | `localStorage` of the game's origin; any script on that origin can read it |
+| Gallery | `localStorage` of the server's origin                                      |
+| CLI     | `YAGE_FEEDBACK_KEY`, or a proxy that injects the header                    |
+
+A leaked key lets its holder read every comment, screenshot, and inspector
+snapshot, save new comments, and change their workflow status. It does not
+allow deleting comments or reading files outside the data directory. Rotate
+the key if it leaks. A key URL can stay in chat apps or browser history
+outside the game; prefer the prompt on shared devices.
+
 ## Plugin options
 
 ```ts yage-group="options" yage-context="engine"
@@ -191,6 +388,15 @@ Set `enabled` to the application’s debug flag. Disabled feedback mounts no UI
 or keyboard listeners. The compact controls become fully visible on hover or
 focus. F8 opens feedback and F9 toggles freeze; `shortcuts: false` disables
 those keys. Shortcuts ignore editable fields and open dialogs.
+
+On a touch screen without hover, the controls follow the device instead. A
+**Feedback** button and **Freeze / resume** sit in a corner, so freezing
+takes one tap. **Feedback** unfolds the other controls and **Close** folds
+them. **Move** sends the buttons to the next corner and remembers it, so they
+never stay over the game's own buttons. Every control is at least 44 CSS
+pixels and none depends on hover. In **Entities** mode, **Tap adds to
+selection** replaces holding Shift. The layout switches when the device
+changes, for example when a mouse is connected.
 
 Override keyboard bindings in the runtime plugin:
 
@@ -248,7 +454,7 @@ to retry it. The draft lasts until saved, discarded, or the plugin is destroyed
 The server validates PNG checksums and decodes the pixels before saving.
 Screenshots must be non-interlaced and contain at most 16,777,216 pixels. The
 server accepts only loopback Host headers, including CLI requests without an
-Origin header. Object-property order does not affect upload retry identity.
+Origin header, unless it runs in hosted mode. Object-property order does not affect upload retry identity.
 
 ## Contributing
 
