@@ -10,4 +10,4 @@ Add ten acoustic instruments to the built-in catalogue in `@yagejs-addons/synth/
 - The accordion's reeds and the theatre organ's ranks beat a whole number of times per loop at every pitch, so a held note joins its loop in phase.
 - An ESM bundle keeps only the instruments it imports by name.
 
-`renderAdditive` takes `vibratoCents` and `scoopCents` for its breath voices, each -1200 to 1200, and throws when the fundamental's highest pitch with them reaches 0.45 × the sample rate. Its sustain loop now holds six whole vibrato cycles, so the `flute` and `clarinet` loops end a little earlier and no longer jump in vibrato phase at the loop. A harmonic the vibrato would carry to 0.45 × the sample rate is now left out.
+`renderAdditive` takes `vibratoCents` and `scoopCents` for its breath voices, each -1200 to 1200, and throws when the fundamental's highest pitch with them and its 0.9-cent pitch wander reaches 0.45 × the sample rate. Its sustain loop now holds six whole vibrato cycles, so the `flute` and `clarinet` loops end a little earlier and no longer jump in vibrato phase at the loop. A harmonic the vibrato would carry to 0.45 × the sample rate is now left out.

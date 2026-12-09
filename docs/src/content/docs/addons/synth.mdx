@@ -877,8 +877,9 @@ noise, a vibrato that swells in from 0.15 s and a short scoop up into the
 note. `vibratoCents` sets the vibrato depth (default 8.6) and `scoopCents` the
 starting offset (default -3), each from -1200 to 1200. Its sustain loop holds
 six whole vibrato cycles, so a held note does not jump in pitch at the loop.
-A harmonic the vibrato or the scoop would carry to 0.45 × the sample rate is
-left out, and the call throws when the fundamental itself would reach it. The filters and the level and edge functions
+The pitch also wanders by up to 0.9 cents. A harmonic that the vibrato, the
+scoop and the wander together would carry to 0.45 × the sample rate is left
+out, and the call throws when the fundamental itself would reach it. The filters and the level and edge functions
 change the buffer they receive and return it. `fadeIn` and
 `fadeOut` take their length in samples. `prepareTonalLoop` crossfades the
 buffer in place and returns the loop end. `seededRandom` returns a function

@@ -16,8 +16,32 @@ interface AdditiveNote {
   readonly seed?: number;
   readonly harmonics: readonly number[];
   readonly breath: boolean;
-  readonly vibratoCents?: number;
-  readonly scoopCents?: number;
+  readonly vibratoCents: number;
+  readonly scoopCents: number;
+}
+
+/** Depth in cents of a breath voice's slow random pitch wander. */
+const WANDER_CENTS = 0.9;
+
+/**
+ * The highest pitch in Hz a note's fundamental reaches: a breath voice's
+ * vibrato, upward scoop and pitch wander together. The entry check and the
+ * harmonic filter both read it, so a note that is accepted keeps its
+ * fundamental.
+ */
+function highestPitch(
+  frequency: number,
+  breath: boolean,
+  vibratoCents: number,
+  scoopCents: number,
+): number {
+  return breath
+    ? frequency *
+        Math.exp(
+          (Math.abs(vibratoCents) + Math.max(0, scoopCents) + WANDER_CENTS) *
+            CENT,
+        )
+    : frequency;
 }
 
 function smooth(value: number): number {
@@ -34,8 +58,8 @@ function renderAdditiveNote({
   seed = 1,
   harmonics: harmonicWeights,
   breath: hasBreath,
-  vibratoCents,
-  scoopCents = -3,
+  vibratoCents: vibratoDepth,
+  scoopCents,
 }: AdditiveNote): Float32Array {
   if (
     !Number.isFinite(sampleRate) ||
@@ -60,19 +84,16 @@ function renderAdditiveNote({
   }
   const rng = seededRandom(seed);
   const output = new Float32Array(Math.round(duration * sampleRate));
-  const vibratoDepth = vibratoCents ?? 6 + 4 * velocity;
-  // The highest pitch the vibrato, the scoop and the wander reach: a
-  // harmonic stays only while it is below the band limit there.
-  const top = hasBreath
-    ? Math.exp((Math.abs(vibratoDepth) + Math.max(0, scoopCents) + 0.9) * CENT)
-    : 1;
+  // A harmonic stays only while it is below the band limit at the note's
+  // highest pitch.
+  const highest = highestPitch(frequency, hasBreath, vibratoDepth, scoopCents);
   const harmonics = harmonicWeights
     .map((weight, i) => ({
       order: i + 1,
       weight:
         weight * Math.exp(-(((i * frequency) / (3200 + 1400 * velocity)) ** 2)),
     }))
-    .filter(({ order }) => order * frequency * top < sampleRate * 0.45);
+    .filter(({ order }) => order * highest < sampleRate * BAND_LIMIT);
   const attack = 0.045 - 0.018 * velocity;
   const release = Math.min(0.1, duration / 4);
   const vibratoPhase = rng();
@@ -102,7 +123,7 @@ function renderAdditiveNote({
     const vibratoFade = smooth((t - 0.15) / 0.3);
     const cents = !hasBreath
       ? 0
-      : 0.9 * wander +
+      : WANDER_CENTS * wander +
         vibratoDepth * vibratoFade * vibrato +
         scoopCents * Math.exp(-t / 0.025);
     phase = (phase + (frequency / sampleRate) * Math.exp(cents * CENT)) % 1;
@@ -169,12 +190,20 @@ export interface SynthAdditiveOptions {
 
 /** Vibrato rate of a breath voice in Hz; the sustain loop holds whole cycles of it. */
 const VIBRATO_RATE = 5.1;
+/** Default peak vibrato depth of a breath voice in cents. */
+const DEFAULT_VIBRATO_CENTS = 8.6;
+/** Default starting pitch offset of a breath voice in cents. */
+const DEFAULT_SCOOP_CENTS = -3;
+/** A harmonic sounds only below this fraction of the sample rate. */
+const BAND_LIMIT = 0.45;
 
 /**
  * A two-second sustained note built from harmonics, with a phase-matched
  * sustain loop in sample indices that holds six whole vibrato cycles.
- * Normalised to 0.9. A harmonic the vibrato or the scoop would carry to
- * 0.45 × sampleRate is left out.
+ * Normalised to 0.9. A breath voice's pitch also wanders by up to 0.9
+ * cents. A harmonic the vibrato, the scoop and the wander together would
+ * carry to 0.45 × sampleRate is left out; throws when that harmonic is the
+ * fundamental.
  */
 export function renderAdditive(
   {
@@ -182,8 +211,8 @@ export function renderAdditive(
     seed,
     harmonics,
     breath,
-    vibratoCents,
-    scoopCents,
+    vibratoCents = DEFAULT_VIBRATO_CENTS,
+    scoopCents = DEFAULT_SCOOP_CENTS,
   }: SynthAdditiveOptions,
   sampleRate: number,
 ): SynthRenderLoop {
@@ -194,21 +223,16 @@ export function renderAdditive(
     ["vibratoCents", vibratoCents],
     ["scoopCents", scoopCents],
   ] as const)
-    if (
-      value !== undefined &&
-      (!Number.isFinite(value) || value < -1200 || value > 1200)
-    )
+    if (!Number.isFinite(value) || value < -1200 || value > 1200)
       throw new Error(
         `renderAdditive: ${name} must be -1200..1200, got ${value}`,
       );
-  const reach =
-    frequency *
-    Math.exp(
-      (Math.abs(vibratoCents ?? 0) + Math.max(0, scoopCents ?? 0)) * CENT,
-    );
-  if (breath && !(reach < sampleRate * 0.45))
+  // The harmonic filter drops what reaches the band limit at the highest
+  // pitch; a fundamental that does would leave only breath noise.
+  const highest = highestPitch(frequency, breath, vibratoCents, scoopCents);
+  if (breath && !(highest < sampleRate * BAND_LIMIT))
     throw new Error(
-      `renderAdditive: the highest pitch with the vibrato and scoop, ${reach.toFixed(2)} Hz, must be below 0.45 × sampleRate`,
+      `renderAdditive: the fundamental's highest pitch with the vibrato, the scoop and the ${WANDER_CENTS}-cent pitch wander must be below 0.45 × sampleRate (${sampleRate * BAND_LIMIT} Hz), got ${highest} Hz`,
     );
   const data = renderAdditiveNote({
     harmonics,
@@ -217,8 +241,8 @@ export function renderAdditive(
     sampleRate,
     seed,
     duration: 2,
-    ...(vibratoCents === undefined ? {} : { vibratoCents }),
-    ...(scoopCents === undefined ? {} : { scoopCents }),
+    vibratoCents,
+    scoopCents,
   });
   const loopStart = Math.round(0.6 * sampleRate);
   const loopEnd = prepareTonalLoop(

@@ -931,10 +931,11 @@ scoopCents? = -3 }, sampleRate)`: `{ samples, loopStart, loopEnd }`, two
   seconds, normalised to 0.9, the loop six whole vibrato cycles (5.1 Hz) from
   0.6 s. `vibratoCents` (swelling in from 0.15 s) and `scoopCents` (gliding
   home with a 25 ms time constant) apply with `breath` only, each -1200..1200.
-  A harmonic the vibrato or scoop would carry to 0.45 × sampleRate is left
-  out. Throws outside the instrument ranges (sampleRate 8000–96000, frequency
-  20–min(4000, sampleRate/4)) and when the fundamental's highest pitch with
-  the vibrato and scoop reaches 0.45 × sampleRate.
+  A breath voice's pitch also wanders by up to 0.9 cents. A harmonic whose
+  highest pitch (vibrato + upward scoop + 0.9 cents) reaches 0.45 × sampleRate
+  is left out. Throws outside the instrument ranges (sampleRate 8000–96000,
+  frequency 20–min(4000, sampleRate/4)) and when the fundamental's highest
+  pitch reaches 0.45 × sampleRate, so an accepted note keeps its fundamental.
 - `renderMetal({ duration, t60, frequencyScale, seed, noise?, squares?,
 attack? }, sampleRate)`: six detuned squares plus noise, not normalised.
 - `renderNoise({ color: "white" | "pink" | "brown", duration, seed, loop? },

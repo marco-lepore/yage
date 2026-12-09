@@ -81,6 +81,74 @@ describe("renderAdditive", () => {
     ).toThrow(/0\.45 × sampleRate/);
   });
 
+  it("throws when the pitch wander would carry the fundamental to the band limit", () => {
+    // 2000 Hz with 1017 cents of vibrato peaks at 3598.9 Hz, below 3600 Hz,
+    // but the 0.9-cent wander on top takes it past. The render left the
+    // fundamental out and returned breath noise alone.
+    expect(() =>
+      renderAdditive(
+        {
+          frequency: 2000,
+          vibratoCents: 1017,
+          breath: true,
+          harmonics: [1],
+          seed: 1,
+        },
+        8000,
+      ),
+    ).toThrow(
+      /^renderAdditive: the fundamental's highest pitch with the vibrato, the scoop and the 0\.9-cent pitch wander must be below 0\.45 × sampleRate \(3600 Hz\), got 3600\.\d+ Hz$/,
+    );
+  });
+
+  it("keeps the fundamental of every note it accepts", () => {
+    // Sweep the vibrato and the scoop across the band limit at the highest
+    // frequency each sample rate allows. A note either throws or sounds its
+    // fundamental: its samples differ from the same note's breath alone.
+    let accepted = 0;
+    let refused = 0;
+    for (const sampleRate of [8000, 11025, 16000]) {
+      for (const [vibratoCents, scoopCents] of [
+        ...Array.from({ length: 41 }, (_, k) => [1012 + k * 0.25, -3] as const),
+        ...Array.from({ length: 41 }, (_, k) => [-1012 - k * 0.25, 0] as const),
+        ...Array.from({ length: 41 }, (_, k) => [600, 412 + k * 0.25] as const),
+        [8.6, 1008.5] as const,
+        [0, 1016.6] as const,
+        [0, 1016.8] as const,
+      ]) {
+        const note = {
+          frequency: sampleRate / 4,
+          vibratoCents,
+          scoopCents,
+          breath: true,
+          seed: 1,
+        };
+        let samples: Float32Array;
+        try {
+          samples = renderAdditive(
+            { ...note, harmonics: [1] },
+            sampleRate,
+          ).samples;
+        } catch (error) {
+          expect(String(error)).toMatch(/fundamental's highest pitch/);
+          refused++;
+          continue;
+        }
+        accepted++;
+        const breathAlone = renderAdditive(
+          { ...note, harmonics: [0] },
+          sampleRate,
+        ).samples;
+        expect(
+          samples.some((v, i) => v !== breathAlone[i]),
+          `${sampleRate} Hz, vibrato ${vibratoCents}, scoop ${scoopCents}`,
+        ).toBe(true);
+      }
+    }
+    expect(accepted).toBeGreaterThan(50);
+    expect(refused).toBeGreaterThan(50);
+  });
+
   it("leaves out a harmonic the vibrato would carry past the band limit", () => {
     // 1790 Hz is below 3600 Hz at 8 kHz, but 16 cents of vibrato would take
     // it past; the render must match one without the second harmonic.
