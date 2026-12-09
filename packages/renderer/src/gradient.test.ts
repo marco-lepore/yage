@@ -67,7 +67,7 @@ describe("linearGradient", () => {
     });
   });
 
-  it("converts numeric color + alpha to rgba strings per stop", () => {
+  it("passes each stop to pixi as numeric channels and alpha", () => {
     captured.calls.length = 0;
     linearGradient({
       stops: [
@@ -75,12 +75,10 @@ describe("linearGradient", () => {
         { offset: 1, color: 0x102030 },
       ],
     });
-    const opts = captured.calls[0] as {
-      colorStops: { offset: number; color: string }[];
-    };
+    const opts = captured.calls[0] as { colorStops: unknown[] };
     expect(opts.colorStops).toEqual([
-      { offset: 0, color: "rgba(255,128,64,0.5)" },
-      { offset: 1, color: "rgba(16,32,48,1)" },
+      { offset: 0, color: { r: 255, g: 128, b: 64, a: 0.5 } },
+      { offset: 1, color: { r: 16, g: 32, b: 48, a: 1 } },
     ]);
   });
 });
@@ -144,7 +142,7 @@ describe("radialGradient", () => {
     });
   });
 
-  it("converts numeric color + alpha to rgba strings per stop (radial)", () => {
+  it("passes each stop to pixi as numeric channels and alpha (radial)", () => {
     captured.calls.length = 0;
     radialGradient({
       stops: [
@@ -152,12 +150,62 @@ describe("radialGradient", () => {
         { offset: 1, color: 0x102030 },
       ],
     });
-    const opts = captured.calls[0] as {
-      colorStops: { offset: number; color: string }[];
-    };
+    const opts = captured.calls[0] as { colorStops: unknown[] };
     expect(opts.colorStops).toEqual([
-      { offset: 0, color: "rgba(255,128,64,0.5)" },
-      { offset: 1, color: "rgba(16,32,48,1)" },
+      { offset: 0, color: { r: 255, g: 128, b: 64, a: 0.5 } },
+      { offset: 1, color: { r: 16, g: 32, b: 48, a: 1 } },
     ]);
+  });
+});
+
+describe.each([
+  ["linearGradient", linearGradient],
+  ["radialGradient", radialGradient],
+] as const)("%s stop validation", (name, create) => {
+  const first = { offset: 0, color: 0xffffff };
+
+  it.each([NaN, Infinity, 2, -0.5])("throws for alpha %s", (alpha) => {
+    captured.calls.length = 0;
+    expect(() =>
+      create({ stops: [first, { offset: 1, color: 0xffffff, alpha }] }),
+    ).toThrow(
+      new RangeError(
+        `${name}: stops[1].alpha must be a finite number from 0 to 1, got ${alpha}`,
+      ),
+    );
+    expect(captured.calls).toHaveLength(0);
+  });
+
+  it.each([NaN, -Infinity, 1.5, -0.1])("throws for offset %s", (offset) => {
+    captured.calls.length = 0;
+    expect(() =>
+      create({ stops: [first, { offset, color: 0xffffff }] }),
+    ).toThrow(
+      new RangeError(
+        `${name}: stops[1].offset must be a finite number from 0 to 1, got ${offset}`,
+      ),
+    );
+    expect(captured.calls).toHaveLength(0);
+  });
+
+  it.each([NaN, -1, 0x1000000, 1.5])("throws for color %s", (color) => {
+    captured.calls.length = 0;
+    expect(() => create({ stops: [{ offset: 0, color }] })).toThrow(
+      new RangeError(
+        `${name}: stops[0].color must be an integer from 0x000000 to 0xffffff, got ${color}`,
+      ),
+    );
+    expect(captured.calls).toHaveLength(0);
+  });
+
+  it("accepts the ends of each range", () => {
+    expect(() =>
+      create({
+        stops: [
+          { offset: 0, color: 0x000000, alpha: 0 },
+          { offset: 1, color: 0xffffff, alpha: 1 },
+        ],
+      }),
+    ).not.toThrow();
   });
 });

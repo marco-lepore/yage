@@ -241,6 +241,13 @@ to. Pass `space: "global"` to treat them as absolute pixels instead.
 `radialGradient` additionally accepts an `outerCenter` for non-concentric
 radial effects (rim lighting, directional glows).
 
+Each stop is checked before the gradient is created. `offset` and `alpha`
+must be finite numbers from 0 to 1, and `color` an integer from `0x000000`
+to `0xffffff`. Any other value throws a `RangeError` that names the stop,
+for example `radialGradient: stops[1].alpha must be a finite number from 0
+to 1, got 2`. An alpha outside the range is not clamped, so clamp a
+computed alpha yourself before passing it.
+
 Gradients own a GPU texture — call `.destroy()` in a component's
 `onDestroy()` when you're done with them.
 

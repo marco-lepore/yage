@@ -3,11 +3,11 @@ import type { GradientFill } from "./public-types.js";
 
 /** A single color stop along a gradient, with yage's numeric color + alpha pair. */
 export interface GradientStop {
-  /** Position along the gradient, 0 (start) to 1 (end). */
+  /** Position along the gradient, a finite number from 0 (start) to 1 (end). */
   offset: number;
-  /** Color as 0xRRGGBB. */
+  /** Color as 0xRRGGBB, an integer from 0x000000 to 0xffffff. */
   color: number;
-  /** Opacity 0-1. Default: 1. */
+  /** Opacity, a finite number from 0 to 1. Default: 1. */
   alpha?: number;
 }
 
@@ -57,12 +57,60 @@ export interface RadialGradientOptions {
   space?: GradientSpace;
 }
 
-function stopToCss(stop: GradientStop): { offset: number; color: string } {
-  const r = (stop.color >> 16) & 0xff;
-  const g = (stop.color >> 8) & 0xff;
-  const b = stop.color & 0xff;
-  const a = stop.alpha ?? 1;
-  return { offset: stop.offset, color: `rgba(${r},${g},${b},${a})` };
+/** A stop in the numeric form Pixi takes: channels 0-255, alpha 0-1. */
+interface NumericColorStop {
+  offset: number;
+  color: { r: number; g: number; b: number; a: number };
+}
+
+function isUnit(value: number): boolean {
+  return Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+/**
+ * Throw for the first stop value that is out of range, before any gradient
+ * is created. `context` is the factory's name.
+ */
+function assertStops(context: string, stops: readonly GradientStop[]): void {
+  stops.forEach((stop, index) => {
+    const at = `${context}: stops[${index}]`;
+    if (!isUnit(stop.offset)) {
+      throw new RangeError(
+        `${at}.offset must be a finite number from 0 to 1, got ${stop.offset}`,
+      );
+    }
+    if (
+      !Number.isInteger(stop.color) ||
+      stop.color < 0 ||
+      stop.color > 0xffffff
+    ) {
+      throw new RangeError(
+        `${at}.color must be an integer from 0x000000 to 0xffffff, got ${stop.color}`,
+      );
+    }
+    if (stop.alpha !== undefined && !isUnit(stop.alpha)) {
+      throw new RangeError(
+        `${at}.alpha must be a finite number from 0 to 1, got ${stop.alpha}`,
+      );
+    }
+  });
+}
+
+/**
+ * Split a stop's 0xRRGGBB color into numeric channels. The stop never
+ * becomes a CSS string, so an alpha below 1e-6 (which JavaScript prints in
+ * exponent notation) stays a valid color.
+ */
+function stopToNumericColor(stop: GradientStop): NumericColorStop {
+  return {
+    offset: stop.offset,
+    color: {
+      r: (stop.color >> 16) & 0xff,
+      g: (stop.color >> 8) & 0xff,
+      b: stop.color & 0xff,
+      a: stop.alpha ?? 1,
+    },
+  };
 }
 
 /**
@@ -75,8 +123,12 @@ function stopToCss(stop: GradientStop): { offset: number; color: string } {
  * Returns a `GradientFill` (pixi `FillGradient` under the hood). Call
  * `.destroy()` when you're done with it to release the backing texture —
  * components typically do this in `onDestroy()`.
+ *
+ * Throws a `RangeError` naming the stop when an `offset`, `color` or `alpha`
+ * is out of range; nothing is created.
  */
 export function linearGradient(options: LinearGradientOptions): GradientFill {
+  assertStops("linearGradient", options.stops);
   const axis = options.axis ?? "vertical";
   const start = options.start ?? { x: 0, y: 0 };
   const end =
@@ -85,7 +137,7 @@ export function linearGradient(options: LinearGradientOptions): GradientFill {
     type: "linear",
     start,
     end,
-    colorStops: options.stops.map(stopToCss),
+    colorStops: options.stops.map(stopToNumericColor),
     textureSpace: options.space ?? "local",
   });
 }
@@ -93,8 +145,12 @@ export function linearGradient(options: LinearGradientOptions): GradientFill {
 /**
  * Create a radial gradient fill. In `"local"` space (the default), centers
  * are in the 0-1 range of the filled shape's bounds.
+ *
+ * Throws a `RangeError` naming the stop when an `offset`, `color` or `alpha`
+ * is out of range; nothing is created.
  */
 export function radialGradient(options: RadialGradientOptions): GradientFill {
+  assertStops("radialGradient", options.stops);
   const center = options.center ?? { x: 0.5, y: 0.5 };
   return new FillGradient({
     type: "radial",
@@ -102,7 +158,7 @@ export function radialGradient(options: RadialGradientOptions): GradientFill {
     outerCenter: options.outerCenter ?? center,
     innerRadius: options.innerRadius ?? 0,
     outerRadius: options.outerRadius ?? 0.5,
-    colorStops: options.stops.map(stopToCss),
+    colorStops: options.stops.map(stopToNumericColor),
     textureSpace: options.space ?? "local",
   });
 }
