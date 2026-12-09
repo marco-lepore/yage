@@ -10,7 +10,7 @@
 import { biquad, onePoleLP } from "./filters.js";
 import { seededRandom } from "../random.js";
 import {
-  TWO_PI,
+  CENT,
   dcBlock,
   fadeOut,
   limit,
@@ -18,6 +18,7 @@ import {
   samples,
   sinCycles,
   t60Coef,
+  TWO_PI,
 } from "./util.js";
 
 export interface ElectricPianoOptions {
@@ -84,7 +85,7 @@ export function renderElectricPiano(
     out[i] = a * (v + 0.12 * v * v);
     const bend =
       wobCents !== 0
-        ? Math.pow(2, (wobCents * sinCycles(wobRate * i + wobPhase)) / 1200)
+        ? Math.exp(wobCents * sinCycles(wobRate * i + wobPhase) * CENT)
         : 1;
     p += (freq * bend) / sr;
     if (p >= 1) p -= 1;

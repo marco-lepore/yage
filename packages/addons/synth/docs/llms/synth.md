@@ -673,7 +673,7 @@ what it registered — `plugin.aliases` lists them.
 
 Import instruments by name from `@yagejs-addons/synth/instruments`. An
 ESM bundle keeps only the instruments it imports. A `require()` of
-`@yagejs-addons/synth/instruments` loads all 52 instruments, because
+`@yagejs-addons/synth/instruments` loads all 62 instruments, because
 CommonJS cannot drop unused exports.
 Each definition provides `sound(options?)` for a portable descriptor and
 `render(options?, sampleRate?)` for samples with optional sustain points.
@@ -697,47 +697,111 @@ engine.use(
 );
 ```
 
-Available names: banjo, bass, uprightBass, guzheng, marimba, kalimba,
-glassBell, vibraphone, bell, electricPiano, pad, flute, clarinet, organ,
-kick, brushTap, brushSwish, shaker, rim, clap, ride, cymbal, tom,
-pinkNoise, brownNoise and whiteNoise. `synthInstruments` from
-`@yagejs-addons/synth/instruments` contains every definition when the
-application needs the complete catalogue.
+The catalogue holds 62 instruments. One with a sustain loop holds its
+note while it plays with `loop: true`, until you release it. The others
+ring out once and stop.
 
-The percussion and electronic instruments:
+| Name              | Sound                                                                              | Sustain loop |
+| ----------------- | ---------------------------------------------------------------------------------- | ------------ |
+| `accordion`       | A musette accordion: two beating reeds on a bellows tremolo                        | yes          |
+| `acid`            | Resonant sawtooth line note whose filter snaps open and shut                       | no           |
+| `acidAccent`      | The accented acid note: wider, faster filter and more resonance                    | no           |
+| `anvil`           | Ringing struck steel; `rootNote` 84                                                | no           |
+| `banjo`           | A bright steel string under a pick, short decay                                    | no           |
+| `bass`            | A warm plucked bass with a round thump                                             | no           |
+| `bell`            | A cast bell: hum, prime, tierce and a bright strike                                | no           |
+| `breakSnare`      | Higher, shorter snare for chopped breakbeats                                       | no           |
+| `brownNoise`      | Deep, rumbling noise                                                               | yes          |
+| `brushSwish`      | A brush swirled across a snare head                                                | no           |
+| `brushTap`        | A brush tap on a snare                                                             | no           |
+| `clap`            | A hand clap from a few players                                                     | no           |
+| `clarinet`        | A clarinet: odd harmonics and breath                                               | yes          |
+| `clockTick`       | A clock's bright tick: a metal click over a wooden knock                           | no           |
+| `clockTock`       | The lower, rounder half of the tick-tock pair                                      | no           |
+| `concertBassDrum` | Concert bass drum: a deep, soft-beater boom with a long skin ring                  | no           |
+| `crash`           | Hard, bright crash cymbal with a long wash                                         | no           |
+| `cymbal`          | A bright cymbal wash                                                               | no           |
+| `downlifter`      | Falling noise sweep and sub drop over 1.5 s                                        | no           |
+| `electricPiano`   | A tine electric piano that barks and mellows                                       | no           |
+| `fiddle`          | A fiddle: a quick bow bite and a vibrato after 150 ms                              | yes          |
+| `flute`           | A flute: soft harmonics and breath                                                 | yes          |
+| `glassBell`       | Glass bells with a long shimmering tail                                            | no           |
+| `glockenspiel`    | A steel bar under a hard mallet, bright and short                                  | no           |
+| `gong`            | Gong around 104 Hz whose upper modes bloom after the strike; rings 4 s             | no           |
+| `guzheng`         | A plucked zither with a bend into pitch                                            | no           |
+| `hatClosed`       | Closed hi-hat tick                                                                 | no           |
+| `hatOpen`         | Open hi-hat ringing about half a second                                            | no           |
+| `hatPedal`        | Hi-hat closed with the foot: a short "chick"                                       | no           |
+| `heartbeat`       | A soft, low heartbeat thud                                                         | no           |
+| `hoover`          | Sustained rave lead that dives into the note from a fifth above; 2.5 s loop        | yes          |
+| `kalimba`         | A thumb piano tine in a wooden box                                                 | no           |
+| `kick`            | A felt-beater bass drum                                                            | no           |
+| `lowString`       | A low bowed string: a dark body and no vibrato                                     | yes          |
+| `marimba`         | A wooden bar under a soft mallet                                                   | no           |
+| `musicBox`        | A plucked steel comb tooth, pure and thin                                          | no           |
+| `mutedTrumpet`    | A trumpet into a Harmon mute: nasal, with a late vibrato                           | yes          |
+| `organ`           | An organ from steady harmonic oscillators                                          | yes          |
+| `pad`             | A soft synth pad                                                                   | yes          |
+| `piano`           | An upright piano note that rings out                                               | no           |
+| `pinkNoise`       | Even, rushing noise                                                                | yes          |
+| `punchKick`       | Electronic kick: a fast pitch drop into a 52 Hz body, a click and drive            | no           |
+| `reese`           | Sustained bass of two sawtooths phasing slowly; the loop holds four phasing cycles | yes          |
+| `ride`            | A jazz ride cymbal: a ping over a long wash                                        | no           |
+| `rim`             | A cross-stick rim click                                                            | no           |
+| `riser`           | Noise sweep that builds for 2 s and peaks at its end                               | no           |
+| `sawBass`         | Driven two-sawtooth bass with a sub                                                | no           |
+| `sawPad`          | Sustained dark sawtooth pad with a slow swell                                      | yes          |
+| `scratch`         | A vinyl scratch: a sung vowel dragged back and forth                               | no           |
+| `shaker`          | An egg shaker                                                                      | no           |
+| `snare`           | Snare: a tuned head around 190 Hz under a bright noise crack                       | no           |
+| `stab`            | Short chord stab through a fast filter                                             | no           |
+| `supersaw`        | Sustained lead of seven detuned sawtooths                                          | yes          |
+| `synthTom`        | Synth tom that drops into its note within 30 ms; `rootNote` 45                     | no           |
+| `theatreOrgan`    | A cinema organ pipe on a deep tremulant                                            | yes          |
+| `tom`             | A tuned low tom at MIDI note 43                                                    | no           |
+| `toyPiano`        | A struck steel rod, clear and a little sour                                        | no           |
+| `uprightBass`     | A gut string plucked with a finger                                                 | no           |
+| `vibraphone`      | Aluminium bars that ring for seconds                                               | no           |
+| `whistle`         | A tin whistle with breath and a delayed vibrato                                    | yes          |
+| `whiteNoise`      | Bright, hissing noise                                                              | yes          |
+| `woodblock`       | Hollow, dry woodblock; `rootNote` 81                                               | no           |
 
-| Instrument        | Sound                                                                              |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| `acid`            | Resonant sawtooth line note whose filter snaps open and shut                       |
-| `acidAccent`      | The accented acid note: wider, faster filter and more resonance                    |
-| `anvil`           | Ringing struck steel; `rootNote` 84                                                |
-| `breakSnare`      | Higher, shorter snare for chopped breakbeats                                       |
-| `clockTick`       | A clock's bright tick: a metal click over a wooden knock                           |
-| `clockTock`       | The lower, rounder half of the tick-tock pair                                      |
-| `concertBassDrum` | Concert bass drum: a deep, soft-beater boom with a long skin ring                  |
-| `crash`           | Hard, bright crash cymbal with a long wash                                         |
-| `downlifter`      | Falling noise sweep and sub drop over 1.5 s                                        |
-| `gong`            | Gong around 104 Hz whose upper modes bloom after the strike; rings 4 s             |
-| `hatClosed`       | Closed hi-hat tick                                                                 |
-| `hatOpen`         | Open hi-hat ringing about half a second                                            |
-| `hatPedal`        | Hi-hat closed with the foot: a short "chick"                                       |
-| `heartbeat`       | A soft, low heartbeat thud                                                         |
-| `hoover`          | Sustained rave lead that dives into the note from a fifth above; 2.5 s loop        |
-| `punchKick`       | Electronic kick: a fast pitch drop into a 52 Hz body, a click and drive            |
-| `reese`           | Sustained bass of two sawtooths phasing slowly; the loop holds four phasing cycles |
-| `riser`           | Noise sweep that builds for 2 s and peaks at its end                               |
-| `sawBass`         | Driven two-sawtooth bass with a sub                                                |
-| `sawPad`          | Sustained dark sawtooth pad with a slow swell                                      |
-| `scratch`         | A vinyl scratch: a sung vowel dragged back and forth                               |
-| `snare`           | Snare: a tuned head around 190 Hz under a bright noise crack                       |
-| `stab`            | Short chord stab through a fast filter                                             |
-| `supersaw`        | Sustained lead of seven detuned sawtooths                                          |
-| `synthTom`        | Synth tom that drops into its note within 30 ms; `rootNote` 45                     |
-| `woodblock`       | Hollow, dry woodblock; `rootNote` 81                                               |
+`synthInstruments` from `@yagejs-addons/synth/instruments` contains every
+definition when the application needs the complete catalogue.
 
-The sustained voices and the bass, acid and stab notes follow `frequency`;
-the drums and effects ignore it. A small kit, played through the cue
-player, so a closed hat chokes the open one and repeated hits vary:
+A small acoustic band, registered under the aliases a song or a cue
+plays:
+
+```ts yage-context="engine"
+import { AudioPlugin } from "@yagejs/audio";
+import { SynthPlugin } from "@yagejs-addons/synth";
+import {
+  accordion,
+  fiddle,
+  lowString,
+  musicBox,
+  piano,
+} from "@yagejs-addons/synth/instruments";
+
+engine.use(new AudioPlugin());
+engine.use(
+  new SynthPlugin({
+    instruments: { accordion, fiddle, lowString, musicBox, piano },
+    sounds: {
+      piano: piano.sound(),
+      squeezebox: accordion.sound({ frequency: 220 }),
+      melody: fiddle.sound({ frequency: 440, seed: 3 }),
+      cello: lowString.sound({ frequency: 65.406391, volume: 0.25 }),
+      chime: musicBox.sound({ frequency: 1046.502261 }),
+    },
+  }),
+);
+```
+
+Among the percussion and electronic instruments, the sustained voices and
+the bass, acid and stab notes follow `frequency`; the drums and effects
+ignore it. A small kit, played through the cue player, so a closed hat
+chokes the open one and repeated hits vary:
 
 ```ts yage-context="engine"
 import { AudioPlugin } from "@yagejs/audio";
@@ -803,9 +867,8 @@ third argument applies to `renderSynthInstrument`, `renderSynthSound` and
 `synthBuffer`, and the fourth to `renderSynthSound` and `synthBuffer`.
 Patches and jingles need neither set.
 
-`sampleBuffer(sample)` creates an AudioBuffer. Pad, flute, clarinet, organ,
-reese, supersaw, sawPad, hoover and noise samples include sustain regions in
-seconds. SynthPlugin registers
+`sampleBuffer(sample)` creates an AudioBuffer. Samples of the instruments
+with a sustain loop in the table include sustain regions in seconds. SynthPlugin registers
 each sample's sustain region and root note with its alias, so the music addon
 transposes notes without a `rootNote` in the song. With manual registration,
 pass them to `registerSound(alias, buffer, { loopStart, loopEnd, rootNote })`.
@@ -869,9 +932,16 @@ twangCents?, twangTime?, vibrato?, thump? }, sampleRate)`: Karplus–Strong
 - `renderModal({ frequency, duration, partials: { ratio, amp, t60, cents? }[],
 attack, strike, strikeFrequency, strikeTime?, seed }, sampleRate)`: decaying
   partials plus a strike click, not normalised.
-- `renderAdditive({ frequency, seed, harmonics, breath }, sampleRate)`:
-  `{ samples, loopStart, loopEnd }`, two seconds, normalised to 0.9; throws outside
-  the instrument ranges (sampleRate 8000–96000, frequency 20–min(4000, sampleRate/4)).
+- `renderAdditive({ frequency, seed, harmonics, breath, vibratoCents? = 8.6,
+scoopCents? = -3 }, sampleRate)`: `{ samples, loopStart, loopEnd }`, two
+  seconds, normalised to 0.9, the loop six whole vibrato cycles (5.1 Hz) from
+  0.6 s. `vibratoCents` (swelling in from 0.15 s) and `scoopCents` (gliding
+  home with a 25 ms time constant) apply with `breath` only, each -1200..1200.
+  A breath voice's pitch also wanders by up to 0.9 cents. A harmonic whose
+  highest pitch (vibrato + upward scoop + 0.9 cents) reaches 0.45 × sampleRate
+  is left out. Throws outside the instrument ranges (sampleRate 8000–96000,
+  frequency 20–min(4000, sampleRate/4)) and when the fundamental's highest
+  pitch reaches 0.45 × sampleRate, so an accepted note keeps its fundamental.
 - `renderMetal({ duration, t60, frequencyScale, seed, noise?, squares?,
 attack? }, sampleRate)`: six detuned squares plus noise, not normalised.
 - `renderNoise({ color: "white" | "pink" | "brown", duration, seed, loop? },
@@ -1384,6 +1454,8 @@ Unknown fields throw. Portable data limits duration
 and delay to 30 seconds each, layers to 32 patches, and jingles to 256 notes
 within 60 seconds. Volumes are 0–1 and seeds are uint32.
 
-Flute and clarinet combine authored harmonic spectra with breath noise and
-pitch motion. Organ combines harmonic oscillators. All three include a
-sustain region and use the package's MIT license.
+Flute, clarinet and whistle combine authored harmonic spectra with breath
+noise and pitch motion; the whistle sets a deeper vibrato and a wider scoop
+with `renderAdditive`'s `vibratoCents` and `scoopCents`. Organ combines
+harmonic oscillators. All four include a sustain region and use the
+package's MIT license.

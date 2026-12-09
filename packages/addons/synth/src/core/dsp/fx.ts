@@ -11,6 +11,7 @@
 import { biquad, onePoleLP, svf, type SynthSvfMode } from "./filters.js";
 import { renderModal, type SynthModalPartial } from "./mallet.js";
 import {
+  CENT,
   polyBlep,
   requireFinite,
   requireNonNegative,
@@ -19,9 +20,6 @@ import {
   sinCycles,
   t60Coef,
 } from "./util.js";
-
-/** ln(2)/1200: small cent offsets as a linear frequency factor. */
-const CENT = Math.LN2 / 1200;
 
 function startIndex(at: number, sr: number): number {
   return Math.max(0, Math.round(at * sr));

@@ -8,6 +8,7 @@ import type { SynthRenderLoop } from "../defineInstrument.js";
 import { biquad } from "./filters.js";
 import { seededRandom } from "../random.js";
 import {
+  CENT,
   dcBlock,
   limit,
   normalize,
@@ -16,9 +17,6 @@ import {
   samples,
   sinCycles,
 } from "./util.js";
-
-/** ln(2)/1200: small cent offsets as a linear frequency factor. */
-const CENT = Math.LN2 / 1200;
 
 export function renderPad(
   freq: number,

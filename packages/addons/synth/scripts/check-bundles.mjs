@@ -80,6 +80,12 @@ for (const symbol of [
   record(label, code);
 }
 
+// The instruments that call each shared building block.
+const sharedBlocks = {
+  renderAdditive: ["clarinet", "flute", "organ", "whistle"],
+  renderBowed: ["fiddle", "lowString"],
+};
+
 // A named import from the instrument barrel keeps that instrument's renderer
 // and drops every other one.
 for (const name of names) {
@@ -98,12 +104,21 @@ for (const name of names) {
     false,
   );
   for (const other of names) {
-    // The white noise generator is a building block the drums share, so
-    // only the instrument name (checked above) marks the whiteNoise
-    // instrument.
+    // These instruments call a shared building block (renderAdditive,
+    // renderBowed, the white noise generator the drums share) with their
+    // own settings and have no renderer of their own, so only the
+    // instrument name (checked above) marks them.
     if (
       other === name ||
-      ["flute", "clarinet", "organ", "whiteNoise"].includes(other)
+      [
+        "clarinet",
+        "fiddle",
+        "flute",
+        "lowString",
+        "organ",
+        "whistle",
+        "whiteNoise",
+      ].includes(other)
     )
       continue;
     const renderer =
@@ -116,6 +131,15 @@ for (const name of names) {
       new RegExp(`function ${renderer}\\b`).test(readable.code),
       false,
       `${label} retains ${renderer}`,
+    );
+  }
+  // The shared building blocks stay out of the instruments that don't call them.
+  for (const [block, users] of Object.entries(sharedBlocks)) {
+    if (users.includes(name)) continue;
+    assert.equal(
+      new RegExp(`function ${block}\\b`).test(readable.code),
+      false,
+      `${label} retains ${block}`,
     );
   }
   if (["banjo", "flute", "snare", "supersaw"].includes(name))

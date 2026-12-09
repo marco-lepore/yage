@@ -6,21 +6,19 @@
 import { seededRandom } from "../random.js";
 import type { SynthRenderLoop } from "../result.js";
 import { biquad, biquadCoefs } from "./filters.js";
+import { renderBuzz } from "./buzz.js";
 import {
+  CENT,
   dcBlock,
   limit,
   normalize,
-  polyBlep,
-  prepareTonalLoop,
   requireFinite,
   requireNonNegative,
   requirePositive,
   samples,
   sinCycles,
+  tonalLoop,
 } from "./util.js";
-
-/** ln(2)/1200: small cent offsets as a linear frequency factor. */
-const CENT = Math.LN2 / 1200;
 
 /** One body resonance of a bowed instrument. */
 export interface SynthFormant {
@@ -146,40 +144,34 @@ export function renderBowed(
   );
 
   const n = samples(loopEndSeconds + 0.06, sampleRate);
-  const source = new Float32Array(n);
-  const hair = new Float32Array(n);
-  const random = seededRandom(o.seed ?? 1);
-  let phase = random();
-  const attackN = Math.max(1, attack * sampleRate);
-  const scoopK = Math.exp(-1 / (Math.max(0.005, scoopTime) * sampleRate));
-  const scratchK = Math.exp(-1 / (0.05 * sampleRate));
-  let scoop = scoopCents;
-  let scratch = 1;
+  const { tone: source, noise: hair } = renderBuzz(
+    {
+      frequency: o.frequency,
+      length: n,
+      attack,
+      attackCurve: "sine",
+      vibratoRate,
+      vibratoCents,
+      vibratoDelay,
+      vibratoSwell: 0.25,
+      scoopCents,
+      scoopTime,
+      // Bow hair noise rides the string's motion, louder while the bow bites.
+      noiseLevel: bowNoise,
+      noiseOnset: 3,
+      noiseOnsetTime: 0.05,
+      noiseFloor: 0.55,
+      noiseFollow: 0.45,
+    },
+    sampleRate,
+    seededRandom(o.seed ?? 1),
+  );
+  // Bow pressure breathes a little.
   for (let i = 0; i < n; i++) {
     const t = i / sampleRate;
-    const vibrato =
-      vibratoCents * Math.min(1, Math.max(0, (t - vibratoDelay) / 0.25));
-    const cents =
-      scoop + (vibrato !== 0 ? vibrato * sinCycles(vibratoRate * t) : 0);
-    const f = o.frequency * (1 + cents * CENT);
-    const dt = f / sampleRate;
-    const saw = 2 * phase - 1 - polyBlep(phase, dt);
-    const env = i < attackN ? Math.sin(((i / attackN) * Math.PI) / 2) : 1;
-    // Bow pressure breathes a little.
-    const pressure =
-      1 + 0.035 * sinCycles(2.3 * t + 0.3) + 0.02 * sinCycles(3.7 * t);
-    source[i] = saw * env * pressure;
-    // Bow hair noise rides the string's motion, louder while the bow bites.
-    hair[i] =
-      (random() * 2 - 1) *
-      (0.55 + 0.45 * saw) *
-      bowNoise *
-      (1 + 3 * scratch) *
-      env;
-    phase += dt;
-    phase -= Math.floor(phase);
-    scoop *= scoopK;
-    scratch *= scratchK;
+    source[i] =
+      source[i]! *
+      (1 + 0.035 * sinCycles(2.3 * t + 0.3) + 0.02 * sinCycles(3.7 * t));
   }
   biquad(hair, "bandpass", Math.min(3200, sampleRate * 0.45), 0.8, sampleRate);
   for (let i = 0; i < n; i++) source[i] = source[i]! + hair[i]!;
@@ -219,15 +211,12 @@ export function renderBowed(
   biquad(out, "highpass", Math.max(60, o.frequency * 0.7), 0.7, sampleRate);
   dcBlock(out, sampleRate);
   limit(normalize(out, 0.85));
-  const loopStart = samples(loopStartSeconds, sampleRate);
-  const loopEnd = prepareTonalLoop(
+  return tonalLoop(
     out,
     sampleRate,
-    loopStart,
-    samples(loopEndSeconds, sampleRate),
     o.frequency,
-    samples(0.06, sampleRate),
+    loopStartSeconds,
+    loopEndSeconds,
+    0.06,
   );
-  limit(out, 0.97);
-  return { samples: out, loopStart, loopEnd };
 }

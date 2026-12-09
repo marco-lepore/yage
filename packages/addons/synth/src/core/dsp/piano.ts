@@ -17,6 +17,7 @@
 import { seededRandom } from "../random.js";
 import { biquad, onePoleLP } from "./filters.js";
 import {
+  CENT,
   dcBlock,
   fadeOut,
   normalizeLoudness,
@@ -164,7 +165,7 @@ export function renderPiano(
     const dPrompt = Math.pow(0.001, 1 / Math.max(1e-4, tPrompt * sampleRate));
     const len = Math.min(n, Math.ceil(tAfter * 1.25 * sampleRate));
     for (let s = 0; s < strings; s++) {
-      const f = fp * Math.pow(2, (cents[s]! + (rng() - 0.5) * 0.8) / 1200);
+      const f = fp * Math.exp((cents[s]! + (rng() - 0.5) * 0.8) * CENT);
       const w = (TWO_PI * f) / sampleRate;
       const cw = Math.cos(w);
       const sw = Math.sin(w);
