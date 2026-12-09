@@ -630,17 +630,23 @@ declare class LoopSound extends Component {
 
 - `LoopSound` starts the loop on enable and fades it out on disable and
   destroy; enabling again starts a new loop from the kept value.
-- `stop(fade)` fades the channel and stops everything in it at the end of
-  the fade, then removes the channel, its inserts and the scheduler hook on
-  the next audio tick. One-shots played on `loop.channel` go with it. A fade
-  of 0, or a stop while the loop's channel is paused, removes it at once. A
+- `stop(fade)` fades the channel, then removes it (with its inserts, every
+  sound on it and the scheduler hook) once every sound on it has ended, or at
+  the end of the stop's fade. A one-shot on `loop.channel` always finishes its
+  fade. A fade of 0, or a stop while the loop's channel is paused, removes it
+  at once. `stop` also works after the voices ended from outside, while
+  sounds remain on the channel. A `stop` during a fade-out never restarts or
+  extends it: a shorter `fade` moves the end earlier, any other is ignored,
+  so calling `stop()` every frame still ends on time. A
   voice the game paused on its own (`loop.voices[i].paused = true`) stops at
   once; the rest fade. Filter ids may be any string, `__proto__` included.
 - `set(value)` without `duration` does nothing when `value` equals the
   current value. It does nothing on a stopped loop. When the parent channel
   was removed, or every voice ended from outside (`stopAll`, `stopChannel`),
-  the loop removes what is left, `stopped` turns true, and `set` does nothing;
-  a scheduler tick notices ended voices too.
+  `stopped` turns true and `set` does nothing; the channel is removed once
+  every sound on it has ended (a removed parent took it already), or sooner
+  by `stop(fade)`. A scheduler tick
+  notices ended voices too.
 - Pausing the parent channel pauses the voices and skips `tick`. `tick` runs
   on the audio scheduler (every ~25 ms while audio is unlocked), through
   `ErrorBoundary.wrapCallback` (kind `Synth loop tick`); a throw is recorded

@@ -752,6 +752,14 @@ explicit start time to be at or after the current audio time.
 Create a child channel with `audio.createChannel("engine", { parent: "sfx" })`.
 Parent gain and mute affect already-booked voices. Parent pause and stop affect
 all descendants. `removeChannel(name)` stops its voices and removes its children.
+`audio.channelVoiceCount(name)` counts the sounds of a channel and its child
+channels that are playing, paused or booked to start. A sound leaves the
+count when it finishes. After `stopChannel(name, at)` the count drops once
+those sounds finish, so you can wait for it before removing the channel. A
+paused sound does not finish at `at`: it stays counted until you resume it
+or stop it without a time, so give the wait a deadline when sounds on the
+channel can be paused. Reading an unknown channel returns 0 and does not
+create it.
 The default `sfx` and `music` channels remain when you configure extra channels.
 
 For a custom sequencer, `addScheduler((now, horizon) => { ... })` returns an

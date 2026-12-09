@@ -515,6 +515,12 @@ sc.volume;
   stops at `at`. `stop(at?)` can book a stop.
 - `createChannel(name, { parent?, volume? })`: unique named channel; parent must
   already exist. `removeChannel(name)` stops and removes descendants.
+- `channelVoiceCount(name): number`: sounds of the channel and its child
+  channels that are playing, paused or booked; drops as each one finishes.
+  After `stopChannel(name, at)` it drops once those sounds finish, not at
+  `at` itself. A paused sound stays counted until it is resumed and
+  finishes, or is stopped without a time. Read-only: an unknown channel
+  reports 0 and is not created.
 - Parent gain/mute changes affect booked voices. Parent pause/stop propagates.
   Configured channels augment defaults `sfx: 1`, `music: 0.7`.
 - `setChannelVolume(name, volume, automation?)`: gain automation on all voices.

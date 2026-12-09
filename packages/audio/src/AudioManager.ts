@@ -539,6 +539,19 @@ export class AudioManager {
     if (!state) return this.currentTime;
     return (state.pauseAt ?? this.currentTime) - state.pausedTotal;
   }
+  /**
+   * How many sounds of a channel and its child channels are playing, paused
+   * or booked. A sound leaves the count when it finishes, so after
+   * `stopChannel(name, at)` the count drops once those sounds finish. A
+   * paused sound stays counted until it is resumed and finishes, or is
+   * stopped without a time. Unknown channels report 0; reading does not
+   * create them.
+   */
+  channelVoiceCount(name: string): number {
+    let count = 0;
+    for (const state of this.descendants(name)) count += state.handles.size;
+    return count;
+  }
   /** Stop and remove a channel and every child channel. */
   removeChannel(name: string): void {
     this.stopChannel(name);
