@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { FeedbackLauncher } from "./FeedbackLauncher.js";
 import { resolveShortcuts } from "../../shared/shortcuts.js";
 import type { FeedbackShortcuts } from "../../shared/shortcuts.js";
@@ -147,4 +147,103 @@ it("rebinds frame stepping and enables it only while frozen outside dialogs", ()
   document.body.append(dialog);
   key("Period");
   expect(state.frames()).toBe(11);
+});
+function mediaQuery(matches: boolean) {
+  const listeners = new Set<() => void>();
+  const query = {
+    matches,
+    addEventListener: (_: string, listener: () => void) =>
+      listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) =>
+      listeners.delete(listener),
+  };
+  vi.stubGlobal("matchMedia", () => query);
+  return {
+    set(value: boolean) {
+      query.matches = value;
+      for (const listener of listeners) listener();
+    },
+    listeners,
+  };
+}
+it("follows the device: a folded panel on touch screens, the row with a mouse", () => {
+  const media = mediaQuery(true);
+  let changed = 0;
+  let opened = 0;
+  let toggled = 0;
+  const launcher = new FeedbackLauncher(
+    {
+      open: () => opened++,
+      toggleFreeze: () => ++toggled % 2 === 1,
+      canStep: () => false,
+      step: () => {},
+    },
+    resolveShortcuts(true),
+    () => "https://feedback.test/gallery/",
+    { changeKey: () => changed++ },
+  );
+  launchers.push(launcher);
+  const element = launcher.element;
+  const names = (root: Element) =>
+    [...root.querySelectorAll("button")].map((one) => one.textContent);
+  expect(element.classList.contains("yage-feedback-touch")).toBe(true);
+  const controls = element.querySelector<HTMLElement>(".controls")!;
+  const toggle = element.querySelector<HTMLButtonElement>(".toggle")!;
+  expect(controls.hidden).toBe(true);
+  // Freezing stays one tap away, outside the folded panel.
+  expect(names(element.querySelector(".bar")!)).toEqual([
+    "Freeze / resume",
+    "Feedback",
+  ]);
+  element.querySelector<HTMLButtonElement>(".bar button")!.click();
+  expect(toggled).toBe(1);
+  toggle.click();
+  expect(controls.hidden).toBe(false);
+  expect(names(controls)).toEqual([
+    "Leave feedback",
+    "+1 frame",
+    "+10 frames",
+    "Feedback gallery",
+    "Access key",
+    "Move",
+  ]);
+  const button = (name: string) =>
+    [...element.querySelectorAll("button")].find(
+      (one) => one.textContent === name,
+    )!;
+  button("Leave feedback").click();
+  button("Access key").click();
+  expect([opened, changed]).toEqual([1, 1]);
+  expect(element.dataset["corner"]).toBe("bottom-right");
+  button("Move").click();
+  expect(element.dataset["corner"]).toBe("bottom-left");
+  expect(localStorage.getItem("yage-feedback-corner")).toBe("bottom-left");
+  toggle.click();
+  launcher.error(new Error("Clock is owned"));
+  expect(controls.hidden).toBe(false);
+
+  // A mouse arrives: the same buttons return to today's row.
+  media.set(false);
+  expect(element.classList.contains("yage-feedback-touch")).toBe(false);
+  expect(names(element)).toEqual([
+    "Clock is owned",
+    "Freeze / resume",
+    "+1 frame",
+    "+10 frames",
+    "Feedback gallery",
+    "Access key",
+  ]);
+  expect(element.querySelector(".controls, .toggle")).toBeNull();
+  launcher.destroy();
+  expect(media.listeners.size).toBe(0);
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+it("keeps today's row without a key store or a touch screen", () => {
+  mediaQuery(false);
+  const state = setup();
+  expect(
+    [...state.launcher.element.children].map((one) => one.textContent),
+  ).toEqual(["Leave feedback", "Freeze / resume", "+1 frame", "+10 frames"]);
+  vi.unstubAllGlobals();
 });

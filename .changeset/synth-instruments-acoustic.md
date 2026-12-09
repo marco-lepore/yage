@@ -2,7 +2,7 @@
 "@yagejs-addons/synth": minor
 ---
 
-Add ten acoustic instruments to the built-in catalogue in `@yagejs-addons/synth/instruments`, which now holds 36.
+Add ten acoustic instruments to the built-in catalogue in `@yagejs-addons/synth/instruments`.
 
 - Sustained, with a sustain loop: `accordion`, `fiddle`, `lowString` (a low bowed string with no vibrato), `mutedTrumpet`, `theatreOrgan` and `whistle`.
 - Struck, ringing out: `piano` (over `renderPiano`), `glockenspiel`, `musicBox` and `toyPiano`.

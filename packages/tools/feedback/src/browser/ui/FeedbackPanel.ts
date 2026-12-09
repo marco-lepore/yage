@@ -1,5 +1,8 @@
 import type { ResolvedFeedbackShortcuts } from "../../shared/shortcuts.js";
 import { FeedbackLauncher } from "./FeedbackLauncher.js";
+import type { FeedbackLauncherAccess } from "./FeedbackLauncher.js";
+import { touchQuery } from "./touch.js";
+import { FeedbackRequestError } from "../../shared/errors.js";
 import { CSS } from "./styles.js";
 import type { FeedbackSession } from "../session/FeedbackSession.js";
 import { EntityPicker } from "./EntityPicker.js";
@@ -19,7 +22,8 @@ export class FeedbackPanel {
   constructor(
     private readonly session: FeedbackSession,
     shortcuts: ResolvedFeedbackShortcuts,
-    galleryUrl?: string,
+    galleryUrl?: string | (() => string),
+    private readonly access?: FeedbackLauncherAccess,
   ) {
     this.style.textContent = CSS;
     document.head.append(this.style);
@@ -32,7 +36,11 @@ export class FeedbackPanel {
       },
       shortcuts,
       galleryUrl,
+      access,
     );
+  }
+  get isOpen(): boolean {
+    return this.dialog !== undefined;
   }
   open(): void {
     if (this.dialog || this.destroyed) return;
@@ -53,7 +61,8 @@ export class FeedbackPanel {
       <p data-frame></p><div class="layout"><figure aria-label="Captured game view"><img alt="Captured game viewport"><div class="outlines"></div></figure>
       <section><label>Target <select aria-label="Target mode"><option value="global">Whole view</option><option value="entities">Entities</option><option value="area">Area</option></select></label>
       <div class="targets"></div><label>Comment<textarea aria-label="Comment" maxlength="10000" placeholder="What would you like changed?"></textarea></label>
-      <button data-save>Save comment</button><button data-cancel hidden>Cancel save</button><button data-discard hidden>Discard unsaved draft</button><p class="status" role="status"></p><strong>Comments in this session</strong><ol class="history"></ol></section></div>`;
+      <label class="multi" hidden><input type="checkbox" data-multi> Tap adds to selection</label>
+      <button data-save>Save comment</button><button data-key hidden>Access key</button><button data-cancel hidden>Cancel save</button><button data-discard hidden>Discard unsaved draft</button><p class="status" role="status"></p><strong>Comments in this session</strong><ol class="history"></ol></section></div>`;
     const query = <T extends Element>(selector: string): T => {
       const element = dialog.querySelector<T>(selector);
       if (!element) throw new Error(`Feedback UI element missing: ${selector}`);
@@ -72,6 +81,11 @@ export class FeedbackPanel {
     const status = query<HTMLElement>(".status");
     const targets = query<HTMLElement>(".targets");
     const outlines = query<HTMLElement>(".outlines");
+    const multi = query<HTMLInputElement>("[data-multi]");
+    const changeKey = query<HTMLButtonElement>("[data-key]");
+    const access = this.access;
+    if (access) changeKey.onclick = () => access.changeKey();
+    const touch = touchQuery();
     let selected: FeedbackEntity[] = [];
     let area: Rect | undefined;
     let start: { x: number; y: number } | undefined;
@@ -95,6 +109,9 @@ export class FeedbackPanel {
         outlines.append(outline);
       }
       targets.hidden = select.value !== "entities";
+      // A touch screen has no Shift key, so it gets a toggle instead.
+      query<HTMLElement>(".multi").hidden =
+        !touch?.matches || select.value !== "entities";
       picker.refresh();
     };
     const picker = new EntityPicker(
@@ -148,12 +165,13 @@ export class FeedbackPanel {
         );
         const entity = candidates.at(-1);
         if (entity)
-          selected = event.shiftKey
-            ? selected.includes(entity)
-              ? selected.filter((one) => one !== entity)
-              : [...selected, entity]
-            : [entity];
-        else if (!event.shiftKey) selected = [];
+          selected =
+            event.shiftKey || multi.checked
+              ? selected.includes(entity)
+                ? selected.filter((one) => one !== entity)
+                : [...selected, entity]
+              : [entity];
+        else if (!event.shiftKey && !multi.checked) selected = [];
         status.textContent =
           candidates.length > 1
             ? "Overlapping bounds: use the entity dropdown to choose the intended entity."
@@ -281,6 +299,7 @@ export class FeedbackPanel {
         picker.setDisabled(true);
         status.textContent = "Saving…";
         discard.hidden = true;
+        changeKey.hidden = true;
         try {
           const saved = await this.session.save(textarea.value, target);
           if (this.dialog !== dialog || !saved) return;
@@ -295,7 +314,14 @@ export class FeedbackPanel {
           history();
         } catch (error) {
           if (this.dialog !== dialog) return;
-          status.textContent = `${error instanceof Error ? error.message : String(error)}\nThe draft is retained. Retry or return to the view.`;
+          const rejected =
+            error instanceof FeedbackRequestError && error.unauthorized;
+          status.textContent = rejected
+            ? "The feedback server needs a valid access key.\nThe draft is retained. Enter the key, then retry."
+            : `${error instanceof Error ? error.message : String(error)}\nThe draft is retained. Retry or return to the view.`;
+          changeKey.hidden = !rejected || !access;
+          // The server needs a key this device does not have: ask for it.
+          if (rejected) access?.changeKey();
           save.textContent = "Retry save";
           discard.hidden = false;
         }

@@ -66,6 +66,11 @@ export function requireNonNegative(
       );
 }
 
+/** Frequency in Hz of a MIDI note (A4 = 440 Hz = 69). */
+export function midiFrequency(note: number): number {
+  return 440 * Math.pow(2, (note - 69) / 12);
+}
+
 export function samples(seconds: number, sr: number): number {
   return Math.max(1, Math.round(seconds * sr));
 }
@@ -185,6 +190,20 @@ export function fadeOut(buf: Float32Array, n: number): Float32Array {
     buf[start + i] =
       buf[start + i]! * 0.5 * (1 + Math.cos((Math.PI * (i + 1)) / len));
   return buf;
+}
+
+/**
+ * Finish a rendered hit: remove DC, fade the last `tail` seconds out with a
+ * raised cosine, then level it to a peak of about 0.87, as instruments return.
+ */
+export function finishSample(
+  buf: Float32Array,
+  sr: number,
+  tail: number,
+): Float32Array {
+  dcBlock(buf, sr);
+  fadeOut(buf, samples(tail, sr));
+  return limit(normalize(buf, 0.9));
 }
 
 /** Remove DC with a one-pole high-pass at ~10 Hz. */

@@ -142,7 +142,8 @@ for (const name of names) {
       `${label} retains ${block}`,
     );
   }
-  if (["flute", "banjo"].includes(name)) record(label, code);
+  if (["banjo", "flute", "snare", "supersaw"].includes(name))
+    record(label, code);
 }
 
 for (const format of ["esm", "cjs"]) {
