@@ -48,8 +48,18 @@ function duplicateComponentMessage(
 /** Auto-incrementing entity ID counter. */
 let nextEntityId = 1;
 
-/** Shared empty map returned by `children` when no children exist. */
-const EMPTY_CHILDREN: ReadonlyMap<string, Entity> = new Map();
+/** Shared empty set returned by `children` when no children exist. */
+const EMPTY_CHILDREN: ReadonlySet<Entity> = new Set();
+
+/** The `addChild` / `spawnChild` error for a name a live child already holds. */
+function duplicateChildNameMessage(entityName: string, name: string): string {
+  return (
+    `Entity "${entityName}" already has a live child named "${name}". ` +
+    `A name holds one child. For children spawned repeatedly, omit the name ` +
+    `(spawnChild(Class, params)) and keep the returned reference; to reuse ` +
+    `the name, destroy() or removeChild() the current holder first.`
+  );
+}
 
 /** Shared empty list returned by `getAll(cls)` when nothing is assignable. */
 const EMPTY_COMPONENTS: readonly Component[] = Object.freeze([]);
@@ -209,7 +219,17 @@ export class Entity {
   private callbacks: EntityCallbacks | null = null;
   private _eventHandlers?: Map<string, Set<(data: never) => void>>;
   private _parent: Entity | null = null;
-  private _children: Map<string, Entity> | null = null;
+  /** Every child, named or not. The one record of who the children are. */
+  private _children: Set<Entity> | null = null;
+  /**
+   * Named children by name, for `getChild` / `tryGetChild`. Follows
+   * `_children`: `addChild` writes an entry, `_detachFromParent` (which
+   * `removeChild` goes through) deletes it, and `_performDestroy` empties
+   * both together.
+   */
+  private _childNames: Map<string, Entity> | null = null;
+  /** The name this entity holds under `_parent`, if it was given one. */
+  private _childName: string | undefined = undefined;
 
   constructor(name?: string, tags?: Iterable<string>) {
     this.id = nextEntityId++;
@@ -385,16 +405,40 @@ export class Entity {
     return this._parent;
   }
 
-  /** Named children as a read-only map. Empty map if no children. */
-  get children(): ReadonlyMap<string, Entity> {
+  /**
+   * The name this entity was given as a child (`parent.getChild(name)` finds
+   * it), or `undefined` for an unnamed child and for an entity with no
+   * parent. Read-only; for debugging and inspection.
+   */
+  get childName(): string | undefined {
+    return this._childName;
+  }
+
+  /**
+   * Every child, named and unnamed, as a read-only set. Empty when there are
+   * none. Look a named child up with `getChild` / `tryGetChild`.
+   */
+  get children(): ReadonlySet<Entity> {
     return this._children ?? EMPTY_CHILDREN;
   }
 
   /**
-   * Add a named child entity. Auto-adds to parent's scene if not already in
-   * one; a child that belongs to a different scene is rejected.
+   * Add a child entity, with or without a name. Auto-adds to parent's scene
+   * if not already in one; a child that belongs to a different scene is
+   * rejected.
+   *
+   * A name is for a child you look up later with `getChild(name)`, and holds
+   * one live child at a time. Omit it for children added repeatedly: an
+   * unnamed child follows the parent's transform and activeness and is
+   * destroyed with it like any other, and is reached through the reference
+   * you keep or through `children`.
    */
-  addChild(name: string, child: Entity): void {
+  addChild(name: string, child: Entity): void;
+  addChild(child: Entity): void;
+  addChild(nameOrChild: string | Entity, maybeChild?: Entity): void {
+    const name = typeof nameOrChild === "string" ? nameOrChild : undefined;
+    const child =
+      typeof nameOrChild === "string" ? (maybeChild as Entity) : nameOrChild;
     if (child === this) {
       throw new Error(`Entity "${this.name}" cannot be a child of itself.`);
     }
@@ -419,15 +463,16 @@ export class Entity {
         `Entity "${child.name}" belongs to scene "${child._scene.name}" and cannot be a child of "${this.name}" in scene "${this._scene.name}". Spawn it in this scene (entity.spawnChild) instead.`,
       );
     }
-    this._children ??= new Map();
-    this._evictDestroyedChild(name);
-    if (this._children.has(name)) {
-      throw new Error(
-        `Entity "${this.name}" already has a child named "${name}".`,
-      );
+    if (name !== undefined) {
+      this._evictDestroyedChild(name);
+      if (this._childNames?.has(name)) {
+        throw new Error(duplicateChildNameMessage(this.name, name));
+      }
+      (this._childNames ??= new Map()).set(name, child);
     }
     child._parent = this;
-    this._children.set(name, child);
+    child._childName = name;
+    (this._children ??= new Set()).add(child);
 
     // Mark child transform dirty so world values recompute with new parent
     child.tryGet(Transform)?._markDirty();
@@ -442,14 +487,19 @@ export class Entity {
   }
 
   /**
-   * Spawn a new entity in this entity's scene and add it as a named child.
-   * Combines `scene.spawn(...)` + `this.addChild(name, ...)` in one call —
+   * Spawn a new entity in this entity's scene and add it as a child.
+   * Combines `scene.spawn(...)` + `this.addChild(...)` in one call —
    * the idiomatic way to compose entity trees (logical root + visual body
    * + UI sibling + ...).
    *
    * Mirrors the overload shape of `Scene.spawn`: pass an Entity subclass
    * (with optional setup params), a `Blueprint`, or omit for an anonymous
    * base Entity.
+   *
+   * Lead with a name when the child is looked up later with
+   * `getChild(name)`; a name holds one live child at a time. Leave the name
+   * out for children spawned repeatedly (rows, sparks, markers) and keep the
+   * returned reference.
    *
    * The parent link is made after the child is built: `child.parent` is
    * `null` for the whole of its `setup()`, including the `onAdd()` of every
@@ -461,8 +511,14 @@ export class Entity {
    * ```ts
    * this.spawnChild("body", EnemyBody, { color: 0xff6b6b });
    * this.spawnChild("hp", EnemyHealthBar);
+   * for (const slot of slots) this.spawnChild(SlotIcon, { slot });
    * ```
    */
+  spawnChild(options?: SpawnOptions): Entity;
+  spawnChild<E extends Entity>(
+    Class: new () => E,
+    ...rest: ClassSpawnArgs<E>
+  ): E;
   spawnChild(name: string, options?: SpawnOptions): Entity;
   spawnChild<E extends Entity>(
     name: string,
@@ -480,15 +536,17 @@ export class Entity {
     blueprint: Blueprint<void>,
     options?: SpawnOptions,
   ): Entity;
-  spawnChild(
-    name: string,
-    classOrBlueprintOrOptions?:
-      | (new () => Entity)
-      | Blueprint<unknown>
-      | SpawnOptions,
-    paramsOrOptions?: unknown,
-    maybeOptions?: SpawnOptions,
-  ): Entity {
+  spawnChild(...args: unknown[]): Entity {
+    // A string in the first slot is the child's name; anything else starts
+    // the spawn arguments of an unnamed child.
+    const name = typeof args[0] === "string" ? args[0] : undefined;
+    const [classOrBlueprintOrOptions, paramsOrOptions, maybeOptions] = (
+      name === undefined ? args : args.slice(1)
+    ) as [
+      ((new () => Entity) | Blueprint<unknown> | SpawnOptions)?,
+      unknown?,
+      SpawnOptions?,
+    ];
     const scene = this.scene;
     // Validate before spawning so we don't leave an orphan entity in the
     // scene if addChild would reject the name. addChild also throws on
@@ -499,17 +557,17 @@ export class Entity {
         `Entity "${this.name}" is destroyed and cannot spawn a child.`,
       );
     }
-    this._evictDestroyedChild(name);
-    if (this._children?.has(name)) {
-      throw new Error(
-        `Entity "${this.name}" already has a child named "${name}".`,
-      );
+    if (name !== undefined) {
+      this._evictDestroyedChild(name);
+      if (this._childNames?.has(name)) {
+        throw new Error(duplicateChildNameMessage(this.name, name));
+      }
     }
     // The public overloads above keep callsites type-safe. The
     // implementation signature is intentionally loose so it can funnel
     // into `Scene.spawn`'s matching overloads without per-variant
     // branches. When no class/blueprint is provided, forward `name` as
-    // the entity's own name so `child.name` matches the child-map key.
+    // the entity's own name so `child.name` matches the child's name.
     // Spawning runs `setup()` before `addChild` links the parent, so a child of
     // a dormant parent would otherwise be active for that window and fire
     // enable hooks the link immediately undoes. Hold it inert instead and let
@@ -518,7 +576,7 @@ export class Entity {
     if (inert) scene._spawnInert = true;
     // Marks this one spawn as a child creation. A batch rejects every other
     // spawn while it is open, and a child joins it instead.
-    scene._childSpawn = true;
+    scene._childSpawn = name === undefined ? "unnamed" : "named";
     let child: Entity;
     try {
       if (classOrBlueprintOrOptions === undefined) {
@@ -527,7 +585,7 @@ export class Entity {
         typeof classOrBlueprintOrOptions === "object" &&
         !("build" in classOrBlueprintOrOptions)
       ) {
-        // spawnChild(name, options)
+        // spawnChild(options) / spawnChild(name, options)
         child = scene.spawn(name, classOrBlueprintOrOptions as SpawnOptions);
       } else {
         child = (
@@ -538,33 +596,49 @@ export class Entity {
       if (inert) scene._spawnInert = false;
       scene._childSpawn = false;
     }
-    this.addChild(name, child);
+    if (name === undefined) this.addChild(child);
+    else this.addChild(name, child);
     return child;
   }
 
   /**
    * Free `name` when its holder is already destroyed. Destruction is deferred,
-   * so a destroyed child stays in the map until the end-of-frame flush; a
+   * so a destroyed child stays a child until the end-of-frame flush; a
    * spawn or add under the same name in that window replaces it. The
    * destroyed child is detached here, so its world transform reads as local
    * until the flush tears it down.
    */
   private _evictDestroyedChild(name: string): void {
-    const holder = this._children?.get(name);
+    const holder = this._childNames?.get(name);
     if (holder?._destroyed) holder._detachFromParent();
   }
 
-  /** Remove a named child. Returns the detached entity. */
-  removeChild(name: string): Entity {
-    const child = this._children?.get(name);
-    if (!child) {
-      throw new Error(`Entity "${this.name}" has no child named "${name}".`);
+  /**
+   * Remove a child, by name or by reference. Returns the detached entity,
+   * which stays in the scene with no parent. Throws when the name holds no
+   * child, or the entity is not a child of this one.
+   */
+  removeChild(nameOrChild: string | Entity): Entity {
+    let child: Entity | undefined;
+    if (typeof nameOrChild === "string") {
+      child = this._childNames?.get(nameOrChild);
+      if (!child) {
+        throw new Error(
+          `Entity "${this.name}" has no child named "${nameOrChild}".`,
+        );
+      }
+    } else {
+      child = nameOrChild;
+      if (!this._children?.has(child)) {
+        throw new Error(
+          `Entity "${child.name}" is not a child of "${this.name}", so it ` +
+            `cannot be removed from it.`,
+        );
+      }
     }
-    child._parent = null;
-    this._children!.delete(name);
-
-    // Mark child transform dirty so world values recompute without parent
-    child.tryGet(Transform)?._markDirty();
+    // Clears the link and marks the transform dirty, so world values
+    // recompute without the parent.
+    child._detachFromParent();
 
     // Detached from a dormant parent, the subtree goes by its own bits again.
     child._resyncActive();
@@ -572,18 +646,18 @@ export class Entity {
     return child;
   }
 
-  /** Get a child by name. Throws if not found. */
+  /** Get a named child. Throws if no child holds the name. */
   getChild(name: string): Entity {
-    const child = this._children?.get(name);
+    const child = this._childNames?.get(name);
     if (!child) {
       throw new Error(`Entity "${this.name}" has no child named "${name}".`);
     }
     return child;
   }
 
-  /** Get a child by name, or undefined if not found. */
+  /** Get a named child, or undefined if no child holds the name. */
   tryGetChild(name: string): Entity | undefined {
-    return this._children?.get(name);
+    return this._childNames?.get(name);
   }
 
   /**
@@ -834,7 +908,7 @@ export class Entity {
     // cascade bumps each child again through its own path — harmless, a
     // handle only checks equality.
     if (this._children) {
-      for (const child of this._children.values()) child._endLife();
+      for (const child of this._children) child._endLife();
     }
 
     // Cascade to children. Releasing a pooled child runs its `onRelease` and
@@ -843,7 +917,7 @@ export class Entity {
     // destroyed and never actually be torn down.
     try {
       if (this._children) {
-        for (const child of [...this._children.values()]) {
+        for (const child of [...this._children]) {
           if (child._pool) {
             // A member hung under this entity outlives it. Detach it and
             // hand it back rather than destroy something the pool owns. The
@@ -915,7 +989,7 @@ export class Entity {
     if (this._activeInHierarchy !== next) return;
 
     if (this._children) {
-      for (const child of this._children.values()) child._applyActive(next);
+      for (const child of this._children) child._applyActive(next);
     }
   }
 
@@ -954,7 +1028,7 @@ export class Entity {
   _endLife(): void {
     this._generation++;
     if (this._children) {
-      for (const child of this._children.values()) child._endLife();
+      for (const child of this._children) child._endLife();
     }
   }
 
@@ -970,15 +1044,16 @@ export class Entity {
    * @internal
    */
   _detachFromParent(): void {
-    if (this._parent?._children) {
-      for (const [name, child] of this._parent._children) {
-        if (child === this) {
-          this._parent._children.delete(name);
-          break;
-        }
+    const parent = this._parent;
+    if (parent) {
+      parent._children?.delete(this);
+      const name = this._childName;
+      if (name !== undefined && parent._childNames?.get(name) === this) {
+        parent._childNames.delete(name);
       }
     }
     this._parent = null;
+    this._childName = undefined;
     this.tryGet(Transform)?._markDirty();
   }
 
@@ -1017,6 +1092,7 @@ export class Entity {
 
     // Clear own children references (they are destroyed separately via cascade)
     this._children?.clear();
+    this._childNames?.clear();
 
     for (const [cls, comp] of this.components) {
       run(() => comp._applyEnabled(false));

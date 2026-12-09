@@ -336,6 +336,14 @@ independently while still following the parent. Use it when one object needs a
 separately-transformed part — a turret barrel that aims while the base stays
 put.
 
+A child takes a name only when something looks it up later with
+`getChild(name)`; a name holds one live child. Children spawned repeatedly take
+no name: call `spawnChild(Class, params)` and keep the returned reference.
+Unnamed children are for parts that move and die with the parent (inventory
+rows, markers, attached sparks). A free-flying projectile is a scene-level
+spawn (`scene.spawn(Bullet, params)`) or an `EntityPool` member, not a child:
+as a child it would follow the shooter's transform and be destroyed with it.
+
 The parent link is made when `spawnChild` returns, so a child's `setup()` reads
 `this.parent` as `null`. Pass the parent as a setup param, or reserve both
 entities in a `scene.spawnBatch` and call `batch.addChild` before
@@ -1144,7 +1152,7 @@ class PlayerController extends Component {
 
 **Deferred destruction**: `entity.destroy()` deactivates immediately — `isActive` reads `false`, the entity leaves every query, `onDisable` fires right away. `onDestroy` and detaching from the scene wait for the EndOfFrame flush, so don't assume the entity or its components are gone until then.
 
-A destroyed child stays in its parent's `children` map until that same flush. `addChild` and `spawnChild` under the name of a destroyed child replace it in the same tick: the replaced child is detached (its world transform reads as local for the rest of the tick) and is still torn down at the flush. A name held by a live child still throws; destroy or `removeChild` the old child first.
+A destroyed child stays in its parent's `children` until that same flush. `addChild` and `spawnChild` under the name of a destroyed child replace it in the same tick: the replaced child is detached (its world transform reads as local for the rest of the tick) and is still torn down at the flush. A name held by a live child still throws; destroy or `removeChild` the old child first, or spawn the children without a name when several are live at once.
 
 ```ts yage-context="component"
 import { Entity } from "@yagejs/core";

@@ -108,10 +108,43 @@ that already exists, call `parent.addChild(name, child)`.
 Child transforms are relative to the parent. When the parent moves, children
 follow. Destroying the parent destroys all children.
 
-Child names are unique among a parent's live children. `spawnChild` or
-`addChild` under the name of a destroyed child replaces it, so swapping one
-child for another under the same name is a destroy followed by a spawn, in the
-same tick:
+The name lets you find the child again with `parent.getChild("healthBar")`. A
+child you never look up needs no name. Children spawned repeatedly take no
+name: call `spawnChild(Class, params)` and keep the returned reference.
+
+```typescript yage-group="children"
+class ShieldOrb extends Entity {
+  setup({ angle }: { angle: number }): void {
+    const offset = new Vec2(Math.cos(angle) * 28, Math.sin(angle) * 28);
+    this.add(new Transform({ position: offset }));
+    this.add(new GraphicsComponent().draw((g) => g.circle(0, 0, 5).fill(0x7dd3fc)));
+  }
+}
+
+class ShieldedPlayer extends Player {
+  private orbs: ShieldOrb[] = [];
+
+  addOrb(): void {
+    const angle = this.orbs.length * (Math.PI / 3);
+    this.orbs.push(this.spawnChild(ShieldOrb, { angle }));
+  }
+
+  loseOrb(): void {
+    this.orbs.pop()?.destroy();
+  }
+}
+```
+
+Unnamed children are for parts that move and die with the parent, like these
+orbs. A free-flying projectile is a scene-level spawn
+(`scene.spawn(Bullet, params)`) or an
+[`EntityPool`](/patterns/entity-pooling/) member, not a child: as a child it
+would follow the shooter and be destroyed with it.
+
+A name holds one live child. `spawnChild` or `addChild` under a name a live
+child holds throws. Under the name of a destroyed child it replaces that
+child, so swapping one child for another under the same name is a destroy
+followed by a spawn, in the same tick:
 
 ```typescript yage-group="children"
 class Shotgun extends Entity {}

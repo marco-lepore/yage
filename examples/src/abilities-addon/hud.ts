@@ -320,7 +320,7 @@ export class HotbarEntity extends Entity {
     const startX = WIDTH / 2 - totalWidth / 2 + HOTBAR_SLOT_SIZE / 2;
     const y = HEIGHT - 44;
     HOTBAR_SLOTS.forEach((def, i) => {
-      this.spawnChild(`hotbar-${def.kind}`, HotbarSlotEntity, {
+      this.spawnChild(HotbarSlotEntity, {
         def,
         position: new Vec2(startX + i * (HOTBAR_SLOT_SIZE + HOTBAR_GAP), y),
       });

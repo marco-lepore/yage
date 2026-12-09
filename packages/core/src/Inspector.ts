@@ -369,6 +369,11 @@ export interface WorldEntitySnapshot {
   type: string;
   parent: string | null;
   /**
+   * `entity.childName`: the name `parent.getChild(name)` finds this entity
+   * under. Absent for an unnamed child and for an entity with no parent.
+   */
+  childName?: string;
+  /**
    * `entity.isActive` — own activeness AND every ancestor's. Dormant entities
    * stay in the snapshot; they are out of queries and stop updating.
    */
@@ -1988,6 +1993,9 @@ export class Inspector {
       pooled: entity.isPooled,
       type: entity.constructor.name,
       parent: entity.parent ? String(entity.parent.id) : null,
+      ...(entity.childName === undefined
+        ? {}
+        : { childName: entity.childName }),
       active: entity.isActive,
       transform: {
         x: worldPosition?.x ?? 0,

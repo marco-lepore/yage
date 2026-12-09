@@ -211,7 +211,7 @@ class FlockEntity extends Entity {
         720 + Math.cos(angle) * 60,
         420 + Math.sin(angle) * 60,
       );
-      const boid = this.spawnChild(`boid-${i}`, AgentEntity, {
+      const boid = this.spawnChild(AgentEntity, {
         position,
         color: 0xc084fc,
         radius: 6,

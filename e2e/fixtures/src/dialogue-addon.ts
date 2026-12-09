@@ -439,7 +439,7 @@ class DialogueProbe extends Component {
   private nineSliceChildren(name: string): NineSliceComponent[] {
     const entity = this.scene.findEntity(name);
     if (!entity) return [];
-    return [...entity.children.values()].flatMap((child) => {
+    return [...entity.children].flatMap((child) => {
       const slice = child.tryGet(NineSliceComponent);
       return slice ? [slice] : [];
     });

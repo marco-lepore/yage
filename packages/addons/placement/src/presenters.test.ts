@@ -8,7 +8,7 @@ import { PlacementLayoutView, PlacementPreviewView } from "./presenters.js";
 import { layout, target } from "./core/fixtures.js";
 
 function graphicsBelow(host: Entity): Entity[] {
-  return [...host.children.values()].flatMap((child) => [
+  return [...host.children].flatMap((child) => [
     ...(child.has(GraphicsComponent) ? [child] : []),
     ...graphicsBelow(child),
   ]);

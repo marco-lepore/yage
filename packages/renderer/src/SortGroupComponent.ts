@@ -315,7 +315,7 @@ export class SortGroupComponent extends Component {
         restoreZIndex(component.renderObject);
       }
     }
-    for (const child of entity.children.values()) {
+    for (const child of entity.children) {
       this.collect(child, false);
     }
   }

@@ -56,6 +56,17 @@ declare class Entity extends BaseEntity {
   setActive(active: boolean): void;
   handle(): EntityHandle<this>; // reference that expires with this life
   requireKey(): string; // throws if no key
+  get parent(): Entity | null;
+  get children(): ReadonlySet<Entity>; // every child, named or not
+  get childName(): string | undefined; // the name held under parent, if any
+  // Unnamed: reached through the returned reference or `children`.
+  addChild(child: Entity): void;
+  spawnChild(options?: SpawnOptions): Entity;
+  spawnChild<E extends Entity>(
+    Class: new () => E,
+    ...rest: ClassSpawnArgs<E>
+  ): E;
+  // Named: reached through getChild(name); one live child per name.
   addChild(name: string, child: Entity): void;
   spawnChild(name: string, options?: SpawnOptions): Entity;
   // Trailing args derived from the entity's setup() signature.
@@ -64,6 +75,10 @@ declare class Entity extends BaseEntity {
     Class: new () => E,
     ...rest: ClassSpawnArgs<E>
   ): E;
+  // By name or by reference; throws when it matches no child.
+  removeChild(nameOrChild: string | Entity): Entity;
+  getChild(name: string): Entity; // throws when no child holds the name
+  tryGetChild(name: string): Entity | undefined;
   /** @deprecated Blueprint overload; use an Entity subclass. */
   spawnChild<P>(
     name: string,
@@ -74,16 +89,19 @@ declare class Entity extends BaseEntity {
 }
 ```
 
-- An entity type is an `Entity` subclass whose `setup(params)` adds its components, spawned with `scene.spawn(Class, params)` or `entity.spawnChild(name, Class, params)`. A named spawn (`scene.spawn("background")`, then `.add(...)`) is only for a one-off entity: spawned once, with no behaviour of its own (background, UI root, HUD host).
+- An entity type is an `Entity` subclass whose `setup(params)` adds its components, spawned with `scene.spawn(Class, params)` or `entity.spawnChild(Class, params)`. A named spawn (`scene.spawn("background")`, then `.add(...)`) is only for a one-off entity: spawned once, with no behaviour of its own (background, UI root, HUD host).
 - `defineBlueprint` / `Blueprint` and the `spawn` / `spawnChild` overloads that take one are deprecated. Existing blueprints still spawn; new entity types are subclasses.
 - `entity.scene` throws with a clear error when the entity is detached (not yet spawned, or already destroyed — both the end-of-frame flush and scene teardown clear it). Prefer it in user code — throwing beats letting a `null` propagate silently. Use `entity.tryScene` only in defensive paths (e.g. systems iterating query results during teardown) where detachment is expected.
 - `entity.isDestroyed` is true after `destroy()` and for entities torn down with their scene on exit. Teardown also emits `entity:destroyed` once per entity, so listeners tracking entity lifetimes are notified of every destruction, including destruction caused by scene exit.
 - `destroy()` deactivates immediately: `isActive` reads `false`, the entity leaves every query, and component `onDisable` fires in the same call. The rest of teardown — `onDestroy`, detaching from the scene — waits for the end-of-frame flush, so `isDestroyed` and component removal still happen later.
 - `Entity.onDestroy?(): void` is the entity's own teardown hook. It runs once, at the end-of-frame flush after `destroy()`, at scene exit, or when a `spawnBatch` that built it rolls back. It runs first in the teardown, before the entity leaves its parent and before its components' `onDestroy`, so `this.parent`, the world transform, `this.scene` and its components are still reachable. An entity a rolled-back batch reserved but never ran `setup()` for is skipped. Children are torn down before their parent on every path (flush, scene exit, batch rollback), so a child's hook finds its parent whole, and a parent's hook cannot reach its children's components. Exception: a destroyed child replaced under its name (`addChild`/`spawnChild`) before the flush is already detached, so its hook sees `parent === null` and world equal to local. A pooled member's release runs `onRelease` instead; `onDestroy` runs only when the pool destroys it (`dispose()` or scene exit). A throw is attributed to the entity (`Entity onDestroy hook`) and rethrown.
-- `entity.spawnChild(name, Class, params?)` combines `scene.spawn(...)` + `this.addChild(name, ...)`. Child is auto-added to the parent's scene. Use for sub-entities owned by a parent (enemy body + health bar, player + weapon, etc.).
+- `entity.spawnChild(Class, params?)` combines `scene.spawn(...)` + `this.addChild(...)`. Child is auto-added to the parent's scene. Use for sub-entities owned by a parent (enemy body + health bar, player + weapon, etc.). Every child follows the parent's transform and activeness, and is destroyed with it.
+- A child name is optional. Lead with one (`spawnChild("weapon", Sword)`, `addChild("weapon", sword)`) when the child is looked up later with `getChild(name)` / `tryGetChild(name)`. Leave it out for children spawned repeatedly (rows, markers, sparks) and keep the returned reference. A string first argument is the name; anything else is an unnamed spawn. `getChild` and `tryGetChild` do not find an unnamed child.
+- `entity.children` is a `ReadonlySet<Entity>` of every child, named and unnamed, in the order they were added. `entity.childName` is the name an entity holds under its parent, or `undefined` for an unnamed child and for an entity with no parent.
+- `entity.removeChild(name)` and `entity.removeChild(child)` detach a child without destroying it and return it. The first throws when no child holds the name, the second when the entity is not a child of this one.
 - `spawnChild` links the parent after the child is built. `this.parent` is `null` for the whole of the child's `setup()` (`entity.parent` in a blueprint's `build()`), including the `onAdd()` of every component that setup adds. It holds the parent once `spawnChild` returns. Pass the parent as a setup param when the child needs it — `this.spawnChild("barrel", Barrel, { owner: this })` — which also gives the child the concrete parent type rather than `Entity | null`. When `setup()` itself must read `this.parent`, reserve both entities in a `scene.spawnBatch` and call `batch.addChild` before `batch.setup`.
-- `entity.addChild(name, child)` adopts an existing entity. A scene-less child joins the parent's scene; a child that belongs to a different scene is rejected with an error, because its events bubble to its own scene and that scene's teardown destroys it.
-- Child names are unique among a parent's live children; `addChild` and `spawnChild` throw on a name a live child holds. A destroyed child stays in `children` until the end-of-frame flush; `addChild`/`spawnChild` under its name replace it, so `parent.getChild("view").destroy()` followed by `parent.spawnChild("view", NextView)` in the same tick works. The replaced child is detached, so its world transform reads as local for the rest of the tick.
+- `entity.addChild(child)` and `entity.addChild(name, child)` adopt an existing entity. A scene-less child joins the parent's scene; a child that belongs to a different scene is rejected with an error, because its events bubble to its own scene and that scene's teardown destroys it.
+- A name holds one live child; `addChild` and `spawnChild` throw on a name a live child holds, and the error says to omit the name for children spawned repeatedly. A destroyed child stays in `children` until the end-of-frame flush; `addChild`/`spawnChild` under its name replace it, so `parent.getChild("view").destroy()` followed by `parent.spawnChild("view", NextView)` in the same tick works. The replaced child is detached, so its world transform reads as local for the rest of the tick.
 - An entity has no per-frame hook. `update` and `fixedUpdate` are typed as `never` on `Entity`, so a subclass that declares either one fails to compile. The per-frame pass ticks components, so per-frame logic goes in a component on the entity, or in a process on a queue from `makeSceneScopedQueue()` when it outlives a single entity. `Scene` carries the same two `never` declarations. The component hooks `onAdd`, `onEnable` and `onDisable` are also typed `never` on `Entity` (nothing calls them on an entity), so declaring one on a subclass fails to compile; put the work in `setup()` or in a component the entity holds. An entity's own hooks are `setup`, `onAcquire`, `onRelease` and `onDestroy`.
 
 ### Component lookup
@@ -223,7 +241,7 @@ class Guard extends Entity {
 
 ### Declaring fields on a subclass
 
-`Component` and `Entity` own member names of their own, and a subclass field that reuses one shadows the base member. Taken on `Component`: `entity`, `enabled`, `effectiveEnabled`, `updatePriority`, `scene`, `context`, `use`, `service`, `sibling`, `listen`, `listenScene`, `listenBus`, `listenAction`, `addCleanup`, `stateMachine`, `destroy`, plus the hook names `onAdd`, `onEnable`, `onDisable`, `onDestroy`, `update` and `fixedUpdate`. Taken on `Entity`: `id`, `name`, `tags`, `key`, `timeScale`, `scene`, `tryScene`, `parent`, `children`, `activeSelf`, `isActive`, `isDestroyed`, `isPooled`, `generation`, `handle`, `setActive`, `requireKey`, `hasTrait`, `destroy`, `on`, `emit`, the component and child methods `add`, `get`, `tryGet`, `has`, `remove`, `getAll`, `addChild`, `spawnChild`, `removeChild`, `getChild` and `tryGetChild`, and the hook names `setup`, `onAcquire`, `onRelease` and `onDestroy`; `update`, `fixedUpdate`, `onAdd`, `onEnable` and `onDisable` are typed `never` on `Entity`, so a subclass that declares one fails to compile. Names starting with `_` are internal and also taken, and so are `Entity`'s private `components`, `byClass` and `callbacks` — a subclass field under one of those names fails to compile with a "separate declarations of a private property" error.
+`Component` and `Entity` own member names of their own, and a subclass field that reuses one shadows the base member. Taken on `Component`: `entity`, `enabled`, `effectiveEnabled`, `updatePriority`, `scene`, `context`, `use`, `service`, `sibling`, `listen`, `listenScene`, `listenBus`, `listenAction`, `addCleanup`, `stateMachine`, `destroy`, plus the hook names `onAdd`, `onEnable`, `onDisable`, `onDestroy`, `update` and `fixedUpdate`. Taken on `Entity`: `id`, `name`, `tags`, `key`, `timeScale`, `scene`, `tryScene`, `parent`, `children`, `childName`, `activeSelf`, `isActive`, `isDestroyed`, `isPooled`, `generation`, `handle`, `setActive`, `requireKey`, `hasTrait`, `destroy`, `on`, `emit`, the component and child methods `add`, `get`, `tryGet`, `has`, `remove`, `getAll`, `addChild`, `spawnChild`, `removeChild`, `getChild` and `tryGetChild`, and the hook names `setup`, `onAcquire`, `onRelease` and `onDestroy`; `update`, `fixedUpdate`, `onAdd`, `onEnable` and `onDisable` are typed `never` on `Entity`, so a subclass that declares one fails to compile. Names starting with `_` are internal and also taken, and so are `Entity`'s private `components`, `byClass` and `callbacks` — a subclass field under one of those names fails to compile with a "separate declarations of a private property" error.
 
 A field an `Entity` subclass assigns in `setup()` cannot be `readonly`: TypeScript allows a write to a readonly field only from the constructor. Declare it with a definite assignment assertion instead.
 
@@ -1235,6 +1253,7 @@ const { turret, target } = scene.spawnBatch((batch) => {
 | ------------------------------------- | -------------------------------------------------------------------------- |
 | `batch.reserve(Class, options?)`      | Construct and key an entity without running `setup()`. Returns the entity. |
 | `batch.addChild(parent, name, child)` | Link two reserved entities, so `setup()` can read `this.parent`.           |
+| `batch.addChild(parent, child)`       | The same link for a child that needs no name.                              |
 | `batch.setup(entity, params?)`        | Run one reserved entity's `setup()`; trailing args follow its signature.   |
 
 - A reserved entity belongs to the scene — `entity.scene`, `entity.handle()`, `entity.requireKey()` all work — but stays out of `scene.getEntities()`, `findByKey()`, and every query until the batch commits. Nothing running in the scene can observe a half-built set.
@@ -1374,6 +1393,7 @@ Snapshot readings:
 | -------------------------------------------- | ----------------------------------------------- |
 | `WorldEntitySnapshot.name`, `key?`           | Entity name and optional authored key           |
 | `WorldEntitySnapshot.generation`, `pooled`   | Entity-life generation and pool membership      |
+| `WorldEntitySnapshot.parent`, `childName?`   | Parent entity id or `null`; name held under it  |
 | `EngineSnapshot.fixedStepIndex`              | Scheduler's count of fixed steps started        |
 | `EngineSnapshot.interpolationAlpha`          | Game loop's fraction toward the next fixed step |
 | `WorldSceneSnapshot.elapsed`, `fixedElapsed` | SceneTime frame-clock and fixed-clock seconds   |

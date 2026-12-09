@@ -173,7 +173,7 @@ const _optionsRoutedPastSetupWarned = new WeakSet<object>();
 
 /**
  * Dev warning for the one case the shape check and the types disagree on: a
- * 2-arg `spawn(Class, X)` (or `spawnChild(name, Class, X)`) whose `X` has only
+ * 2-arg `spawn(Class, X)` (or `spawnChild(Class, X)`, named or not) whose `X` has only
  * SpawnOptions fields, for a class whose `setup()` declares a parameter
  * without a default (`setup.length >= 1`). The type accepts `X` as params when
  * the params type has those fields, but the runtime routes it to options and
@@ -183,16 +183,18 @@ function _warnOptionsForSetupParam(
   Ctor: new () => Entity,
   setupArity: number,
   value: SpawnOptions,
-  childSpawn: boolean,
+  childSpawn: false | "named" | "unnamed",
 ): void {
   if (!isDev()) return;
   if (setupArity < 1 || _optionsRoutedPastSetupWarned.has(Ctor)) return;
   _optionsRoutedPastSetupWarned.add(Ctor);
   const fields = `{ ${Object.keys(value).join(", ")} }`;
   const call = (args: string): string =>
-    childSpawn
+    childSpawn === "named"
       ? `entity.spawnChild(name, ${Ctor.name}, ${args})`
-      : `scene.spawn(${Ctor.name}, ${args})`;
+      : childSpawn === "unnamed"
+        ? `entity.spawnChild(${Ctor.name}, ${args})`
+        : `scene.spawn(${Ctor.name}, ${args})`;
   devWarn(
     `${call(fields)}: an object with only SpawnOptions fields is used as ` +
       `options, so ${Ctor.name}.setup() receives undefined, although setup() ` +
@@ -307,10 +309,11 @@ export abstract class Scene {
    * Set by `Entity.spawnChild` for the duration of its `spawn` call, and
    * consumed by that call. It marks the one spawn a child creation is allowed
    * to make while a batch is open; anything else reaching `spawn` then is a
-   * top-level entity the batch could not roll back.
+   * top-level entity the batch could not roll back. The value says whether
+   * the call named the child, so a warning can print the form that was called.
    * @internal
    */
-  _childSpawn = false;
+  _childSpawn: false | "named" | "unnamed" = false;
 
   /** The batch currently reserving entities, if `spawnBatch` is running. */
   private _batch: SpawnBatchRunner | null = null;
@@ -822,7 +825,7 @@ export abstract class Scene {
   _reinsert(entity: Entity): void {
     this.entities.delete(entity);
     this.entities.add(entity);
-    for (const child of entity.children.values()) this._reinsert(child);
+    for (const child of entity.children) this._reinsert(child);
   }
 
   /**
@@ -1224,7 +1227,7 @@ export abstract class Scene {
         entity._markDestroyed();
         entity._deactivateForDestroy();
       }
-      for (const child of [...entity.children.values()]) tearDown(child);
+      for (const child of [...entity.children]) tearDown(child);
       entity._performDestroy();
       this.queryCache?.onEntityDestroyed(entity);
       this.bus?.emit("entity:destroyed", { entity, scene: this });

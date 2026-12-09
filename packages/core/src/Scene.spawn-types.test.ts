@@ -135,6 +135,31 @@ function assertTypes(): void {
   // @ts-expect-error spawnPoint is required by Enemy.setup()
   parent.spawnChild("foe", Enemy, { archetype: "goblin", hp: 10 });
 
+  // The unnamed forms take the same arguments without the leading name.
+  expectTypeOf(
+    parent.spawnChild(Enemy, {
+      archetype: "goblin",
+      hp: 10,
+      spawnPoint: { x: 0, y: 0 },
+    }),
+  ).toEqualTypeOf<Enemy>();
+  // @ts-expect-error spawnPoint is required by Enemy.setup()
+  parent.spawnChild(Enemy, { archetype: "goblin", hp: 10 });
+  // @ts-expect-error Enemy.setup() requires params
+  parent.spawnChild(Enemy);
+  expectTypeOf(parent.spawnChild(Plain, { key: "m" })).toEqualTypeOf<Plain>();
+  expectTypeOf(parent.spawnChild()).toEqualTypeOf<Entity>();
+  expectTypeOf(parent.spawnChild({ key: "m" })).toEqualTypeOf<Entity>();
+  parent.addChild(new Plain());
+  expectTypeOf(parent.removeChild(new Plain())).toEqualTypeOf<Entity>();
+  expectTypeOf(parent.removeChild("foe")).toEqualTypeOf<Entity>();
+
+  // `children` is every child as a set; a name lookup goes through getChild.
+  expectTypeOf(parent.children).toEqualTypeOf<ReadonlySet<Entity>>();
+  expectTypeOf(parent.childName).toEqualTypeOf<string | undefined>();
+  // @ts-expect-error children is a set of entities, not a map keyed by name
+  parent.children.get("foe");
+
   // @ts-expect-error params argument is required by RequiredParam.setup()
   parent.spawnChild("opt", RequiredParam);
   parent.spawnChild("opt", RequiredParam, {});

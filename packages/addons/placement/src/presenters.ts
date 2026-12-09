@@ -62,15 +62,11 @@ export class PlacementLayoutView implements PlacementPreviewChannel {
 
 function detach(entity: Entity | undefined): void {
   if (!entity || entity.isDestroyed) return;
-  // Child names can be reused immediately after a disable/enable in one frame.
+  // Destruction is deferred to the end of the frame. Leaving the parent now
+  // keeps the destroyed view out of `parent.children` until then.
   const parent = entity.parent;
   entity.destroy();
-  if (parent)
-    for (const [name, child] of parent.children)
-      if (child === entity) {
-        parent.removeChild(name);
-        break;
-      }
+  parent?.removeChild(entity);
 }
 
 /** Footprint outlines for every changed object, including attached descendants. */
@@ -186,7 +182,7 @@ export class PlacementCatalogView implements PlacementCatalogChannel {
     if (!this.root || this.types.length) return;
     this.types = Object.keys(session.model.definitions);
     for (const [i, type] of this.types.entries())
-      this.root.spawnChild(`row-${i}`, CatalogRow, {
+      this.root.spawnChild(CatalogRow, {
         x: this.x,
         y: this.y + i * this.rowHeight,
         width: this.width,

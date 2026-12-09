@@ -335,7 +335,7 @@ export class Transform extends Component {
   _markDirty(): void {
     if (this._dirty) return;
     this._dirty = true;
-    for (const child of this.entity?.children.values() ?? []) {
+    for (const child of this.entity?.children ?? []) {
       child.tryGet(Transform)?._markDirty();
     }
   }
