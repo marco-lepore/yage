@@ -96,6 +96,33 @@ function assertStops(context: string, stops: readonly GradientStop[]): void {
   });
 }
 
+/** Throw unless both coordinates of a point option are finite. */
+function assertPoint(
+  context: string,
+  name: string,
+  point: { x: number; y: number },
+): void {
+  if (!Number.isFinite(point.x)) {
+    throw new RangeError(
+      `${context}: ${name}.x must be a finite number, got ${point.x}`,
+    );
+  }
+  if (!Number.isFinite(point.y)) {
+    throw new RangeError(
+      `${context}: ${name}.y must be a finite number, got ${point.y}`,
+    );
+  }
+}
+
+/** Throw unless a radius option is finite and not negative. */
+function assertRadius(context: string, name: string, radius: number): void {
+  if (!Number.isFinite(radius) || radius < 0) {
+    throw new RangeError(
+      `${context}: ${name} must be a finite number ≥ 0, got ${radius}`,
+    );
+  }
+}
+
 /**
  * Split a stop's 0xRRGGBB color into numeric channels. The stop never
  * becomes a CSS string, so an alpha below 1e-6 (which JavaScript prints in
@@ -124,8 +151,9 @@ function stopToNumericColor(stop: GradientStop): NumericColorStop {
  * `.destroy()` when you're done with it to release the backing texture —
  * components typically do this in `onDestroy()`.
  *
- * Throws a `RangeError` naming the stop when an `offset`, `color` or `alpha`
- * is out of range; nothing is created.
+ * Throws a `RangeError` naming the value when a stop's `offset`, `color` or
+ * `alpha` is out of range, or a `start` or `end` coordinate is not finite;
+ * nothing is created.
  */
 export function linearGradient(options: LinearGradientOptions): GradientFill {
   assertStops("linearGradient", options.stops);
@@ -133,6 +161,8 @@ export function linearGradient(options: LinearGradientOptions): GradientFill {
   const start = options.start ?? { x: 0, y: 0 };
   const end =
     options.end ?? (axis === "horizontal" ? { x: 1, y: 0 } : { x: 0, y: 1 });
+  assertPoint("linearGradient", "start", start);
+  assertPoint("linearGradient", "end", end);
   return new FillGradient({
     type: "linear",
     start,
@@ -146,18 +176,26 @@ export function linearGradient(options: LinearGradientOptions): GradientFill {
  * Create a radial gradient fill. In `"local"` space (the default), centers
  * are in the 0-1 range of the filled shape's bounds.
  *
- * Throws a `RangeError` naming the stop when an `offset`, `color` or `alpha`
- * is out of range; nothing is created.
+ * Throws a `RangeError` naming the value when a stop's `offset`, `color` or
+ * `alpha` is out of range, a center coordinate is not finite, or a radius is
+ * not a finite number of 0 or more; nothing is created.
  */
 export function radialGradient(options: RadialGradientOptions): GradientFill {
   assertStops("radialGradient", options.stops);
   const center = options.center ?? { x: 0.5, y: 0.5 };
+  const outerCenter = options.outerCenter ?? center;
+  const innerRadius = options.innerRadius ?? 0;
+  const outerRadius = options.outerRadius ?? 0.5;
+  assertPoint("radialGradient", "center", center);
+  assertPoint("radialGradient", "outerCenter", outerCenter);
+  assertRadius("radialGradient", "innerRadius", innerRadius);
+  assertRadius("radialGradient", "outerRadius", outerRadius);
   return new FillGradient({
     type: "radial",
     center,
-    outerCenter: options.outerCenter ?? center,
-    innerRadius: options.innerRadius ?? 0,
-    outerRadius: options.outerRadius ?? 0.5,
+    outerCenter,
+    innerRadius,
+    outerRadius,
     colorStops: options.stops.map(stopToNumericColor),
     textureSpace: options.space ?? "local",
   });

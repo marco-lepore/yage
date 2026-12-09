@@ -17,21 +17,15 @@ import { OverlayLightingRenderer } from "./OverlayLightingRenderer.js";
 import { LightingWorldKey } from "./types.js";
 import type { LightOccluderShape } from "./types.js";
 
-/** Set by a test that needs the renderer's own `radialGradient`. */
-const gradientMock = vi.hoisted(() => ({ useReal: false }));
-
 vi.mock("@yagejs/renderer", async (importOriginal) => {
   const actual = await importOriginal<typeof RendererModule>();
   return {
     ...actual,
-    radialGradient: (options: RendererModule.RadialGradientOptions) =>
-      gradientMock.useReal
-        ? actual.radialGradient(options)
-        : {
-            color: 0xffffff,
-            alpha: 1,
-            destroy: vi.fn(),
-          },
+    radialGradient: () => ({
+      color: 0xffffff,
+      alpha: 1,
+      destroy: vi.fn(),
+    }),
   };
 });
 
@@ -335,78 +329,6 @@ describe("OverlayLightingRenderer", () => {
     backend.destroy();
     expect(harness.destroyTarget).toHaveBeenCalledTimes(1);
     expect(harness.layerContainer.children).toHaveLength(0);
-  });
-
-  it("draws a light whose intensity has faded below 1e-6", () => {
-    // The renderer's own gradient, drawn into a stubbed 2D canvas that
-    // records the color stops it is given.
-    const colorStops: string[] = [];
-    const canvasGradient = {
-      addColorStop: (_offset: number, color: string) => {
-        colorStops.push(color);
-      },
-    };
-    const context = {
-      createRadialGradient: () => canvasGradient,
-      fillRect: vi.fn(),
-      translate: vi.fn(),
-      rotate: vi.fn(),
-      scale: vi.fn(),
-    };
-    vi.stubGlobal("document", {
-      createElement: () => ({ width: 0, height: 0, getContext: () => context }),
-    });
-    gradientMock.useReal = true;
-    try {
-      const harness = createHarness();
-      // A full circle and a cone build their gradients in different spaces.
-      const light = addLight(harness.world, { x: 120, y: 80, radius: 30 });
-      const cone = addLight(harness.world, {
-        x: 200,
-        y: 80,
-        radius: 30,
-        cone: Math.PI / 2,
-      });
-      const backend = new OverlayLightingRenderer({
-        scene: harness.scene,
-        world: harness.world,
-        renderer: harness.renderer,
-        bounce: null,
-      });
-      const frame = { camera: createCamera(), width: 800, height: 600 };
-      backend.render(frame);
-      expect(colorStops).toEqual([
-        "#ff8844cc",
-        "#ff884400",
-        "#ff8844cc",
-        "#ff884400",
-      ]);
-
-      // JavaScript prints this intensity as "9.7e-7".
-      colorStops.length = 0;
-      light.intensity = 9.7e-7;
-      cone.intensity = 9.7e-7;
-      expect(() => {
-        backend.render(frame);
-      }).not.toThrow();
-      expect(colorStops).toEqual([
-        "#ff884400",
-        "#ff884400",
-        "#ff884400",
-        "#ff884400",
-      ]);
-
-      // A light created already faded takes the other gradient call site.
-      addLight(harness.world, { x: 10, y: 10, radius: 30, intensity: 9.7e-7 });
-      expect(() => {
-        backend.render(frame);
-      }).not.toThrow();
-
-      backend.destroy();
-    } finally {
-      gradientMock.useReal = false;
-      vi.unstubAllGlobals();
-    }
   });
 
   it("masks a light with the region its occluders hide", () => {

@@ -209,3 +209,86 @@ describe.each([
     ).not.toThrow();
   });
 });
+
+const stops = [
+  { offset: 0, color: 0x000000 },
+  { offset: 1, color: 0xffffff },
+];
+
+describe("linearGradient geometry validation", () => {
+  it.each([
+    ["start", "x", NaN],
+    ["start", "y", Infinity],
+    ["end", "x", -Infinity],
+    ["end", "y", NaN],
+  ] as const)("throws for %s.%s %s", (point, axis, value) => {
+    captured.calls.length = 0;
+    expect(() =>
+      linearGradient({ stops, [point]: { x: 0, y: 0, [axis]: value } }),
+    ).toThrow(
+      new RangeError(
+        `linearGradient: ${point}.${axis} must be a finite number, got ${value}`,
+      ),
+    );
+    expect(captured.calls).toHaveLength(0);
+  });
+
+  it("accepts negative and large finite points", () => {
+    expect(() =>
+      linearGradient({
+        stops,
+        start: { x: -50, y: 0 },
+        end: { x: 4000, y: -3 },
+        space: "global",
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe("radialGradient geometry validation", () => {
+  it.each([
+    ["center", "x", NaN],
+    ["center", "y", Infinity],
+    ["outerCenter", "x", -Infinity],
+    ["outerCenter", "y", NaN],
+  ] as const)("throws for %s.%s %s", (point, axis, value) => {
+    captured.calls.length = 0;
+    expect(() =>
+      radialGradient({ stops, [point]: { x: 0, y: 0, [axis]: value } }),
+    ).toThrow(
+      new RangeError(
+        `radialGradient: ${point}.${axis} must be a finite number, got ${value}`,
+      ),
+    );
+    expect(captured.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["innerRadius", NaN],
+    ["innerRadius", -1],
+    ["innerRadius", Infinity],
+    ["outerRadius", NaN],
+    ["outerRadius", -0.5],
+    ["outerRadius", Infinity],
+  ] as const)("throws for %s %s", (radius, value) => {
+    captured.calls.length = 0;
+    expect(() => radialGradient({ stops, [radius]: value })).toThrow(
+      new RangeError(
+        `radialGradient: ${radius} must be a finite number ≥ 0, got ${value}`,
+      ),
+    );
+    expect(captured.calls).toHaveLength(0);
+  });
+
+  it("accepts a radius of 0 and a negative center", () => {
+    expect(() =>
+      radialGradient({
+        stops,
+        center: { x: -10, y: -10 },
+        innerRadius: 0,
+        outerRadius: 0,
+        space: "global",
+      }),
+    ).not.toThrow();
+  });
+});
