@@ -172,8 +172,10 @@ const INACTIVE_HANDLE: TimeEffectHandle = Object.freeze({
  * {@link SceneTime.effectiveScaleForUpdates}) are the ones in force for the
  * current frame, so {@link SceneTime.elapsed} and
  * {@link SceneTime.fixedElapsed} always match the time the scene's entities
- * received. `scene.timeScale` and `entity.timeScale` are plain fields read at
- * each use: write them between frames, or use a request.
+ * received. A write to `scene.timeScale` follows the same rule: it applies
+ * from the next frame. `entity.timeScale` is not part of these scales and is
+ * read at each use, so a write during a frame reaches the components of that
+ * entity that update after the write.
  *
  * Request timers start in the frame the request takes effect in. They age on
  * raw frame time, before any systems run, and only
@@ -194,6 +196,12 @@ export class SceneTime {
    * nothing else does, so the products hold for the whole frame.
    */
   private dirty = false;
+  /**
+   * `scene.timeScale` as `_tick` read it at the start of the frame. Every
+   * scale this service reports uses this value, so a write to
+   * `scene.timeScale` applies from the next frame, like a request.
+   */
+  private sceneScale: number;
   /** Cached product of channel winners (excludes `scene.timeScale`). */
   private channelProduct = 1;
   /**
@@ -207,16 +215,18 @@ export class SceneTime {
 
   constructor(scene: Scene) {
     this.scene = scene;
+    this.sceneScale = scene.timeScale;
   }
 
   /**
    * The scale every non-excluded consumer runs at this frame:
    * `scene.timeScale × Π(channel winners)`. Physics always steps under this
    * full value (exclusions never apply to the shared world). A request made
-   * or released during a frame changes this value from the next frame.
+   * or released during a frame, and a write to `scene.timeScale`, change this
+   * value from the next frame.
    */
   get effectiveScale(): number {
-    return this.scene.timeScale * this.channelProduct;
+    return this.sceneScale * this.channelProduct;
   }
 
   /**
@@ -264,7 +274,8 @@ export class SceneTime {
 
   /**
    * True while {@link SceneTime.effectiveScale} is 0. A freeze requested
-   * during a frame reads `true` from the next frame.
+   * during a frame, or a `scene.timeScale` of 0 written during one, reads
+   * `true` from the next frame.
    */
   get isFrozen(): boolean {
     return this.effectiveScale === 0;
@@ -312,9 +323,7 @@ export class SceneTime {
       cachedEntityProduct?.generation === generation
         ? cachedEntityProduct.value
         : 1;
-    return (
-      this.scene.timeScale * (adjusted ?? this.channelProduct) * entityProduct
-    );
+    return this.sceneScale * (adjusted ?? this.channelProduct) * entityProduct;
   }
 
   /**
@@ -485,8 +494,8 @@ export class SceneTime {
 
   /**
    * Start a frame: apply the requests and releases made since the previous
-   * call, age request timers by raw frame time, and advance `elapsed` at the
-   * resulting scale. Called by the engine at the start of `earlyUpdate` for
+   * call, age request timers by raw frame time, read `scene.timeScale`, and
+   * advance `elapsed` at the resulting scale. Called by the engine at the start of `earlyUpdate` for
    * each active scene. This is the only place the scales change while the
    * scene runs, so they hold until the next call. A request is not aged by
    * the call that applies it. Masked entries keep aging. Also prunes
@@ -506,6 +515,7 @@ export class SceneTime {
       if (state.channels.size === 0) this.entityChannels.delete(entity);
     }
     if (this.dirty) this.recompute();
+    this.sceneScale = this.scene.timeScale;
 
     // Everything that runs this frame reads this scale, so elapsed uses it too.
     this.elapsedSeconds += dt * this.effectiveScale;

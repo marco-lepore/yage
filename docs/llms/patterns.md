@@ -822,12 +822,16 @@ To update the game scene's HUD on pause, override the game scene's `onPause()` /
 ### Time scale
 
 ```ts yage-context="scene,entity"
+// A write applies from the next frame, so every entity sees the same time
+// each frame.
 scene.timeScale = 0.25; // slow-mo (persistent option)
 scene.timeScale = 2; // fast-forward
 
 // Per-entity multiplier, composes on top of the scene's effective scale.
 // Components receive dt * effectiveScale(entity) * entity.timeScale, where
 // effectiveScale = scene.timeScale x active SceneTime requests (below).
+// Read at each use: a write during a frame reaches the components of that
+// entity that update after it.
 entity.timeScale = 0; // freeze one entity while the scene runs
 entity.timeScale = 2; // ...or speed it up
 
@@ -876,7 +880,8 @@ const feedbackHost = this.scene.spawn("feedback-host");
 const time = this.use(SceneTimeKey); // Component or Scene; scene-scoped key
 
 // A request made during a frame applies from the next frame, so every entity
-// sees the same time each frame. release() follows the same rule.
+// sees the same time each frame. release() follows the same rule. A timed
+// request shorter than a frame still holds for one whole frame.
 time.freezeFor(0.08); // hitstop / freeze frame: x0 for 80ms real time
 const slow = time.scaleBy(0.25, { key: "slowmo" }); // bullet time until released
 slow.release(); // handles are idempotent; { active } reads state

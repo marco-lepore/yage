@@ -110,7 +110,8 @@ Use it as the scene's persistent speed knob: a game-wide speed setting, a
 speed-up power-up, or a post-goal replay.
 
 Time scale affects the scene's physics, processes, and tweens — everything that
-reads `dt` from the game loop.
+reads `dt` from the game loop. A write applies from the next frame, so every
+entity sees the same time each frame.
 
 ```typescript yage-context="scene"
 declare const keys: ReadonlySet<string>; // keys held this frame
@@ -181,7 +182,8 @@ or from a collision callback starts with the next frame. The frame of the hit
 runs to its end at the scale it started with, for the entities updated before
 the caller and for the ones updated after it. `release()` follows the same
 rule, and a request released in the frame it was made in never takes effect.
-A request made in `onEnter` applies from the scene's first frame.
+A request made in `onEnter` applies from the scene's first frame. A timed
+request shorter than a frame still holds for one whole frame.
 
 `time.effectiveScale`, `time.isFrozen`, and
 `time.effectiveScaleForUpdates(entity)` report the scale in force for the
@@ -189,16 +191,19 @@ current frame. Reading `time.isFrozen` right after `time.freezeFor(...)` still
 gives `false`. The handle reports the request at once: `handle.active` is
 `true` from the call and `false` from `release()`.
 
-`scene.timeScale` and `entity.timeScale` are plain fields that are read at each
-use. A write during a frame reaches only the entities updated after it. Write
-them between frames, or use a request.
+A write to `scene.timeScale` follows the same rule. It applies from the next
+frame, and `time.effectiveScale` reads the new value from that frame on.
+`entity.timeScale` is not part of `time.elapsed` and is read at each use. A
+write during a frame reaches the components of that entity that update after
+the write.
 
 `time.elapsed` reports the scene's elapsed simulation time in seconds. It
 advances once per rendered frame under `time.effectiveScale`, so stack pause,
 `scene.timeScale = 0`, and freeze requests hold the value. The value starts at 0
 each time the scene is entered and is not saved. Because requests apply at the
 start of a frame, `time.elapsed` always equals the time the scene's entities
-received in their `update` calls, hitstops included.
+received in their `update` calls, hitstops and `scene.timeScale` changes
+included.
 
 `time.fixedElapsed` counts the same simulation seconds but advances one fixed
 step at a time. It is the reading to stamp and compare against when the timing

@@ -61,6 +61,7 @@ describe("SceneTime", () => {
       const { scene, time } = createSceneTime();
       expect(time.effectiveScale).toBe(1);
       scene.timeScale = 0.5;
+      time._tick(0);
       expect(time.effectiveScale).toBe(0.5);
       expect(time.isFrozen).toBe(false);
     });
@@ -89,11 +90,11 @@ describe("SceneTime", () => {
       expect(time.effectiveScale).toBe(0.4);
     });
 
-    it("composes with scene.timeScale live", () => {
+    it("composes with scene.timeScale", () => {
       const { scene, time } = createSceneTime();
       time.scaleBy(0.5, { key: "a" });
-      time._tick(0);
       scene.timeScale = 2;
+      time._tick(0);
       expect(time.effectiveScale).toBe(1);
     });
 
@@ -179,6 +180,7 @@ describe("SceneTime", () => {
     it("accrues one scaled step per call", () => {
       const { scene, time } = createSceneTime();
       scene.timeScale = 0.5;
+      time._tick(0);
 
       time._tickFixed(0.02);
       time._tickFixed(0.02);
@@ -674,6 +676,41 @@ describe("SceneTime", () => {
       expect(time.fixedElapsed).toBeCloseTo(0.032);
     });
 
+    it("applies a scene.timeScale write from the next frame", () => {
+      const { scene, time } = createSceneTime();
+      const entity = scene.spawn("e");
+      time._tick(0.1);
+
+      scene.timeScale = 0;
+
+      expect(time.effectiveScale).toBe(1);
+      expect(time.isFrozen).toBe(false);
+      expect(time.effectiveScaleForUpdates(entity)).toBe(1);
+      time._tickFixed(0.016);
+      expect(time.fixedElapsed).toBeCloseTo(0.016);
+
+      time._tick(0.1);
+      expect(time.isFrozen).toBe(true);
+      expect(time.effectiveScaleForUpdates(entity)).toBe(0);
+      time._tickFixed(0.016);
+      expect(time.elapsed).toBeCloseTo(0.1);
+      expect(time.fixedElapsed).toBeCloseTo(0.016);
+    });
+
+    it("holds a timed request shorter than a frame for one whole frame", () => {
+      const { time } = createSceneTime();
+      time._tick(0.1);
+      const freeze = time.freezeFor(0.001);
+
+      time._tick(0.1);
+      expect(time.isFrozen).toBe(true);
+      expect(freeze.active).toBe(true);
+      time._tick(0.1);
+      expect(time.isFrozen).toBe(false);
+      expect(freeze.active).toBe(false);
+      expect(time.elapsed).toBeCloseTo(0.2);
+    });
+
     it("_releaseAll clears applied requests without waiting for a frame", () => {
       const { scene, time } = createSceneTime();
       const target = scene.spawn("target");
@@ -862,7 +899,7 @@ describe("SceneTime engine integration", () => {
       const afterEntity = scene.spawn("after");
       const after = afterEntity.add(new UpdatingComponent());
       const time = scene.tryResolveScoped(SceneTimeKey)!;
-      return { engine, time, before, requester, after, afterEntity };
+      return { engine, scene, time, before, requester, after, afterEntity };
     }
 
     it("freezes every entity from the next frame", async () => {
@@ -957,6 +994,58 @@ describe("SceneTime engine integration", () => {
       expect(sum(before.calls)).toBeCloseTo(time.elapsed);
       expect(sum(requester.calls)).toBeCloseTo(time.elapsed);
       expect(sum(after.calls)).toBeCloseTo(time.elapsed);
+      engine.destroy();
+    });
+
+    it("applies a scene.timeScale write to every entity from the next frame", async () => {
+      const ctx = await setup({
+        2: () => void (ctx.scene.timeScale = 0),
+        4: () => void (ctx.scene.timeScale = 1),
+      });
+      const { engine, time, before, requester, after } = ctx;
+
+      for (let frame = 1; frame <= 6; frame++) {
+        advanceFrames(engine, 1, 100);
+        expect(sum(before.calls)).toBeCloseTo(time.elapsed);
+        expect(sum(requester.calls)).toBeCloseTo(time.elapsed);
+        expect(sum(after.calls)).toBeCloseTo(time.elapsed);
+      }
+
+      // Written to 0 in frame 2 and back to 1 in frame 4: frames 3 and 4 stop.
+      const expected = [0.1, 0.1, 0, 0, 0.1, 0.1];
+      expect(before.calls).toEqual(expected);
+      expect(requester.calls).toEqual(expected);
+      expect(after.calls).toEqual(expected);
+      engine.destroy();
+    });
+
+    it("keeps fixedElapsed equal to entity time across a scene.timeScale write", async () => {
+      const engine = await createTestEngine({ fixedTimestep: 0.016 });
+      const scene = new GameScene();
+      await engine.scenes.push(scene);
+      const before = scene.spawn("before").add(new FixedUpdatingComponent());
+      const writer = scene.spawn("writer").add(
+        new ActOnFixedStep({
+          1: () => void (scene.timeScale = 0),
+          3: () => void (scene.timeScale = 1),
+        }),
+      );
+      const after = scene.spawn("after").add(new FixedUpdatingComponent());
+      const time = scene.tryResolveScoped(SceneTimeKey)!;
+
+      for (let frame = 1; frame <= 3; frame++) {
+        engine.loop.tick(32); // two fixed steps a frame
+        expect(sum(before.calls)).toBeCloseTo(time.fixedElapsed);
+        expect(sum(writer.calls)).toBeCloseTo(time.fixedElapsed);
+        expect(sum(after.calls)).toBeCloseTo(time.fixedElapsed);
+      }
+
+      // Written to 0 in step 1 and back to 1 in step 3: frame 2 stops.
+      const expected = [0.016, 0.016, 0, 0, 0.016, 0.016];
+      expect(before.calls).toEqual(expected);
+      expect(writer.calls).toEqual(expected);
+      expect(after.calls).toEqual(expected);
+      expect(time.elapsed).toBeCloseTo(0.064);
       engine.destroy();
     });
 

@@ -272,7 +272,12 @@ export abstract class Scene {
 
   private _paused = false;
 
-  /** Time scale multiplier for this scene. 1.0 = normal, 0.5 = half speed. Default: 1. */
+  /**
+   * Time scale multiplier for this scene. 1.0 = normal, 0.5 = half speed.
+   * Default: 1. A write applies from the next frame, so every entity sees the
+   * same time each frame; `SceneTime.effectiveScale` reads the new value from
+   * that frame on.
+   */
   timeScale = 1;
 
   private entities = new Set<Entity>();
