@@ -358,7 +358,7 @@ export class AudioManager {
    * typo or playback before the asset was preloaded.
    */
   play(ref: SoundRef, options: AudioPlayOptions = {}): SoundHandle {
-    return this._startPlayback(ref, options, true).handle;
+    return this._startPlayback(this._preparePlay(ref, options), true).handle;
   }
   /** Play one of `aliases`, picked with the manager's random service. */
   playRandom(aliases: SoundRef[], options?: AudioPlayOptions): SoundHandle {
@@ -1297,11 +1297,16 @@ export class AudioManager {
           );
     }
   }
-  private _startPlayback(
+  /**
+   * Check a play request and fill in the sound's registered loop points.
+   * Throws for an unknown alias or an option out of range. Every entry that
+   * plays calls it first, before it looks at shared playback or changes
+   * anything.
+   */
+  private _preparePlay(
     ref: SoundRef,
     options: AudioPlayOptions = {},
-    attachOnEnd: boolean,
-  ) {
+  ): PreparedPlay {
     this.assertActive();
     const alias = aliasOf(ref);
     const buffer = getSound(alias);
@@ -1315,6 +1320,12 @@ export class AudioManager {
         ? { loopStart, loopEnd, ...options }
         : { ...options };
     validatePlay(options, buffer.duration);
+    return { alias, buffer, options };
+  }
+  private _startPlayback(
+    { alias, buffer, options }: PreparedPlay,
+    attachOnEnd: boolean,
+  ) {
     const channelName = options.channel ?? "sfx";
     const channel = this._ensureChannel(channelName);
     if (options.at !== undefined && options.at < this.currentTime)
@@ -1338,11 +1349,8 @@ export class AudioManager {
     if (this.isChannelPaused(channelName)) handle._setChannelPaused(true);
     return { alias, channel, handle };
   }
-  private _startSharedPlayback(
-    ref: SoundRef,
-    options?: AudioPlayOptions,
-  ): SharedPlaybackState {
-    const started = this._startPlayback(ref, options, false);
+  private _startSharedPlayback(prepared: PreparedPlay): SharedPlaybackState {
+    const started = this._startPlayback(prepared, false);
     const playback: SharedPlaybackState = {
       alias: started.alias,
       handle: started.handle,
@@ -1359,9 +1367,14 @@ export class AudioManager {
   /**
    * Play one shared instance per alias and channel. Repeated calls retain the
    * same implicit owner, so callers may ignore the returned sound handle.
+   * Every call checks its options as `play` does and throws before it
+   * changes anything. A call that finds the sound already playing returns it
+   * as it is: the volume, gain, speed and other options of that call are
+   * not applied.
    */
   playOnce(ref: SoundRef, options?: AudioPlayOptions): SoundHandle {
-    const alias = aliasOf(ref);
+    const prepared = this._preparePlay(ref, options);
+    const { alias } = prepared;
     const channel = this._channels.get(options?.channel ?? "sfx");
     const existing = channel?.shared.get(alias);
     if (existing) {
@@ -1372,7 +1385,7 @@ export class AudioManager {
       return existing.handle;
     }
 
-    const playback = this._startSharedPlayback(ref, options);
+    const playback = this._startSharedPlayback(prepared);
     playback.playOnceOwned = true;
     playback.playOnceOnEnd = options?.onEnd;
     return playback.handle;
@@ -1381,13 +1394,17 @@ export class AudioManager {
   /**
    * Own one request for playback shared by alias and channel. Releasing the
    * request stops the sound only after every request is gone and no `playOnce`
-   * owner remains.
+   * owner remains. Every call checks its options as `play` does and throws
+   * before it adds an owner. A request that joins a sound already playing
+   * leaves it as it is: the volume, gain, speed and other options of that
+   * call are not applied.
    */
   requestOnce(ref: SoundRef, options?: AudioPlayOptions): SoundRequestHandle {
-    const alias = aliasOf(ref);
+    const prepared = this._preparePlay(ref, options);
     const channel = this._channels.get(options?.channel ?? "sfx");
     const playback =
-      channel?.shared.get(alias) ?? this._startSharedPlayback(ref, options);
+      channel?.shared.get(prepared.alias) ??
+      this._startSharedPlayback(prepared);
     const request: SoundRequestState = {
       active: true,
       released: false,
@@ -1520,6 +1537,12 @@ function disconnectChannel(state: ChannelState): void {
   state.node.disconnect();
   for (const stage of state.stages) stage.disconnect();
   state.mute.disconnect();
+}
+/** A play request that passed its checks. */
+interface PreparedPlay {
+  alias: string;
+  buffer: AudioBuffer;
+  options: AudioPlayOptions;
 }
 function validatePlay(options: AudioPlayOptions, duration: number): void {
   assertVolume("AudioManager.play.volume", options.volume ?? 1);

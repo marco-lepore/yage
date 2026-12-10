@@ -217,7 +217,10 @@ audio.outputLatency; // seconds from audio clock to speakers; 0 offline
   `requestOnce`, `playRandom`, `crossfade`): the sound's own gain, multiplied
   with its `volume`. Use it to raise one quiet recording; `volume` stays 0–1.
   Fixed for the sound's life: `SoundHandle.gain` is readonly, and `setVolume`,
-  `fadeTo` and `release` move only the volume. Throws
+  `fadeTo` and `release` move only the volume. `playOnce` and `requestOnce`
+  check the options of every call as `play` does and throw before adding an
+  owner; a call that joins a sound already playing keeps that sound's gain,
+  volume and other options. Throws
   `AudioManager.play.gain: gain must be a finite number from 0 to 16, got <x>.`
   before a sound is created.
 - `MAX_GAIN`: 16, the largest gain of a sound, a channel or the master output.

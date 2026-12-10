@@ -122,6 +122,11 @@ may ignore the handle. Each `requestOnce` call returns a separate
 request does not stop the sound while another request or a `playOnce` owner
 remains.
 
+A call that joins a sound already playing leaves it as it is: its volume,
+gain, speed and other options stay those of the call that started it. Both
+methods still check the options of every call, as `play` does, and an option
+out of range throws before the call becomes an owner.
+
 When the sound ends on its own, every active request becomes inactive and its
 `onEnd` callback runs once. A released request receives no callback. Stopping
 the shared `SoundHandle`, its channel, or all audio clears every request without
