@@ -39,11 +39,6 @@ interface Session {
   channel: string;
   /** Layer name → channel. Its gain is the layer's, its volume the parameter's share. */
   layers: Record<string, string>;
-  /**
-   * Channels under a layer for instruments with a gain above 1, by layer and
-   * instrument name. Each is created when the first such note is booked.
-   */
-  boosts: Map<string, string>;
   start: number;
   /** The first note not yet booked, counted from the song start. */
   cursor: number;
@@ -78,15 +73,8 @@ export class MusicPlayer {
   private scheduled = 0;
   private dropped = 0;
   private transitionCount = 0;
-  private phraseId = 0;
-  /**
-   * Phrases that may still sound, each with the channels made for its
-   * instruments with a gain above 1; `dispose` stops them.
-   */
-  private readonly phrases = new Set<{
-    handles: SoundHandle[];
-    channels: string[];
-  }>();
+  /** Phrases that may still sound; `dispose` stops them. */
+  private readonly phrases = new Set<SoundHandle[]>();
   constructor(
     private readonly audio: AudioManager,
     private readonly options: MusicOptions = {},
@@ -509,29 +497,13 @@ export class MusicPlayer {
           `${method} ${voiced.instrument}: missing sound "${typeof voiced.source === "string" ? voiced.source : voiced.source.path}".`,
         );
     const handles: SoundHandle[] = [];
-    // An instrument with a gain above 1 plays through a channel of its own
-    // that carries the gain, for as long as the phrase may sound.
-    const phraseId = ++this.phraseId;
-    const boosts = new Map<string, string>();
     let end = at;
     for (const voiced of voicedNotes) {
-      let voiceChannel = channel;
-      if (voiced.gain !== 1) {
-        const made = boosts.get(voiced.instrument);
-        voiceChannel =
-          made ?? `${this.namespace}-phrase-${phraseId}/${voiced.instrument}`;
-        if (!made) {
-          this.audio.createChannel(voiceChannel, {
-            parent: channel,
-            gain: voiced.gain,
-          });
-          boosts.set(voiced.instrument, voiceChannel);
-        }
-      }
       const handle = this.audio.play(voiced.source, {
-        channel: voiceChannel,
+        channel,
         at: voiced.time,
         volume: voiced.volume,
+        gain: voiced.gain,
         pan: voiced.pan,
         speed: voiced.speed,
         loop: voiced.loop,
@@ -564,16 +536,15 @@ export class MusicPlayer {
     // A phrase stays tracked while any of its voices plays. A pause moves
     // their end, so the booked end time cannot tell.
     for (const phrase of this.phrases)
-      if (!phrase.handles.some((handle) => handle.playing))
-        this.forgetPhrase(phrase);
-    const entry = { handles, channels: [...boosts.values()] };
+      if (!phrase.some((handle) => handle.playing)) this.phrases.delete(phrase);
+    const entry = handles;
     this.phrases.add(entry);
     return {
       at,
       duration: end - at,
       stop: () => {
         for (const handle of handles) handle.stop();
-        this.forgetPhrase(entry);
+        this.phrases.delete(entry);
       },
     };
   }
@@ -627,18 +598,9 @@ export class MusicPlayer {
   }
   /** Stop every phrase that may still sound. */
   stopPhrases(): void {
-    for (const phrase of [...this.phrases]) {
-      for (const handle of phrase.handles) handle.stop();
-      this.forgetPhrase(phrase);
-    }
-  }
-  /** Stop tracking a phrase and remove the channels made for it. */
-  private forgetPhrase(phrase: {
-    handles: SoundHandle[];
-    channels: string[];
-  }): void {
-    this.phrases.delete(phrase);
-    for (const channel of phrase.channels) this.audio.removeChannel(channel);
+    for (const phrase of this.phrases)
+      for (const handle of phrase) handle.stop();
+    this.phrases.clear();
   }
   /** Stop playback and phrases and release the scheduler and pause subscriptions. */
   dispose(): void {
@@ -766,7 +728,6 @@ export class MusicPlayer {
       planner,
       channel,
       layers,
-      boosts: new Map(),
       get start() {
         return clock.start;
       },
@@ -857,17 +818,10 @@ export class MusicPlayer {
       }
       if (at >= session.end) continue;
       const handle = this.audio.play(note.source, {
-        channel:
-          note.gain === 1
-            ? session.layers[note.layer]!
-            : this.boostChannel(
-                session,
-                note.layer,
-                note.instrument,
-                note.gain,
-              ),
+        channel: session.layers[note.layer]!,
         at,
         volume: note.volume,
+        gain: note.gain,
         pan: note.pan,
         speed: note.speed,
         loop: note.loop,
@@ -886,29 +840,6 @@ export class MusicPlayer {
     while (session.booked.delete(session.cursor)) session.cursor++;
     // Keep booked notes that have not started: resume books them again.
     planner.prune(past, now - session.start);
-  }
-  /**
-   * The channel under `layer` that carries an instrument gain above 1. A
-   * voice's volume stops at 1, so the notes of such an instrument play
-   * through this channel instead of the layer's.
-   */
-  private boostChannel(
-    session: Session,
-    layer: string,
-    instrument: string,
-    gain: number,
-  ): string {
-    const key = `${layer}\u0000${instrument}`;
-    let id = session.boosts.get(key);
-    if (id) return id;
-    const parent = session.layers[layer]!;
-    id = `${parent}/${instrument}`;
-    // A layer can be named like another layer followed by an instrument.
-    const taken = this.audio.getChannelNames();
-    while (taken.includes(id)) id += "+";
-    this.audio.createChannel(id, { parent, gain });
-    session.boosts.set(key, id);
-    return id;
   }
   /**
    * Move beat-quantized layers. Each beat line before `limit`, inside the

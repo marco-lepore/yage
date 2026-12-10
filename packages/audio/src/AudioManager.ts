@@ -1523,6 +1523,7 @@ function disconnectChannel(state: ChannelState): void {
 }
 function validatePlay(options: AudioPlayOptions, duration: number): void {
   assertVolume("AudioManager.play.volume", options.volume ?? 1);
+  assertGain("AudioManager.play.gain", options.gain ?? 1);
   assertSpeed("AudioManager.play.speed", options.speed ?? 1);
   assertPan("AudioManager.play.pan", options.pan ?? 0);
   assertTime("AudioManager.play.at", options.at ?? 0);

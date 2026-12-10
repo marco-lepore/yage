@@ -24,8 +24,9 @@ export function finite(
     );
 }
 /**
- * Largest song, track, layer or instrument gain: +24 dB. The limit of a
- * channel's gain in `@yagejs/audio`, which applies these gains.
+ * Largest song, track, layer or instrument gain: +24 dB. It equals `MAX_GAIN`
+ * of `@yagejs/audio`, which applies these gains. Stated here so that song
+ * validation and `planMusic` import no audio code.
  */
 export const MAX_MUSIC_GAIN = 16;
 /** An instrument with every default filled in. Sample roots may still be open. */

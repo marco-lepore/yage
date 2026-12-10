@@ -59,6 +59,32 @@ afterEach(() => {
 });
 
 describe("renderAudio", () => {
+  it("renders a sound's gain above 1", async () => {
+    let handle: SoundHandle | undefined;
+    const levels: number[] = [];
+    let reached = false;
+    await renderAudio({ duration: 1 }, (audio) => {
+      handle = audio.play("a", { gain: 4, volume: 0.5 });
+      expect(() => audio.play("a", { gain: 17 })).toThrow(
+        "AudioManager.play.gain: gain must be a finite number from 0 to 16, got 17.",
+      );
+      // The source reaches the output through a node at 4 and one at 0.5.
+      const context = FakeOfflineContext.last!;
+      expect(context.sources).toHaveLength(1);
+      for (
+        let node = context.sources[0]!.connections[0];
+        node;
+        node = node.connections[0]
+      ) {
+        levels.push(node.gain.value);
+        reached ||= node === context.destination;
+      }
+    });
+    expect(handle!.gain).toBe(4);
+    expect(reached).toBe(true);
+    expect(levels).toContain(4);
+    expect(levels.reduce((a, b) => a * b, 1)).toBeCloseTo(2);
+  });
   it("picks with the given random service", async () => {
     const picks = async (seed: number): Promise<string[]> => {
       const aliases: string[] = [];

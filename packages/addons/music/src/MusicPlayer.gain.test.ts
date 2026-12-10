@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AudioManager, registerSound, unregisterSound } from "@yagejs/audio";
+import {
+  AudioManager,
+  MAX_GAIN,
+  registerSound,
+  unregisterSound,
+} from "@yagejs/audio";
 import type { AudioPlayOptions, ChannelConfig } from "@yagejs/audio";
 import { FakeAudioContext, fakeBuffer } from "@yagejs/audio/testing";
 import { MusicPlayer } from "./MusicPlayer.js";
 import { planMusic } from "./core/plan.js";
+import { MAX_MUSIC_GAIN } from "./core/score.js";
 import type {
   MusicArrangedSong,
   MusicPatternSong,
@@ -16,7 +22,12 @@ let audio: AudioManager;
 /** Channel → parent, for every channel the manager was asked to create. */
 let parents: Map<string, string | undefined>;
 /** Every sound the manager was asked to play. */
-let plays: Array<{ source: string; channel: string; volume: number }>;
+let plays: Array<{
+  source: string;
+  channel: string;
+  volume: number;
+  gain: number;
+}>;
 
 beforeEach(() => {
   for (const alias of SOUNDS) registerSound(alias, fakeBuffer(2));
@@ -36,6 +47,7 @@ beforeEach(() => {
       source: typeof source === "string" ? source : source.path,
       channel: options.channel ?? "sfx",
       volume: options.volume ?? 1,
+      gain: options.gain ?? 1,
     });
     return handle;
   };
@@ -59,7 +71,7 @@ function channelLevel(channel: string, time: number): number {
 }
 /** The level a played sound reaches the `music` channel's output at. */
 function level(played: (typeof plays)[number], time = 0): number {
-  return played.volume * channelLevel(played.channel, time);
+  return played.volume * played.gain * channelLevel(played.channel, time);
 }
 /** The song channel a played sound's channel belongs to. */
 function songChannel(played: (typeof plays)[number]): string {
@@ -150,20 +162,22 @@ describe("gains above 1", () => {
       (typeof plays)[number],
     ];
     // song 1.5 × layer 3 at half its parameter × instrument 4 × velocity 0.5².
-    expect(lead.volume).toBeCloseTo(0.25);
+    expect([lead.volume, lead.gain]).toEqual([0.25, 4]);
     expect(level(lead)).toBeCloseTo(1.5 * 3 * 0.5 * 4 * 0.25);
-    // An instrument gain below 1 stays in the sound's volume.
-    expect(pad.volume).toBeCloseTo(0.4);
-    expect(pad.channel).toBe(parents.get(lead.channel));
+    // Instruments on one layer share its channel, each at its own gain.
+    expect([pad.volume, pad.gain]).toEqual([0.8, 0.5]);
+    expect(pad.channel).toBe(lead.channel);
     expect(level(pad)).toBeCloseTo(1.5 * 3 * 0.5 * 0.5 * 0.8);
     expect(level(bass)).toBeCloseTo(1.5 * 0.25 * 2);
-    // The same instrument on the same layer reuses its channel.
-    expect(loud.channel).toBe(lead.channel);
     expect(level(loud)).toBeCloseTo(1.5 * 3 * 0.5 * 4);
     // On its own layer the instrument's gain applies once.
     expect(own.channel).not.toBe(lead.channel);
     expect(level(own)).toBeCloseTo(1.5 * 4);
     for (const played of plays) expect(played.volume).toBeLessThanOrEqual(1);
+    // The song adds a channel for itself and one per layer, none per instrument.
+    expect(audio.getChannelNames().filter((n) => parents.has(n))).toHaveLength(
+      1 + 4,
+    );
     // The parameter moves the layer's volume, not its gain.
     player.setParameter("intensity", 1, { duration: 0 });
     expect(level(lead, 0.06)).toBeCloseTo(1.5 * 3 * 4 * 0.25);
@@ -174,23 +188,23 @@ describe("gains above 1", () => {
       expect(audio.getChannelNames()).not.toContain(played.channel);
     player.dispose();
   });
-  it("keeps an instrument's channel apart from a layer of the same name", () => {
+  it("plays song, layer and instrument gains of 16 together", () => {
     const player = new MusicPlayer(audio);
     player.play(
       {
-        instruments: { lead: { samples: [{ source: "keys" }], gain: 2 } },
-        layers: { band: {}, "band/lead": { gain: 0.5 } },
-        arrange: () => ({
-          notes: [
-            { beat: 0, instrument: "lead", layer: "band" },
-            { beat: 0, instrument: "lead", layer: "band/lead" },
-          ],
-        }),
+        gain: 16,
+        instruments: { lead: { samples: [{ source: "keys" }], gain: 16 } },
+        layers: { lead: { gain: 16 } },
+        arrange: () => ({ notes: [{ beat: 0, instrument: "lead" }] }),
       },
       { at: 0 },
     );
-    expect(plays.map((played) => level(played))).toEqual([2, 1]);
-    expect(new Set(plays.map((played) => played.channel)).size).toBe(2);
+    const played = plays.at(-1)!;
+    expect([played.volume, played.gain]).toEqual([1, 16]);
+    expect(audio.getChannelGain(played.channel)).toBe(16);
+    expect(audio.getChannelGain(songChannel(played))).toBe(16);
+    expect(level(played)).toBe(16 ** 3);
+    expect(audio.getDiagnostics().failures).toEqual([]);
     player.dispose();
   });
   it("brings a beat-quantized layer in at its gain", () => {
@@ -276,12 +290,12 @@ describe("gains above 1", () => {
     expect(channel.ducks[0]!.gain).toBeCloseTo(10 ** (-6 / 20));
     player.dispose();
   });
-  it("plays a phrase instrument with gain above 1 through a channel it removes", () => {
+  it("plays a phrase instrument at its gain on the phrase's channel", () => {
     const player = new MusicPlayer(audio);
-    const phrase = player.phrase(
+    const channels = [...audio.getChannelNames()];
+    player.phrase(
       [
         { beat: 0, instrument: "bell", velocity: 0.5 },
-        { beat: 1, instrument: "bell" },
         { beat: 0, instrument: "soft" },
       ],
       {
@@ -291,28 +305,12 @@ describe("gains above 1", () => {
         },
       },
     );
-    const [bell, soft, second] = plays as [
-      (typeof plays)[number],
-      (typeof plays)[number],
-      (typeof plays)[number],
-    ];
-    expect(parents.get(bell.channel)).toBe("music");
-    expect(audio.getChannelGain(bell.channel)).toBe(8);
-    expect(bell.volume).toBe(0.5);
-    expect(level(bell)).toBe(4);
-    expect(second.channel).toBe(bell.channel);
-    expect(soft.channel).toBe("music");
-    expect(soft.volume).toBe(0.5);
-    phrase.stop();
-    expect(audio.getChannelNames()).not.toContain(bell.channel);
-    // stopPhrases and dispose remove a later phrase's channel too.
-    player.phrase([{ beat: 0, instrument: "bell" }], {
-      instruments: { bell: { samples: [{ source: "keys" }], gain: 2 } },
-    });
-    const later = plays.at(-1)!.channel;
-    expect(audio.getChannelNames()).toContain(later);
+    expect(plays).toEqual([
+      { source: "keys", channel: "music", volume: 0.5, gain: 8 },
+      { source: "keys", channel: "music", volume: 1, gain: 0.5 },
+    ]);
+    expect(audio.getChannelNames()).toEqual(channels);
     player.dispose();
-    expect(audio.getChannelNames()).not.toContain(later);
   });
 });
 
@@ -332,6 +330,9 @@ describe("gain limits", () => {
     ["MusicLayer lead.gain", withLayerGain],
     ["MusicInstrument lead.gain", withInstrumentGain],
   ];
+  it("uses the gain limit of @yagejs/audio", () => {
+    expect(MAX_MUSIC_GAIN).toBe(MAX_GAIN);
+  });
   it("accepts every gain from 0 to 16", () => {
     for (const [, build] of cases)
       for (const gain of [0, 1, 16])
@@ -396,20 +397,15 @@ describe("planMusic with gains above 1", () => {
     // The last tick's window reaches into the bar after the plan.
     expect(plays.length).toBeGreaterThanOrEqual(plan.notes.length);
     expect(plan.notes.map((note) => note.gain)).toEqual([
-      4, 1, 2, 4, 4, 4, 1, 2, 4, 4,
+      4, 0.5, 2, 4, 4, 4, 0.5, 2, 4, 4,
     ]);
     plan.notes.forEach((note, i) => {
       const played = plays[i]!;
       expect(played.source).toBe(note.source);
       expect(played.volume).toBe(note.volume);
+      expect(played.gain).toBe(note.gain);
       expect(note.volume).toBeLessThanOrEqual(1);
-      // A note with a gain plays through a channel under its layer that
-      // carries it; any other note plays through the layer's channel.
-      const layer =
-        note.gain === 1 ? played.channel : parents.get(played.channel)!;
-      expect(layer.endsWith(`/${note.layer}`)).toBe(true);
-      if (note.gain !== 1)
-        expect(audio.getChannelGain(played.channel)).toBe(note.gain);
+      expect(played.channel.endsWith(`/${note.layer}`)).toBe(true);
       const layerGain = { band: 3, bass: 0.25, lead: 1 }[note.layer]!;
       expect(level(played, 0)).toBeCloseTo(
         1.5 * layerGain * note.gain * note.volume,
@@ -417,25 +413,28 @@ describe("planMusic with gains above 1", () => {
     });
     player.dispose();
   });
-  it("leaves the plan of an instrument gain of 1 or less as it was", () => {
+  it("reports velocity as the volume and the instrument gain as the gain", () => {
     const plan = planMusic(
       {
         instruments: {
           pad: { samples: [{ source: "keys" }], gain: 0.5 },
           lead: { samples: [{ source: "keys" }] },
+          loud: { samples: [{ source: "keys" }], gain: 16, velocityCurve: 2 },
         },
         arrange: () => ({
           notes: [
             { beat: 0, instrument: "pad", velocity: 0.5 },
             { beat: 1, instrument: "lead" },
+            { beat: 2, instrument: "loud", velocity: 0.25 },
           ],
         }),
       },
       { bars: 1 },
     );
     expect(plan.notes.map((note) => [note.volume, note.gain])).toEqual([
-      [0.25, 1],
+      [0.5, 0.5],
       [1, 1],
+      [0.0625, 16],
     ]);
   });
 });

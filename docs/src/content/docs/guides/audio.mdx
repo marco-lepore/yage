@@ -94,6 +94,7 @@ below cover the rest.
 audio.play(CoinSfx, {
   channel: "sfx",    // which channel (default: "sfx")
   volume: 1,         // instance volume 0–1 (default: 1)
+  gain: 1,           // authored gain 0–16, fixed while it plays (default: 1)
   loop: false,       // loop playback (default: false)
   speed: 1,          // playback rate (default: 1)
 });
@@ -227,7 +228,8 @@ audio.getChannelNames(); // ["sfx", "music"]
 
 Playback volume is master volume × every parent channel volume × sound volume. For example,
 master volume 0.5, channel volume 0.7 and sound volume 0.8 produce volume 0.28.
-A channel's authored gain, described below, multiplies in too.
+A channel's authored gain and a sound's own gain, both described below,
+multiply in too.
 Changing master volume immediately affects playing sounds and applies to future
 sounds, including channels created later. Channel and sound volumes, ongoing
 fades, and mute/pause state keep their own values.
@@ -290,6 +292,13 @@ audio.getChannelGain("music"); // 1 now, about 0.5 once the ramp ends
 gain outside 0 to 16 throws before anything changes. `dbToGain(db)` and
 `gainToDb(gain)` convert between decibels and the linear values the API
 takes. `gainToDb(0)` is `-Infinity`.
+
+A single sound takes a gain too. `audio.play(ref, { gain: 2 })` plays that
+sound at twice its recorded level, so one quiet recording can be raised without
+a channel of its own. The gain goes from 0 to 16, multiplies with the sound's
+`volume`, and stays the same for as long as the sound plays. `handle.gain`
+reads it. `volume`, `setVolume` and fades stay from 0 to 1. `MAX_GAIN` is the
+limit, 16, for code that checks a gain before passing it on.
 
 `master.gain` is the same authored level for the whole output. It is set once
 in the configuration; `masterVolume` stays the runtime control for the

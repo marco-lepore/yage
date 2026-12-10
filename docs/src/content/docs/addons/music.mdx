@@ -185,9 +185,8 @@ test, to check a song's length, or to draw its notes. Times count seconds from
 the song start. Pass the player's `humanize` and `humanizeVelocity` too, and
 `rootNoteOf: (source) => audio.getSoundMetadata(source)?.rootNote` when the
 samples rely on registered root notes. Each planned note has a `volume` from 0
-to 1 and a `gain`. The `gain` is the instrument's gain when that is above 1,
-and 1 otherwise, so the note's level before its layer and song gains is
-`volume * gain`.
+to 1, which is its velocity after the curve, and a `gain`, which is its
+instrument's gain. The player plays the note's sound with both.
 
 ```ts
 import { planMusic, type MusicSong } from "@yagejs-addons/music";

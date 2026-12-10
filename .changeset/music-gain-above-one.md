@@ -2,9 +2,9 @@
 "@yagejs-addons/music": minor
 ---
 
-Let song, track, layer and instrument gains go above 1.
+Song, track, layer and instrument gains go from 0 to 16.
 
-- `MusicSong.gain`, a track's or layer's `gain` and `MusicInstrument.gain` take a linear gain from 0 to 16 (+24 dB), the range of a channel's gain in `@yagejs/audio`. They were limited to 0–1, so a song or part rendered quietly could not be raised from the song data. A value outside the range or not finite throws from `play`, `transition`, `phrase`, `planMusic` and `MusicComponent`, naming the field, before playback changes.
-- Note `velocity` stays 0–1.
-- `MusicPlannedNote` gains a `gain` field: the instrument gain above 1, else 1. `volume` stays 0–1 and is unchanged for an instrument gain of 1 or less; the note's level before its layer and song is `volume * gain`.
-- The song's and each layer's channel now carry their gain as the channel's gain. The channel's volume holds only the fade: 0 to 1 for a song fading in or out, and the parameter's share for a layer. Before, the volume held the gain times that share, so code reading `getChannelVolume` or `getDiagnostics()` for a song's channels sees the two values apart. An instrument with a gain above 1 plays through a channel of its own under its layer, or under the phrase's channel.
+- `MusicSong.gain`, a track's or layer's `gain` and `MusicInstrument.gain` are linear gains from 0 to 16 (+24 dB), the range of a gain in `@yagejs/audio`, and multiply. A value above 1 raises a song or a part that was recorded quietly. A value outside the range or not finite throws from `play`, `transition`, `phrase`, `planMusic` and `MusicComponent`, naming the field, before playback changes.
+- Note `velocity` goes from 0 to 1.
+- The song's gain is the gain of the song's channel, and a track's or layer's gain the gain of its layer's channel. The volume of those channels holds the fade: 0 to 1 for a song fading in or out, and the parameter's share for a layer. An instrument's gain is the `gain` of each sound it plays.
+- `MusicPlannedNote` reports `volume` (0–1, the velocity after its curve) and `gain` (the instrument's gain), the two values the player passes to `audio.play`.

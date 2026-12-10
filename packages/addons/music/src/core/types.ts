@@ -277,16 +277,9 @@ export interface MusicPlannedNote {
   layer: string;
   /** The sample chosen for the note's pitch and turn. */
   source: SoundRef;
-  /**
-   * The volume the note's sound plays at, 0–1: velocity, its humanize and the
-   * curve, times the instrument gain up to 1.
-   */
+  /** The sound's volume, 0–1: velocity after its humanize and the curve. */
   volume: number;
-  /**
-   * The instrument gain above 1, which the player sets on the channel the
-   * note plays through. 1 for an instrument gain of 1 or less. The note's
-   * level before its layer and song is `volume * gain`.
-   */
+  /** The sound's gain, 0–16: the instrument's gain. */
   gain: number;
   pan: number;
   /** Playback rate at the start. */

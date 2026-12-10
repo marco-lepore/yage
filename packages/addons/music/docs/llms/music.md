@@ -76,7 +76,9 @@ Gains: song `gain`, track and layer `gain` and instrument `gain` are linear,
 part that was recorded quietly. A gain outside the range or not finite throws
 from `play`, `transition`, `phrase`, `planMusic` and `MusicComponent`, naming
 the field, before playback changes. Note `velocity` is how hard a note is
-played and stays 0–1; to go louder than velocity 1, raise a gain. The gains
+played and stays 0–1; to go louder than velocity 1, raise a gain. The song's
+gain is its channel's gain, a track's or layer's gain its layer channel's
+gain, and an instrument's gain the `gain` of each sound it plays. The gains
 add no limiter: a level above full scale clips at the output unless a channel
 has a compressor insert.
 
@@ -203,9 +205,8 @@ without it unset roots count as 60). Returns `{ bars, notes, duration }`:
   bar), beatsPerBar, harmony, sends?.
 - `MusicPlannedNote`: bar, index, time, instrument, layer, source, volume,
   gain, pan, speed, bend? `{ speed, at, duration }`, releaseAt, release, loop.
-  `volume` (0–1) is velocity, its humanize and the curve, times the
-  instrument gain up to 1. `gain` is the instrument gain above 1, else 1. The
-  note's level before its layer and song gains is `volume * gain`.
+  `volume` (0–1) is velocity after its humanize and the curve. `gain` (0–16)
+  is the instrument's gain. The player passes both to `audio.play`.
   Times count seconds from the song start. A player started at `at` with the
   same seed, humanize, humanizeVelocity and constant parameters books these
   notes at `at + time`, with the same volume, gain, rate, release and bend.
