@@ -29,6 +29,17 @@ describe("scheduled playback and mixer ownership", () => {
     expect(h.scheduled).toBe(true);
     expect(audio.getDiagnostics().scheduledVoices).toBe(1);
   });
+  it("counts a voice paused before its start as scheduled", () => {
+    audio.play("tone", { at: 1 });
+    context.currentTime = 0.5;
+    audio.pauseChannel("sfx");
+    context.currentTime = 2;
+    expect(audio.getDiagnostics().scheduledVoices).toBe(1);
+    audio.resumeChannel("sfx");
+    context.currentTime = 2.6;
+    expect(audio.getDiagnostics().scheduledVoices).toBe(0);
+    expect(audio.getDiagnostics().activeVoices).toBe(1);
+  });
   it("cancels a future voice immediately and releases ownership", () => {
     const end = vi.fn();
     const h = audio.play("tone", { at: 10, onEnd: end });

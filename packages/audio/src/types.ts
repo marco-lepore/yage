@@ -281,7 +281,10 @@ export interface AudioDiagnostics {
   readonly currentTime: number;
   /** Sounds playing, paused or booked. */
   readonly activeVoices: number;
-  /** Sounds whose booked start is still in the future. */
+  /**
+   * Sounds waiting for a booked start that is still ahead
+   * (`SoundHandle.scheduled`), including ones paused before it.
+   */
   readonly scheduledVoices: number;
   /** Callbacks registered with `addScheduler`. */
   readonly schedulerCount: number;
