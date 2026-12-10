@@ -223,6 +223,11 @@ a child holds, or `undefined` when it has none. `parent.addChild(child)`
 attaches an existing entity without a name, and `parent.removeChild(child)`
 detaches a child by reference.
 
+A child spawned with no class, like `"body"` and `"head"` above, also takes its
+entity name from the child name. Spawned without one (`this.spawnChild()`), it
+shows as "Entity" in the Inspector, so keep the name when that label helps you
+debug.
+
 Use an unnamed child for a part that moves and dies with its parent. A
 projectile that flies on its own is a scene-level spawn or an
 [`EntityPool`](/patterns/entity-pooling/) member, not a child.

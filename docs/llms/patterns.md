@@ -336,9 +336,12 @@ independently while still following the parent. Use it when one object needs a
 separately-transformed part — a turret barrel that aims while the base stays
 put.
 
-A child takes a name only when something looks it up later with
-`getChild(name)`; a name holds one live child. Children spawned repeatedly take
-no name: call `spawnChild(Class, params)` and keep the returned reference.
+A child takes a name when something looks it up later with `getChild(name)`,
+or when it has no class of its own (`spawnChild("barrel")`): that name is also
+the entity's name in the Inspector, and without it the child shows as
+"Entity". A name holds one live child. Children of an `Entity` subclass spawned
+repeatedly take no name: call `spawnChild(Class, params)` and keep the returned
+reference.
 Unnamed children are for parts that move and die with the parent (inventory
 rows, markers, attached sparks). A free-flying projectile is a scene-level
 spawn (`scene.spawn(Bullet, params)`) or an `EntityPool` member, not a child:

@@ -968,6 +968,25 @@ describe("Entity", () => {
       expect(child.isDestroyed).toBe(true);
     });
 
+    it("rejects a blueprint without a child name before spawning anything", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      const build = vi.fn();
+      const Bp = defineBlueprint("bp", build);
+      const before = scene.getEntities().size;
+      const spawnUntyped = parent.spawnChild.bind(parent) as (
+        ...args: unknown[]
+      ) => Entity;
+
+      expect(() => spawnUntyped(Bp)).toThrow(
+        'Entity "parent": spawnChild(blueprint) needs a child name.',
+      );
+      expect(build).not.toHaveBeenCalled();
+      expect(scene.getEntities().size).toBe(before);
+      expect(parent.children.size).toBe(0);
+      expect(parent.spawnChild("bp", Bp).parent).toBe(parent);
+    });
+
     it("spawns dormant under a dormant parent", () => {
       const { scene } = createMockScene();
       const parent = scene.spawn("parent");

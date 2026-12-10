@@ -180,7 +180,7 @@ for (const parented of [false, true]) {
       const transform = entity.add(
         new Transform({ position: new Vec2(i * 100, i * 100) }),
       );
-      parent?.addChild(`body-${i}`, entity);
+      parent?.addChild(entity);
       const rb = entity.add(new RigidBodyComponent({ type: "dynamic" }));
       entity.add(
         new ColliderComponent({ shape: { type: "circle", radius: 2 } }),

@@ -40,8 +40,11 @@ A small example can keep everything in `main.ts`, in the same order.
   `this.spawn("enemy")` in a loop is not.
 - Child entities (`this.spawnChild("label")`) are destroyed with their parent.
   Use them instead of destroying helper entities by hand.
-- **A child takes a name only when something looks it up** with
-  `getChild(name)`. Children spawned in a loop take none:
+- **A child takes a name in two cases:** something looks it up with
+  `getChild(name)`, or it is a child with no class of its own
+  (`this.spawnChild("label")`), where the name is also the entity's name in the
+  Inspector. Without one, that child shows as "Entity".
+- **A child of an `Entity` subclass spawned many times takes no name:**
   `this.spawnChild(SlotEntity, { index })`, keeping the returned reference
   when it is needed. ``this.spawnChild(`slot-${i}`, SlotEntity)`` is not.
 

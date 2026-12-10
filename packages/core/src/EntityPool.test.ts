@@ -551,6 +551,40 @@ describe("EntityPool", () => {
       expect(pool.free).toBe(1);
     });
 
+    it("takes an unnamed member under a parent through stow, reacquire and the parent's destruction", () => {
+      const { scene } = createMockScene();
+      const pool = new EntityPool(scene, Spark, { prewarm: 1 });
+      const carrier = scene.spawn("carrier");
+      const named = carrier.spawnChild("named");
+      const spark = pool.acquire(1);
+      carrier.addChild(spark);
+      expect(spark.childName).toBeUndefined();
+      expect([...carrier.children]).toEqual([named, spark]);
+
+      pool.release(spark);
+
+      expect(spark.parent).toBeNull();
+      expect([...carrier.children]).toEqual([named]);
+      expect(pool.free).toBe(1);
+
+      const reacquired = pool.acquire(2);
+      expect(reacquired).toBe(spark);
+      carrier.addChild(reacquired);
+      expect(reacquired.parent).toBe(carrier);
+      expect(reacquired.isActive).toBe(true);
+
+      carrier.destroy();
+
+      // The carrier's own child is destroyed; the pool's member goes back.
+      expect(named.isDestroyed).toBe(true);
+      expect(spark.isDestroyed).toBe(false);
+      expect(spark.parent).toBeNull();
+      expect(spark.isActive).toBe(false);
+      expect(pool.free).toBe(1);
+      scene._flushDestroyQueue();
+      expect(pool.acquire(3)).toBe(spark);
+    });
+
     it("detaches a member from a foreign parent on a plain release", () => {
       const { scene } = createMockScene();
       const pool = new EntityPool(scene, Spark, { prewarm: 1 });

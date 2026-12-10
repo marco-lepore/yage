@@ -108,9 +108,11 @@ that already exists, call `parent.addChild(name, child)`.
 Child transforms are relative to the parent. When the parent moves, children
 follow. Destroying the parent destroys all children.
 
-The name lets you find the child again with `parent.getChild("healthBar")`. A
-child you never look up needs no name. Children spawned repeatedly take no
-name: call `spawnChild(Class, params)` and keep the returned reference.
+The name lets you find the child again with `parent.getChild("healthBar")`. For
+a child with no class of its own, like this health bar, it is also the entity's
+name in the Inspector; without it the child shows as "Entity". Children of an
+`Entity` subclass spawned repeatedly take no name: call
+`spawnChild(Class, params)` and keep the returned reference.
 
 ```typescript yage-group="children"
 class ShieldOrb extends Entity {

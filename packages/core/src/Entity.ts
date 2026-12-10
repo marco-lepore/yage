@@ -499,7 +499,8 @@ export class Entity {
    * Lead with a name when the child is looked up later with
    * `getChild(name)`; a name holds one live child at a time. Leave the name
    * out for children spawned repeatedly (rows, sparks, markers) and keep the
-   * returned reference.
+   * returned reference. A child spawned with no class takes its entity name
+   * from the child name, so without one it is named "Entity".
    *
    * The parent link is made after the child is built: `child.parent` is
    * `null` for the whole of its `setup()`, including the `onAdd()` of every
@@ -547,6 +548,18 @@ export class Entity {
       unknown?,
       SpawnOptions?,
     ];
+    if (
+      name === undefined &&
+      typeof classOrBlueprintOrOptions === "object" &&
+      "build" in classOrBlueprintOrOptions
+    ) {
+      throw new Error(
+        `Entity "${this.name}": spawnChild(blueprint) needs a child name. ` +
+          `A blueprint child is spawned as spawnChild(name, blueprint, ` +
+          `params); the unnamed form takes an Entity subclass ` +
+          `(spawnChild(Class, params)).`,
+      );
+    }
     const scene = this.scene;
     // Validate before spawning so we don't leave an orphan entity in the
     // scene if addChild would reject the name. addChild also throws on
