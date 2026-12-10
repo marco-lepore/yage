@@ -229,10 +229,12 @@ it("stays scheduled while the sound itself is paused past the booked start", () 
   expect(h.scheduled).toBe(false);
   expect(h.started).toBe(true);
 });
-it("is still scheduled at the start instant and started just after", () => {
+it("is neither scheduled nor started at the start instant, and started just after", () => {
   const h = audio.play("tone", { at: 1 });
-  context.currentTime = 1;
+  context.currentTime = 0.999;
   expect(h.scheduled).toBe(true);
+  context.currentTime = 1;
+  expect(h.scheduled).toBe(false);
   expect(h.started).toBe(false);
   context.currentTime = 1.001;
   expect(h.scheduled).toBe(false);
@@ -287,11 +289,31 @@ it("never reports a live sound as both scheduled and started", () => {
     pauses[step]?.();
     expect(h.playing).toBe(true);
     expect(h.scheduled && h.started).toBe(false);
-    // Live with no booked stop: exactly one of the two holds.
-    expect(h.scheduled || h.started).toBe(true);
+    expect(h.scheduled).toBe(context.currentTime < 4);
     // Once started, it stays started.
     if (wasStarted) expect(h.started).toBe(true);
     wasStarted = h.started;
     expect(h.started).toBe(context.currentTime > 4);
   }
+});
+it("never reports a sound played now or with a past start as scheduled", () => {
+  context.currentTime = 2;
+  const now = audio.play("tone");
+  expect(now.scheduled).toBe(false);
+  expect(now.started).toBe(false);
+  const late = audio.play("tone", { at: 1 });
+  expect(late.scheduled).toBe(false);
+  expect(audio.getDiagnostics().scheduledVoices).toBe(0);
+  expect(audio.getDiagnostics().activeVoices).toBe(2);
+  // Pausing at once does not make them wait for a start.
+  audio.pauseChannel("sfx");
+  context.currentTime = 5;
+  expect(now.scheduled).toBe(false);
+  expect(late.scheduled).toBe(false);
+  audio.resumeChannel("sfx");
+  expect(now.scheduled).toBe(false);
+  context.currentTime = 5.1;
+  expect(now.scheduled).toBe(false);
+  expect(now.started).toBe(true);
+  expect(late.started).toBe(true);
 });

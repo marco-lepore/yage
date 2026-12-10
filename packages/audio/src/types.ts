@@ -276,8 +276,8 @@ export interface AudioDiagnostics {
   /** Sounds playing, paused or booked. */
   readonly activeVoices: number;
   /**
-   * Sounds waiting for their booked start (`SoundHandle.scheduled`),
-   * including ones paused before it.
+   * Sounds waiting for a booked start that is still ahead
+   * (`SoundHandle.scheduled`), including ones paused before it.
    */
   readonly scheduledVoices: number;
   /** Callbacks registered with `addScheduler`. */

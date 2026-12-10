@@ -93,19 +93,21 @@ export class SoundHandle {
     return until > this._bookedStart;
   }
   /**
-   * True while the sound is waiting for its booked start: it is live, has not
-   * `started`, and no stop is booked at or before the start. Paused time does
-   * not count, so a sound paused before its start stays scheduled until it is
-   * resumed and reaches the moved start. At the start instant itself it is
-   * still scheduled; `started` turns true just after. False once the sound
-   * has started, ended or been stopped, and for a sound whose booked stop
-   * (from `stop(at)`, `release` or a `stopOnComplete` fade) comes before its
-   * start, because that sound never plays. Never true together with `started`.
+   * True while the sound is waiting for a booked start that is still ahead:
+   * it is live, its start is later than now, and no stop is booked at or
+   * before the start. Paused time does not count, so a sound paused before
+   * its start stays scheduled until it is resumed and reaches the moved
+   * start. A sound played without `at`, or with an `at` in the past, starts
+   * now and is never scheduled. False from the start instant on, once the
+   * sound has ended or been stopped, and for a sound whose booked stop (from
+   * `stop(at)`, `release` or a `stopOnComplete` fade) comes at or before its
+   * start, because that sound never plays. Never true together with
+   * `started`; at the start instant itself both are false.
    */
   get scheduled(): boolean {
     return (
       this.active &&
-      !this.started &&
+      this.controlTime < this._bookedStart &&
       (this.stopAt ?? Infinity) > this._bookedStart
     );
   }
