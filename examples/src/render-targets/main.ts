@@ -200,8 +200,7 @@ class RadarEntity extends Entity {
     );
 
     const contacts = CONTACT_PATHS.map(
-      (path, index) =>
-        this.spawnChild(`contact-${index}`, ContactEntity, { path }).motion,
+      (path) => this.spawnChild(ContactEntity, { path }).motion,
     );
 
     const sweep = this.spawnChild("sweep");

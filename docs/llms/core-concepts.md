@@ -147,7 +147,13 @@ const childEntity = scene.spawn("arm");
 parent.addChild("arm", childEntity);
 parent.getChild("arm"); // throws when there is no child by that name
 parent.tryGetChild("arm"); // undefined when there is no child by that name
-parent.removeChild("arm");
+parent.removeChild("arm"); // detaches it; the entity stays in the scene
+
+// A name is optional. Unnamed children are reached through the reference.
+const spark = parent.spawnChild(); // or spawnChild(Class, params)
+parent.children.has(spark); // children: ReadonlySet<Entity>, every child
+spark.childName; // undefined; "arm" for the named child above
+parent.removeChild(spark); // by reference; throws if it is not a child
 
 // Per-entity time scale (composes with the scene's effective scale)
 e.timeScale = 0.5; // components get dt * sceneEffectiveScale * entity.timeScale

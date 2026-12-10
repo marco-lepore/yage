@@ -184,6 +184,54 @@ class Character extends Entity {
 }
 ```
 
+The name is how you find a child again: `character.getChild("head")` returns
+it, and a name holds one live child at a time. A child you never look up needs
+no name. Leave the name out for children you spawn repeatedly and keep the
+returned reference:
+
+```typescript
+import { Entity, Transform, Vec2 } from "@yagejs/core";
+import { GraphicsComponent } from "@yagejs/renderer";
+
+class Pip extends Entity {
+  setup({ x }: { x: number }): void {
+    this.add(new Transform({ position: new Vec2(x, -24) }));
+    this.add(new GraphicsComponent().draw((g) => g.circle(0, 0, 3).fill(0xffd166)));
+  }
+}
+
+class AmmoCounter extends Entity {
+  private pips: Pip[] = [];
+
+  setup({ rounds }: { rounds: number }): void {
+    this.add(new Transform());
+    for (let i = 0; i < rounds; i++) {
+      this.pips.push(this.spawnChild(Pip, { x: i * 8 }));
+    }
+  }
+
+  spend(): void {
+    this.pips.pop()?.destroy();
+  }
+}
+```
+
+An unnamed child behaves like a named one in every other way: it follows the
+parent's transform and activeness and is destroyed with it. `entity.children`
+is the set of every child, named or not, and `child.childName` reads the name
+a child holds, or `undefined` when it has none. `parent.addChild(child)`
+attaches an existing entity without a name, and `parent.removeChild(child)`
+detaches a child by reference.
+
+A child spawned with no class, like `"body"` and `"head"` above, also takes its
+entity name from the child name. Spawned without one (`this.spawnChild()`), it
+shows as "Entity" in the Inspector, so keep the name when that label helps you
+debug.
+
+Use an unnamed child for a part that moves and dies with its parent. A
+projectile that flies on its own is a scene-level spawn or an
+[`EntityPool`](/patterns/entity-pooling/) member, not a child.
+
 `spawnChild` links the child after building it, so a child's `setup()` reads
 `this.parent` as `null`. Pass the parent as a setup param, or use a
 [spawn batch](#spawning-a-group-at-once) when `setup()` must read the parent
@@ -303,7 +351,7 @@ pool itself destroys its members. In a `spawnBatch` that rolls back, an entity
 whose `setup()` ran gets its `onDestroy()`; one that was only reserved does
 not.
 
-A destroyed child stays in its parent's `children` map until the
+A destroyed child stays in its parent's `children` until the
 **EndOfFrame** flush. `spawnChild` or `addChild` under the name of a destroyed
 child replaces it in the same tick. The replaced child is detached from the
 parent, so for the rest of the tick its world transform reads as its local
@@ -320,8 +368,10 @@ parent.getChild("view").destroy();
 parent.spawnChild("view", NextView); // replaces the destroyed child
 ```
 
-A name held by a live child still throws. Destroy or `removeChild` the old
-child first.
+A name held by a live child still throws, and the error names the child and
+the two ways out. To put a new child under the name, destroy or `removeChild`
+the old one first. To keep several children live at once, spawn them without a
+name.
 
 Entities also die when their scene leaves the stack (`pop`, `replace`, or
 engine shutdown). Scene teardown applies the same contract: every entity is
@@ -600,7 +650,7 @@ directly on top of an existing contact will not receive `onCollision` for it.
 `Entity` and `Component` own member names of their own, and a subclass field
 that reuses one shadows the base member with no warning. The short names are
 the easiest ones to collide with: `name`, `key`, `tags`, `scene`, `parent`,
-`children`, `handle`, and `generation` on an entity; `entity`, `scene`,
+`children`, `childName`, `handle`, and `generation` on an entity; `entity`, `scene`,
 `context`, `enabled`, and `updatePriority` on a component. Every method name is
 taken too — `add`, `get`, `tryGet`, `has`, `remove`, `getAll`, `addChild`,
 `spawnChild`, `removeChild`, `getChild`, `tryGetChild`, `setActive`, `destroy`,

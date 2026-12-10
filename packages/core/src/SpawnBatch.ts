@@ -29,9 +29,12 @@ export interface SpawnBatch {
 
   /**
    * Link two reserved entities, so the child's `setup()` can read its parent
-   * and siblings. Both must come from this batch's `reserve()`.
+   * and siblings. Both must come from this batch's `reserve()`. Pass a name
+   * when the child is looked up with `parent.getChild(name)`; leave it out
+   * otherwise.
    */
   addChild(parent: Entity, name: string, child: Entity): void;
+  addChild(parent: Entity, child: Entity): void;
 
   /**
    * Run a reserved entity's `setup()`. Trailing arguments follow its `setup`
@@ -84,11 +87,23 @@ export class SpawnBatchRunner implements SpawnBatch {
     return entity;
   }
 
-  addChild(parent: Entity, name: string, child: Entity): void {
+  addChild(parent: Entity, name: string, child: Entity): void;
+  addChild(parent: Entity, child: Entity): void;
+  addChild(
+    parent: Entity,
+    nameOrChild: string | Entity,
+    maybeChild?: Entity,
+  ): void {
     this.assertOpen();
     this.assertOwned(parent, "parent");
-    this.assertOwned(child, "child");
-    parent.addChild(name, child);
+    if (typeof nameOrChild === "string") {
+      const child = maybeChild as Entity;
+      this.assertOwned(child, "child");
+      parent.addChild(nameOrChild, child);
+    } else {
+      this.assertOwned(nameOrChild, "child");
+      parent.addChild(nameOrChild);
+    }
   }
 
   setup<E extends Entity>(entity: E, ...rest: SetupArgs<E>): void {
@@ -234,7 +249,7 @@ export class SpawnBatchRunner implements SpawnBatch {
             `"${entity.parent.name}", which this spawn batch does not own.`,
         );
       }
-      for (const child of entity.children.values()) {
+      for (const child of entity.children) {
         if (!this.owned.has(child)) {
           throw new Error(
             `Reserved entity "${entity.name}" took "${child.name}" as a ` +
@@ -283,21 +298,13 @@ export class SpawnBatchRunner implements SpawnBatch {
   private severForeignLinks(run: (step: () => void) => void): void {
     for (const entity of this.reserved) {
       const parent = entity.parent;
-      if (parent && !this.owned.has(parent)) {
-        const slot = SpawnBatchRunner.slotOf(parent, entity);
-        if (slot !== undefined) run(() => parent.removeChild(slot));
+      if (parent && !this.owned.has(parent) && parent.children.has(entity)) {
+        run(() => parent.removeChild(entity));
       }
-      for (const [name, child] of [...entity.children]) {
-        if (!this.owned.has(child)) run(() => entity.removeChild(name));
+      for (const child of [...entity.children]) {
+        if (!this.owned.has(child)) run(() => entity.removeChild(child));
       }
     }
-  }
-
-  private static slotOf(parent: Entity, child: Entity): string | undefined {
-    for (const [name, candidate] of parent.children) {
-      if (candidate === child) return name;
-    }
-    return undefined;
   }
 
   /**

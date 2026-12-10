@@ -877,7 +877,9 @@ matched as a name first, so a name wins over an id with the same spelling.
 All snapshot entity counts and per-scene lists exclude destroyed entities and
 include dormant or inactive ones. Each world-entity snapshot reports `name`,
 optional `key`, `generation` and `pooled`. Use `generation` to distinguish
-different lives of a reused entity.
+different lives of a reused entity. `parent` is the parent entity's id, or
+`null`. `childName` is the name the entity holds under that parent
+(`parent.getChild(name)`), and is absent for an unnamed child.
 
 Engine snapshots include `fixedStepIndex` and `interpolationAlpha`. Scene
 snapshots include `elapsed` and `fixedElapsed` from `SceneTime`, plus

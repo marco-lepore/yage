@@ -155,6 +155,28 @@ describe("SortGroupComponent", () => {
     expect(layer.children).toEqual([group, between.renderObject]);
   });
 
+  it("takes unnamed children as members", () => {
+    const { scene, tree, system } = setup();
+    tree.ensureLayer({ name: "world", order: 0, sort: ySort });
+
+    const knight = spawnEntityInScene(scene, "knight");
+    knight.add(new Transform({ position: new Vec2(0, 100) }));
+    knight.add(new SortGroupComponent({ layer: "world" }));
+    const parts = [8, 16].map((y) => {
+      const part = knight.spawnChild();
+      part.add(new Transform({ position: new Vec2(0, y) }));
+      return part.add(
+        new SpriteComponent({ texture: {} as never, layer: "world" }),
+      );
+    });
+
+    system.update();
+
+    expect(knight.get(SortGroupComponent).container.children).toEqual(
+      parts.map((part) => part.renderObject),
+    );
+  });
+
   it("keeps member insertion order and honours member zIndex by default", () => {
     const { scene, tree, system } = setup();
     tree.ensureLayer({ name: "world", order: 0, sort: ySort });

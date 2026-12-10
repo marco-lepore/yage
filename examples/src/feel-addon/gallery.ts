@@ -220,7 +220,7 @@ export class GalleryBackdrop extends Entity {
       }),
     );
     panels.forEach((panel, index) => {
-      this.spawnChild(`heading-${index + 1}`, GalleryText, {
+      this.spawnChild(GalleryText, {
         position: new Vec2(panel.x + panel.width / 2, panel.titleY),
         text: titles[index] ?? "",
         fontSize: 14,

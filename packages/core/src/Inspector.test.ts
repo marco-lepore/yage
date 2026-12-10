@@ -221,6 +221,27 @@ describe("Inspector", () => {
     expect(sceneSnapshot.ui?.root.children).toHaveLength(2);
   });
 
+  it("snapshots the name a child holds under its parent", async () => {
+    const { inspector, scenes } = setup();
+    const scene = new TestScene("game");
+    await scenes.push(scene);
+    const parent = scene.spawn("fighter");
+    const named = parent.spawnChild("weapon");
+    const unnamed = parent.spawnChild();
+
+    const entities = inspector.snapshot().scenes[0]?.entities ?? [];
+    const byId = (entity: { id: number }) =>
+      entities.find((snapshot) => snapshot.id === String(entity.id));
+
+    expect(byId(named)).toMatchObject({
+      parent: String(parent.id),
+      childName: "weapon",
+    });
+    expect(byId(unnamed)?.parent).toBe(String(parent.id));
+    expect(byId(unnamed)).not.toHaveProperty("childName");
+    expect(byId(parent)).not.toHaveProperty("childName");
+  });
+
   it("reports UI bounds in virtual space while layout stays parent-relative", async () => {
     const { inspector, scenes, ctx } = setup();
     ctx.register(RendererAdapterKey, letterboxAdapter);

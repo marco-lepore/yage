@@ -196,7 +196,9 @@ event log `targetId`). A string is matched as a name first, so a name wins
 over an id with the same spelling.
 
 `WorldEntitySnapshot` includes `name`, optional `key`, `generation` and
-`pooled` alongside `id` and `active`.
+`pooled` alongside `id` and `active`. `parent` is the parent entity's id or
+`null`; `childName` is the name held under that parent (`parent.getChild(name)`)
+and is absent for an unnamed child.
 
 Snapshot clock readings come from their runtime owners: `fixedStepIndex` from
 the scheduler, `interpolationAlpha` from the game loop, each scene's `elapsed`

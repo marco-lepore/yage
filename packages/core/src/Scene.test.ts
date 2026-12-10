@@ -587,6 +587,22 @@ describe("Scene", () => {
         expect(message).not.toContain("scene.spawn(");
       });
 
+      it("prints the unnamed form when the child was spawned without a name", () => {
+        class UnnamedStamp extends Stamp {}
+        const { scene } = createMockScene();
+        const parent = scene.spawn("parent");
+
+        parent.spawnChild(UnnamedStamp, { key: "unnamed-stamp" });
+
+        expect(warn).toHaveBeenCalledTimes(1);
+        const message = String(warn.mock.calls[0]?.[0]);
+        expect(message).toContain("entity.spawnChild(UnnamedStamp, { key })");
+        expect(message).toContain(
+          "entity.spawnChild(UnnamedStamp, params, { key })",
+        );
+        expect(message).not.toContain("spawnChild(name");
+      });
+
       it("does not warn for the 3-arg form", () => {
         class ThreeArgStamp extends Stamp {}
         const { scene } = createMockScene();
@@ -721,7 +737,7 @@ describe("Scene", () => {
       );
       expect(child.key).toBe("child-01");
       expect(scene.findByKey("child-01")).toBe(child);
-      expect(parent.children.get("body")).toBe(child);
+      expect(parent.getChild("body")).toBe(child);
     });
 
     it("entity.spawnChild(name, Class, { key }) keys a no-params child", () => {

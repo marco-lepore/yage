@@ -228,12 +228,12 @@ describe("Scene.spawnBatch", () => {
       return reservation;
     });
 
-    expect([...parent.children.keys()]).toEqual([
+    expect([...parent.children].map((child) => child.childName)).toEqual([
       "plain",
       "class",
       "blueprint",
     ]);
-    expect(scene.findByKey("level/class")).toBe(parent.children.get("class"));
+    expect(scene.findByKey("level/class")).toBe(parent.getChild("class"));
     // `spawnChild` runs setup before it links the parent, inside a batch
     // exactly as outside one. `batch.addChild` is the call that links an
     // authored parent first.
@@ -606,6 +606,86 @@ describe("Scene.spawnBatch", () => {
 
     expect(scene.getEntities().size).toBe(0);
     expect(scene.findByKey("level/a")).toBeUndefined();
+  });
+
+  it("links an unnamed child, so its setup can read the parent", () => {
+    const { scene } = createMockScene();
+    const seen: (Entity | null)[] = [];
+    class Part extends Entity {
+      setup(): void {
+        seen.push(this.parent);
+      }
+    }
+
+    const { parent, first, second } = scene.spawnBatch((batch) => {
+      const parent = batch.reserve(Entity, { key: "level/parent" });
+      const first = batch.reserve(Part);
+      const second = batch.reserve(Part);
+      batch.addChild(parent, first);
+      batch.addChild(parent, second);
+      batch.setup(first);
+      batch.setup(second);
+      return { parent, first, second };
+    });
+
+    expect(seen).toEqual([parent, parent]);
+    expect([...parent.children]).toEqual([first, second]);
+    expect(first.childName).toBeUndefined();
+    expect(first.isActive).toBe(true);
+    expect(scene.getEntities().has(second)).toBe(true);
+  });
+
+  it("rejects an unnamed child the batch does not own", () => {
+    const { scene } = createMockScene();
+    const outsider = scene.spawn("outsider");
+
+    expect(() =>
+      scene.spawnBatch((batch) => {
+        batch.addChild(batch.reserve(Entity), outsider);
+      }),
+    ).toThrow("cannot be used as the child");
+    expect(outsider.parent).toBeNull();
+  });
+
+  it("detaches an unnamed child from an outside parent on rollback", () => {
+    const { scene } = createMockScene();
+    const outside = scene.spawn("outside", { key: "game/outside" });
+    const kept = outside.spawnChild("kept");
+    // A dormant parent, so the reserved child it takes stays dormant too.
+    outside.setActive(false);
+    class Stray extends Entity {
+      setup(): void {
+        outside.addChild(this);
+      }
+    }
+    class Taker extends Entity {
+      setup(): void {
+        this.addChild(
+          kept.parent === outside ? outside.removeChild(kept) : kept,
+        );
+      }
+    }
+    let stray: Stray | undefined;
+
+    expect(() =>
+      scene.spawnBatch((batch) => {
+        stray = batch.reserve(Stray);
+        batch.setup(stray);
+      }),
+    ).toThrow("does not own");
+    expect(stray?.parent).toBeNull();
+    expect(stray?.isDestroyed).toBe(true);
+    expect([...outside.children]).toEqual([kept]);
+    expect(outside.getChild("kept")).toBe(kept);
+
+    expect(() =>
+      scene.spawnBatch((batch) => {
+        batch.setup(batch.reserve(Taker));
+      }),
+    ).toThrow("does not own");
+    expect(kept.parent).toBeNull();
+    expect(kept.isDestroyed).toBe(false);
+    expect(scene.getEntities().has(kept)).toBe(true);
   });
 
   it("lets a publication subscriber spawn, like any other engine work", () => {

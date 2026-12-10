@@ -92,7 +92,7 @@ export class HudEntity extends Entity {
     );
     const lamps: GraphicsComponent[] = [];
     for (let i = 0; i < MAX_BEATS; i++) {
-      const lamp = this.spawnChild(`beat-${i}`, BeatLampEntity, {
+      const lamp = this.spawnChild(BeatLampEntity, {
         position: new Vec2(14 + i * LAMP_SPACING, 230),
       });
       lamps.push(lamp.lamp);

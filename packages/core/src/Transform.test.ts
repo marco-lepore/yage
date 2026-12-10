@@ -616,7 +616,7 @@ describe("Entity hierarchy", () => {
     const parent = new Entity("parent");
     parent.addChild("arm", new Entity("a"));
     expect(() => parent.addChild("arm", new Entity("b"))).toThrow(
-      'already has a child named "arm"',
+      'Entity "parent" already has a live child named "arm". A name holds one child.',
     );
   });
 
@@ -630,6 +630,30 @@ describe("Entity hierarchy", () => {
     expect(child.parent).toBeNull();
     expect(parent.children.size).toBe(0);
     expect(child.isDestroyed).toBe(false);
+  });
+
+  it("an unnamed child inherits the parent's world transform", () => {
+    const parent = new Entity("parent");
+    parent.add(new Transform({ position: new Vec2(100, 50) }));
+    const first = new Entity("part");
+    const second = new Entity("part");
+    first.add(new Transform({ position: new Vec2(5, 0) }));
+    second.add(new Transform({ position: new Vec2(0, 7) }));
+
+    parent.addChild(first);
+    parent.addChild(second);
+
+    expect(parent.children.size).toBe(2);
+    expect(first.get(Transform).worldPosition.x).toBe(105);
+    expect(second.get(Transform).worldPosition.y).toBe(57);
+
+    parent.get(Transform).setPosition(0, 0);
+    expect(first.get(Transform).worldPosition.x).toBe(5);
+
+    parent.removeChild(second);
+    parent.get(Transform).setPosition(10, 10);
+    expect(second.get(Transform).worldPosition.y).toBe(7);
+    expect(first.get(Transform).worldPosition.x).toBe(15);
   });
 
   it("removeChild throws for missing name", () => {

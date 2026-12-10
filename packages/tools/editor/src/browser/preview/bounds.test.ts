@@ -389,11 +389,11 @@ describe("contributed collider footprints", () => {
     const entity = entityWith([transform, box(0, 0, 10, 20)]);
     Object.assign(parent, {
       tryGet: () => parentTransform,
-      children: new Map([["child", entity]]),
+      children: new Set([entity]),
     });
     Object.assign(entity, {
       parent,
-      children: new Map(),
+      children: new Set(),
       tryGet: () => transform,
     });
     parentTransform.entity = parent;

@@ -20,15 +20,11 @@ function detach(entity: Entity | undefined): void {
   if (!entity || entity.isDestroyed) return;
   const parent = entity.parent;
   entity.destroy();
-  if (parent)
-    for (const [name, child] of parent.children)
-      if (child === entity) {
-        parent.removeChild(name);
-        break;
-      }
+  parent?.removeChild(entity);
 }
 
 class CatalogCard extends Entity {
+  type: FurnitureType = "table";
   private background!: GraphicsComponent;
   setup({
     type,
@@ -39,6 +35,7 @@ class CatalogCard extends Entity {
     view: RoomView;
     index: number;
   }): void {
+    this.type = type;
     this.add(new Transform({ position: { x: 16, y: 104 + index * 48 } }));
     this.background = this.add(
       new GraphicsComponent({ layer: "room-catalog" }),
@@ -117,7 +114,7 @@ export class RoomCatalog implements PlacementCatalogChannel {
     if (!this.types.length) {
       this.types = Object.keys(session.model.definitions) as FurnitureType[];
       this.types.forEach((type, index) =>
-        this.root!.spawnChild(type, CatalogCard, {
+        this.root!.spawnChild(CatalogCard, {
           type,
           view: this.view,
           index,
@@ -133,8 +130,10 @@ export class RoomCatalog implements PlacementCatalogChannel {
               ?.type
           : undefined;
     if (this.shown === selected) return;
-    for (const [type, card] of this.root.children)
-      (card as CatalogCard).highlight(type === selected);
+    for (const child of this.root.children) {
+      const card = child as CatalogCard;
+      card.highlight(card.type === selected);
+    }
     this.shown = selected;
   }
   typeAtPoint(x: number, y: number): string | null {
@@ -221,9 +220,7 @@ export class RoomPreview implements PlacementPreviewChannel {
   constructor(private readonly view: RoomView) {}
   get types(): readonly string[] {
     return this.root
-      ? [...this.root.children.values()].map(
-          (e) => (e as PreviewFurniture).type,
-        )
+      ? [...this.root.children].map((e) => (e as PreviewFurniture).type)
       : [];
   }
   mount(host: Entity): void {
@@ -240,12 +237,15 @@ export class RoomPreview implements PlacementPreviewChannel {
       preview && !preview.issues.some((i) => i.code === "attachment")
         ? preview.changes.flatMap((c) => (c.after ? [c.after.id] : []))
         : [];
-    for (const [id, child] of this.root.children)
-      if (!changed.includes(id)) detach(child);
+    // Each ghost is a child named after the object id it previews.
+    for (const child of this.root.children) {
+      const id = child.childName;
+      if (id === undefined || !changed.includes(id)) detach(child);
+    }
     if (!preview) return;
     for (const id of new Set(changed)) {
       const item = preview.after.objects.find((o) => o.id === id)!;
-      const ghost = this.root.children.get(id) as PreviewFurniture | undefined;
+      const ghost = this.root.tryGetChild(id) as PreviewFurniture | undefined;
       (ghost ?? this.root.spawnChild(id, PreviewFurniture)).show(
         item,
         session.model.worldPose(id, preview.after),

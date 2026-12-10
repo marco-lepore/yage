@@ -193,11 +193,9 @@ class EnemySpawner extends Component {
   }
 
   private spawnEnemy(): EnemyDeathTarget {
-    return this.entity.spawnChild(
-      `enemy-${this.generation}`,
-      EnemyDeathTarget,
-      { seed: this.generation },
-    );
+    return this.entity.spawnChild(EnemyDeathTarget, {
+      seed: this.generation,
+    });
   }
 }
 

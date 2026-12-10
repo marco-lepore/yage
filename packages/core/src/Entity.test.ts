@@ -813,7 +813,10 @@ describe("Entity", () => {
       parent.spawnChild("ui");
 
       expect(() => parent.spawnChild("ui")).toThrow(
-        /already has a child named "ui"/,
+        'Entity "parent" already has a live child named "ui". A name holds ' +
+          "one child. For children spawned repeatedly, omit the name " +
+          "(spawnChild(Class, params)) and keep the returned reference; to " +
+          "reuse the name, destroy() or removeChild() the current holder first.",
       );
     });
 
@@ -876,7 +879,7 @@ describe("Entity", () => {
       parent.spawnChild("ui");
 
       expect(() => parent.addChild("ui", scene.spawn("other"))).toThrow(
-        /already has a child named "ui"/,
+        /already has a live child named "ui"\. A name holds one child\./,
       );
     });
 
@@ -901,6 +904,182 @@ describe("Entity", () => {
       // A later parent move does not reach it either.
       parent.get(Transform).setPosition(200, 50);
       expect(old.get(Transform).worldPosition.x).toBe(5);
+    });
+  });
+
+  describe("unnamed children", () => {
+    class Cracker extends Entity {
+      size = 0;
+      setup(params?: { size: number }): void {
+        this.size = params?.size ?? 1;
+        this.add(new Transform({ position: new Vec2(5, 0) }));
+      }
+    }
+
+    it("holds several live children of one class", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+
+      const first = parent.spawnChild(Cracker);
+      const second = parent.spawnChild(Cracker, { size: 3 });
+
+      expect(first).toBeInstanceOf(Cracker);
+      expect(second.size).toBe(3);
+      expect(first.parent).toBe(parent);
+      expect(second.parent).toBe(parent);
+      expect(parent.children.size).toBe(2);
+      expect([...parent.children]).toEqual([first, second]);
+      expect(scene.getEntities().has(first)).toBe(true);
+      expect(scene.getEntities().has(second)).toBe(true);
+    });
+
+    it("spawns an anonymous child, with or without options", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+
+      const plain = parent.spawnChild();
+      const keyed = parent.spawnChild({ key: "marker-01" });
+      const keyedClass = parent.spawnChild(Cracker, undefined, {
+        key: "cracker-01",
+      });
+
+      expect(plain.name).toBe("Entity");
+      expect(scene.findByKey("marker-01")).toBe(keyed);
+      expect(scene.findByKey("cracker-01")).toBe(keyedClass);
+      expect(parent.children.size).toBe(3);
+    });
+
+    it("follows the parent's transform, activeness and destruction", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      parent.add(new Transform({ position: new Vec2(100, 50) }));
+      const child = parent.spawnChild(Cracker);
+
+      expect(child.get(Transform).worldPosition.x).toBe(105);
+      parent.get(Transform).setPosition(200, 50);
+      expect(child.get(Transform).worldPosition.x).toBe(205);
+
+      parent.setActive(false);
+      expect(child.isActive).toBe(false);
+      parent.setActive(true);
+      expect(child.isActive).toBe(true);
+
+      parent.destroy();
+      expect(child.isDestroyed).toBe(true);
+    });
+
+    it("rejects a blueprint without a child name before spawning anything", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      const build = vi.fn();
+      const Bp = defineBlueprint("bp", build);
+      const before = scene.getEntities().size;
+      const spawnUntyped = parent.spawnChild.bind(parent) as (
+        ...args: unknown[]
+      ) => Entity;
+
+      expect(() => spawnUntyped(Bp)).toThrow(
+        'Entity "parent": spawnChild(blueprint) needs a child name.',
+      );
+      expect(build).not.toHaveBeenCalled();
+      expect(scene.getEntities().size).toBe(before);
+      expect(parent.children.size).toBe(0);
+      expect(parent.spawnChild("bp", Bp).parent).toBe(parent);
+    });
+
+    it("spawns dormant under a dormant parent", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      parent.setActive(false);
+
+      expect(parent.spawnChild(Cracker).isActive).toBe(false);
+    });
+
+    it("is not reachable by name, while a named sibling still is", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      const unnamed = parent.spawnChild(Cracker);
+      const named = parent.spawnChild("cracker", Cracker);
+
+      expect(parent.tryGetChild("cracker")).toBe(named);
+      expect(parent.getChild("cracker")).toBe(named);
+      expect(parent.tryGetChild("Cracker")).toBeUndefined();
+      expect(parent.tryGetChild(unnamed.name)).toBeUndefined();
+      expect(parent.children.has(unnamed)).toBe(true);
+      expect(parent.children.has(named)).toBe(true);
+    });
+
+    it("reports the name a child holds through childName", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      const unnamed = parent.spawnChild(Cracker);
+      const named = parent.spawnChild("cracker", Cracker);
+
+      expect(parent.childName).toBeUndefined();
+      expect(unnamed.childName).toBeUndefined();
+      expect(named.childName).toBe("cracker");
+
+      parent.removeChild("cracker");
+      expect(named.childName).toBeUndefined();
+
+      parent.addChild("again", named);
+      expect(named.childName).toBe("again");
+      named.destroy();
+      scene._flushDestroyQueue();
+      expect(named.childName).toBeUndefined();
+    });
+
+    it("adds and removes a child by reference", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      parent.add(new Transform({ position: new Vec2(100, 0) }));
+      const child = scene.spawn(Cracker);
+
+      parent.addChild(child);
+      expect(child.parent).toBe(parent);
+      expect(parent.children.has(child)).toBe(true);
+      expect(child.get(Transform).worldPosition.x).toBe(105);
+
+      expect(parent.removeChild(child)).toBe(child);
+      expect(child.parent).toBeNull();
+      expect(parent.children.size).toBe(0);
+      expect(child.isDestroyed).toBe(false);
+      expect(child.get(Transform).worldPosition.x).toBe(5);
+    });
+
+    it("removes a named child by reference and frees its name", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      const named = parent.spawnChild("cracker", Cracker);
+
+      expect(parent.removeChild(named)).toBe(named);
+      expect(parent.tryGetChild("cracker")).toBeUndefined();
+      expect(parent.spawnChild("cracker", Cracker).parent).toBe(parent);
+    });
+
+    it("removeChild by reference throws for an entity that is not a child", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      const other = scene.spawn("other");
+      const stranger = other.spawnChild(Cracker);
+
+      expect(() => parent.removeChild(stranger)).toThrow(
+        'Entity "Cracker" is not a child of "parent", so it cannot be removed from it.',
+      );
+      expect(stranger.parent).toBe(other);
+    });
+
+    it("keeps a named sibling when an unnamed child is destroyed", () => {
+      const { scene } = createMockScene();
+      const parent = scene.spawn("parent");
+      const unnamed = parent.spawnChild(Cracker);
+      const named = parent.spawnChild("cracker", Cracker);
+
+      unnamed.destroy();
+      scene._flushDestroyQueue();
+
+      expect([...parent.children]).toEqual([named]);
+      expect(parent.getChild("cracker")).toBe(named);
     });
   });
 
@@ -1054,12 +1233,12 @@ describe("Entity activeness", () => {
     const parent = scene.spawn("parent");
     const sibling = scene.spawn("sibling");
     parent.addChild("sibling", sibling);
-    expect(parent.children.get("sibling")).toBe(sibling);
+    expect(parent.getChild("sibling")).toBe(sibling);
 
     const loose = new Entity("loose");
     const inScene = scene.spawn("inScene");
     loose.addChild("inScene", inScene);
-    expect(loose.children.get("inScene")).toBe(inScene);
+    expect(loose.getChild("inScene")).toBe(inScene);
     expect(inScene.scene).toBe(scene);
   });
 
