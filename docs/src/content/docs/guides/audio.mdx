@@ -876,6 +876,17 @@ from the moment it was booked: a sound booked for 1 s and stopped at 0.5 s
 never starts, even once the clock passes 1 s. The value stays after the sound
 ends, so use it to tell a sound that was heard from one that was cancelled.
 
+`handle.scheduled` tells whether a sound is still waiting for a booked start
+that is ahead. It follows pauses the same way: a sound booked for 1 s whose channel is
+paused at 0.5 s stays scheduled for as long as the pause lasts, and for
+another 0.5 s after the resume. A sound played without `at`, or with an `at`
+in the past, starts now and is never scheduled. `scheduled` is false once the
+sound reaches its start, ends or is stopped. It is also false for a sound
+whose booked stop comes at or before its start, because that sound never
+plays. `scheduled` and `started` are never both true. At the start instant
+itself both are false. `getDiagnostics().scheduledVoices` counts the scheduled
+sounds.
+
 `AudioTimeline` holds a value over audio time as steps and linear or
 exponential ramps, for a sequencer's own control values such as a layer
 parameter. `set(value, at, duration?, curve?)` replaces the automation from
