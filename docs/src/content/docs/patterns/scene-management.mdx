@@ -113,6 +113,10 @@ Time scale affects the scene's physics, processes, and tweens — everything tha
 reads `dt` from the game loop. A write applies from the next frame, so every
 entity sees the same time each frame.
 
+`timeScale` takes a finite number that is 0 or greater. `0` stops the scene.
+Writing `NaN`, `Infinity`, or a negative number throws at the write and leaves
+the previous value in place. `entity.timeScale` has the same limits.
+
 ```typescript yage-context="scene"
 declare const keys: ReadonlySet<string>; // keys held this frame
 

@@ -823,7 +823,8 @@ To update the game scene's HUD on pause, override the game scene's `onPause()` /
 
 ```ts yage-context="scene,entity"
 // A write applies from the next frame, so every entity sees the same time
-// each frame.
+// each frame. scene.timeScale and entity.timeScale take a finite number >= 0;
+// NaN, Infinity or a negative value throws at the write.
 scene.timeScale = 0.25; // slow-mo (persistent option)
 scene.timeScale = 2; // fast-forward
 

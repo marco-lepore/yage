@@ -277,8 +277,21 @@ export abstract class Scene {
    * Default: 1. A write applies from the next frame, so every entity sees the
    * same time each frame; `SceneTime.effectiveScale` reads the new value from
    * that frame on.
+   *
+   * Must be a finite number >= 0; any other value throws at the write.
    */
-  timeScale = 1;
+  get timeScale(): number {
+    return this._timeScale;
+  }
+  set timeScale(value: number) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error(
+        `Scene.timeScale: must be a finite number >= 0, got ${value}.`,
+      );
+    }
+    this._timeScale = value;
+  }
+  private _timeScale = 1;
 
   private entities = new Set<Entity>();
   private destroyQueue: Entity[] = [];
