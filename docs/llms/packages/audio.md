@@ -507,8 +507,14 @@ sc.volume;
   (`stop(at)`, `release`, a `stopOnComplete` fade), its end and now. It keeps
   its value after the sound ends, so a sound stopped or released before its
   start stays `false`, even when its end is reported late.
-- `handle.scheduled`: active start lies in the future; `playing` includes paused
-  and booked voices. `handle.setVolume`, `setSpeed`, `setPan` accept automation
+- `handle.scheduled`: true while a live sound waits for its booked start, on
+  the same pause-aware basis as `started`: a sound paused (itself or its
+  channel) before its start stays scheduled until it is resumed and reaches
+  the moved start. Still true at the start instant; never true together with
+  `started`. False once the sound started, ended or was stopped, and for a
+  sound whose booked stop comes before its start. `getDiagnostics().scheduledVoices`
+  counts these.
+- `handle.playing` includes paused and booked voices. `handle.setVolume`, `setSpeed`, `setPan` accept automation
   options. Speed must remain finite and positive at Web Audio's 32-bit float
   precision. `release({ at?, duration? }?)` (`SoundReleaseOptions`; `at`
   defaults to now, `duration` to 0.05 s) fades to zero and stops; duration 0
