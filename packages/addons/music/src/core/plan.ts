@@ -118,7 +118,8 @@ export class MusicVoicer {
       time,
       instrument: note.instrument,
       source: sample.source,
-      volume: instrument.gain * velocity ** instrument.velocityCurve,
+      volume: velocity ** instrument.velocityCurve,
+      gain: instrument.gain,
       pan: instrument.pan,
       speed,
       ...(note.bend

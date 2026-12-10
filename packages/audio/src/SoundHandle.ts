@@ -17,7 +17,9 @@ import {
 /** One voice, including its booked start and paused source position. */
 export class SoundHandle {
   private source: AudioBufferSourceNode | undefined;
-  private readonly gain: GainNode;
+  private readonly volumeNode: GainNode;
+  /** Carries `gain`; absent at a gain of 1. */
+  private readonly gainNode: GainNode | undefined;
   private readonly panner: StereoPannerNode;
   private readonly muteGain: GainNode;
   private readonly level: AudioTimeline;
@@ -44,6 +46,11 @@ export class SoundHandle {
    * every pause. Speed changes do not move it. @internal
    */
   _bookedStart: number;
+  /**
+   * The authored gain the sound was played with, linear 0 to 16, multiplied
+   * with its volume. It is fixed for the sound's life.
+   */
+  readonly gain: number;
 
   /** @internal Voices are constructed by AudioManager.play(). */
   constructor(
@@ -65,10 +72,17 @@ export class SoundHandle {
     this.level = new AudioTimeline(options.volume ?? 1);
     this.rate = new AudioTimeline(options.speed ?? 1);
     this.stereo = new AudioTimeline(options.pan ?? 0);
-    this.gain = context.createGain();
+    this.volumeNode = context.createGain();
     this.panner = context.createStereoPanner();
     this.muteGain = context.createGain();
-    this.gain.connect(this.panner);
+    this.gain = options.gain ?? 1;
+    if (this.gain === 1) this.volumeNode.connect(this.panner);
+    else {
+      this.gainNode = context.createGain();
+      this.gainNode.gain.value = this.gain;
+      this.volumeNode.connect(this.gainNode);
+      this.gainNode.connect(this.panner);
+    }
     this.panner.connect(this.muteGain);
     this.muteGain.connect(output);
     this.startSource();
@@ -112,8 +126,8 @@ export class SoundHandle {
     );
   }
   /**
-   * Per-sound volume 0–1, before channel and master volume. Writing it steps
-   * to the value now and replaces any fade.
+   * Per-sound volume 0–1, before the sound's `gain` and channel and master
+   * volume. Writing it steps to the value now and replaces any fade.
    */
   get volume(): number {
     return this.level.valueAt(this.controlTime);
@@ -164,7 +178,7 @@ export class SoundHandle {
    */
   setVolume(value: number, options?: AudioAutomationOptions): void {
     assertVolume("SoundHandle.setVolume", value);
-    this.automate(this.level, this.gain.gain, value, options);
+    this.automate(this.level, this.volumeNode.gain, value, options);
   }
   /** Set the playback rate, with the same timing options as `setVolume`. */
   setSpeed(value: number, options?: AudioAutomationOptions): void {
@@ -352,9 +366,9 @@ export class SoundHandle {
     source.loopStart = this.options.loopStart ?? 0;
     source.loopEnd = this.options.loopEnd ?? this.buffer.duration;
     this.rate.apply(source.playbackRate, this.context.currentTime);
-    this.level.apply(this.gain.gain, this.context.currentTime);
+    this.level.apply(this.volumeNode.gain, this.context.currentTime);
     this.stereo.apply(this.panner.pan, this.context.currentTime);
-    source.connect(this.gain);
+    source.connect(this.volumeNode);
     source.onended = () => {
       if (this.source !== source) return;
       source.disconnect();
@@ -425,7 +439,8 @@ export class SoundHandle {
     if (!this.active) return;
     this.endedAt = this.controlTime;
     this.active = false;
-    this.gain.disconnect();
+    this.volumeNode.disconnect();
+    this.gainNode?.disconnect();
     this.panner.disconnect();
     this.muteGain.disconnect();
     this.timingListeners.length = 0;

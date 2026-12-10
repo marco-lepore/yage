@@ -23,6 +23,12 @@ export function finite(
       `${name}: must be finite and from ${min} to ${max}, got ${value}.`,
     );
 }
+/**
+ * Largest song, track, layer or instrument gain: +24 dB. It equals `MAX_GAIN`
+ * of `@yagejs/audio`, which applies these gains. Stated here so that song
+ * validation and `planMusic` import no audio code.
+ */
+export const MAX_MUSIC_GAIN = 16;
 /** An instrument with every default filled in. Sample roots may still be open. */
 export interface CompiledInstrument {
   samples: readonly MusicSample[];
@@ -92,7 +98,7 @@ export function validateNote(name: string, note: MusicNote): void {
     finite(`${name}.bendTime`, note.bendTime, 1 / 128, 1024);
 }
 function validateLayer(name: string, layer: MusicLayer): MusicLayer {
-  finite(`${name}.gain`, layer.gain ?? 1, 0, 1);
+  finite(`${name}.gain`, layer.gain ?? 1, 0, MAX_MUSIC_GAIN);
   if (layer.parameter !== undefined && !layer.parameter.trim())
     throw new Error(`${name}: parameter name must not be empty.`);
   if (layer.parameterRange) {
@@ -152,8 +158,8 @@ export function musicLayerQuantized(layer: MusicLayer): boolean {
 }
 /**
  * Whether a quantized layer plays after reading `value`: it comes in at `on`
- * and leaves only below `off`. Without thresholds it plays while its linear
- * gain is above zero.
+ * and leaves only below `off`. Without thresholds it plays while its
+ * parameter leaves it a share above zero.
  */
 export function musicLayerActive(
   layer: MusicLayer,
@@ -162,12 +168,12 @@ export function musicLayerActive(
 ): boolean {
   if (layer.on !== undefined && layer.off !== undefined)
     return active ? value >= layer.off : value >= layer.on;
-  return musicLayerGain(layer, { [layer.parameter ?? ""]: value }) > 0;
+  return musicLayerShare(layer, { [layer.parameter ?? ""]: value }) > 0;
 }
-/** A quantized layer's gain for `value` while it plays. */
+/** A quantized layer's share of its gain, 0–1, for `value` while it plays. */
 export function musicLayerLevel(layer: MusicLayer, value: number): number {
-  if (layer.on !== undefined && !layer.parameterRange) return layer.gain ?? 1;
-  return musicLayerGain(layer, { [layer.parameter ?? ""]: value });
+  if (layer.on !== undefined && !layer.parameterRange) return 1;
+  return musicLayerShare(layer, { [layer.parameter ?? ""]: value });
 }
 function compileVoicing(
   name: string,
@@ -199,7 +205,7 @@ export function compileInstrument(
       finite(`${name}.rootNote`, sample.rootNote, 0, 127);
     return { ...sample };
   });
-  finite(`${name}.gain`, instrument.gain ?? 1, 0, 1);
+  finite(`${name}.gain`, instrument.gain ?? 1, 0, MAX_MUSIC_GAIN);
   return {
     ...compileVoicing(name, instrument),
     samples,
@@ -258,7 +264,7 @@ export function compileSong(input: MusicSong): CompiledSong {
   const bpm = input.bpm ?? 120;
   finite("MusicSong.bpm", bpm, 20, 400);
   const beatsPerBar = compileMeter(input);
-  finite("MusicSong.gain", input.gain ?? 1, 0, 1);
+  finite("MusicSong.gain", input.gain ?? 1, 0, MAX_MUSIC_GAIN);
   const base = { id: input.id, gain: input.gain ?? 1, bpm, beatsPerBar };
   if (input.tracks) return compilePattern(input.tracks, input, base);
   if (typeof input.arrange !== "function")
@@ -444,21 +450,19 @@ export function musicJitter(seed: number, index: number): number {
   value = Math.imul(value ^ (value >>> 16), 0x45d9f3b);
   return (((value ^ (value >>> 16)) >>> 0) / 0x100000000) * 2 - 1;
 }
-export function musicLayerGain(
+/**
+ * The share of its gain, 0–1, a layer's parameter leaves it: 1 without a
+ * parameter. The layer's channel carries the gain itself, which can be above
+ * 1, as its channel gain, and this share as its volume.
+ */
+export function musicLayerShare(
   layer: MusicLayer,
   parameters: Readonly<Record<string, number>>,
 ): number {
+  if (layer.parameter === undefined) return 1;
   const [low, high] = layer.parameterRange ?? [0, 1];
-  return (
-    (layer.gain ?? 1) *
-    (layer.parameter === undefined
-      ? 1
-      : Math.max(
-          0,
-          Math.min(
-            1,
-            ((parameters[layer.parameter] ?? 0) - low) / (high - low),
-          ),
-        ))
+  return Math.max(
+    0,
+    Math.min(1, ((parameters[layer.parameter] ?? 0) - low) / (high - low)),
   );
 }

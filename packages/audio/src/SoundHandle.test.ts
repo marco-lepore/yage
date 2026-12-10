@@ -196,6 +196,67 @@ it("keeps a booked stop on the sound's clock across a pause", () => {
   context.currentTime = 10.6;
   expect(h.started).toBe(true);
 });
+/** The product of every gain on the path from the latest source to the output. */
+function outputLevel(): number {
+  let level = 1;
+  for (
+    let node = context.sources.at(-1)!.connections[0];
+    node;
+    node = node.connections[0]
+  )
+    level *= node.gain.value;
+  return level;
+}
+it("plays a sound with gain 4 at four times the level of gain 1", () => {
+  const plain = audio.play("tone");
+  const base = outputLevel();
+  expect(plain.gain).toBe(1);
+  const loud = audio.play("tone", { gain: 4 });
+  expect(loud.gain).toBe(4);
+  expect(loud.volume).toBe(1);
+  expect(outputLevel()).toBeCloseTo(base * 4);
+  // Volume multiplies with the gain and stays inside 0–1.
+  const half = audio.play("tone", { gain: 4, volume: 0.5 });
+  expect(half.volume).toBe(0.5);
+  expect(outputLevel()).toBeCloseTo(base * 2);
+  expect(audio.play("tone", { gain: 16 }).gain).toBe(16);
+  audio.play("tone", { gain: 0 });
+  expect(outputLevel()).toBe(0);
+});
+it("keeps the gain through volume writes, fades and a pause", () => {
+  const h = audio.play("tone", { gain: 4 });
+  const base = outputLevel() / 4;
+  h.setVolume(0.5);
+  expect(outputLevel()).toBeCloseTo(base * 2);
+  expect(() => h.setVolume(2)).toThrow("volume must be a finite number");
+  h.paused = true;
+  context.currentTime = 1;
+  h.paused = false;
+  expect(h.gain).toBe(4);
+  expect(outputLevel()).toBeCloseTo(base * 2);
+  h.fadeTo(0, { duration: 1 });
+  context.currentTime = 1.5;
+  expect(h.volume).toBeCloseTo(0.25);
+  expect(h.gain).toBe(4);
+});
+it("builds no extra node for a sound at gain 1", () => {
+  const before = context.gains.length;
+  audio.play("tone");
+  const plain = context.gains.length - before;
+  audio.play("tone", { gain: 1 });
+  expect(context.gains.length - before).toBe(plain * 2);
+  audio.play("tone", { gain: 2 });
+  expect(context.gains.length - before).toBe(plain * 3 + 1);
+});
+it("throws for a gain out of range before a sound is created", () => {
+  const sources = context.sources.length;
+  for (const gain of [17, 16.001, -1, NaN, Infinity])
+    expect(() => audio.play("tone", { gain })).toThrow(
+      `AudioManager.play.gain: gain must be a finite number from 0 to 16, got ${gain}.`,
+    );
+  expect(context.sources).toHaveLength(sources);
+  expect(audio.getDiagnostics().activeVoices).toBe(0);
+});
 it("stays scheduled while its channel is paused past the booked start", () => {
   const h = audio.play("tone", { at: 1 });
   expect(h.scheduled).toBe(true);
