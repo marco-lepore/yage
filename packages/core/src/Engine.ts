@@ -108,6 +108,10 @@ export class Engine {
    * later `start()` can produce a working engine from either state.
    */
   private lifecycle: "idle" | "running" | "failed" | "destroyed" = "idle";
+  /** Counts loop frames for `startSceneFrames`; never reset. */
+  private sceneFrame = 0;
+  /** Raw dt of the frame in progress, in seconds. */
+  private frameDt = 0;
   private readonly debug: boolean;
 
   /**
@@ -205,17 +209,18 @@ export class Engine {
     this.loop.setCallbacks({
       earlyUpdate: (dt) => {
         this.logger.setFrame(this.loop.frameCount);
-        // Age SceneTime request timers on raw frame time before any
-        // transition or system code runs — a request created later in the
-        // frame is first aged next frame, so it never loses its creation
-        // frame's dt.
-        for (const scene of this.scenes.activeScenes) {
-          scene.tryResolveScoped(SceneTimeKey)?._tick(dt);
-        }
+        this.sceneFrame += 1;
+        this.frameDt = dt;
+        // Start each active scene's frame of SceneTime before any transition
+        // or system code runs: requests and releases made since the last
+        // frame apply here, timers age on raw frame time, and the scales then
+        // hold until the next frame.
+        this.startSceneFrames();
         this.scenes._tickTransition(dt);
-        this.scheduler.run(Phase.EarlyUpdate, dt);
+        this.runPhase(Phase.EarlyUpdate, dt);
       },
       fixedUpdate: (dt) => {
+        this.startSceneFrames();
         // Accrue fixed-timestep scene time before the phase runs, so a system
         // reading it inside a step counts that step.
         for (const scene of this.scenes.activeScenes) {
@@ -223,15 +228,36 @@ export class Engine {
         }
         this.scheduler.run(Phase.FixedUpdate, dt);
       },
-      update: (dt) => this.scheduler.run(Phase.Update, dt),
-      lateUpdate: (dt) => this.scheduler.run(Phase.LateUpdate, dt),
-      render: (dt) => this.scheduler.run(Phase.Render, dt),
+      update: (dt) => this.runPhase(Phase.Update, dt),
+      lateUpdate: (dt) => this.runPhase(Phase.LateUpdate, dt),
+      render: (dt) => this.runPhase(Phase.Render, dt),
       endOfFrame: (dt) => {
-        this.scheduler.run(Phase.EndOfFrame, dt);
+        this.runPhase(Phase.EndOfFrame, dt);
         this.scenes._flushDestroyQueues();
         this.notifyFrameEnd();
       },
     });
+  }
+
+  /**
+   * Start this frame of `SceneTime` for every active scene that has not
+   * started it yet. Runs at the start of the frame and again before each
+   * phase, so a scene that became active during the frame (an overlay's pop
+   * transition ended, `paused` was cleared, the host became active) has its
+   * requests applied and its clock advanced before its first update. A scene
+   * starts a frame once: `SceneTime._startFrame` ignores a repeat.
+   */
+  private startSceneFrames(): void {
+    for (const scene of this.scenes.activeScenes) {
+      scene
+        .tryResolveScoped(SceneTimeKey)
+        ?._startFrame(this.sceneFrame, this.frameDt);
+    }
+  }
+
+  private runPhase(phase: Phase, dt: number): void {
+    this.startSceneFrames();
+    this.scheduler.run(phase, dt);
   }
 
   /**

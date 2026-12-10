@@ -272,8 +272,26 @@ export abstract class Scene {
 
   private _paused = false;
 
-  /** Time scale multiplier for this scene. 1.0 = normal, 0.5 = half speed. Default: 1. */
-  timeScale = 1;
+  /**
+   * Time scale multiplier for this scene. 1.0 = normal, 0.5 = half speed.
+   * Default: 1. A write applies from the next frame, so every entity sees the
+   * same time each frame; `SceneTime.effectiveScale` reads the new value from
+   * that frame on.
+   *
+   * Must be a finite number >= 0; any other value throws at the write.
+   */
+  get timeScale(): number {
+    return this._timeScale;
+  }
+  set timeScale(value: number) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error(
+        `Scene.timeScale: must be a finite number >= 0, got ${value}.`,
+      );
+    }
+    this._timeScale = value;
+  }
+  private _timeScale = 1;
 
   private entities = new Set<Entity>();
   private destroyQueue: Entity[] = [];

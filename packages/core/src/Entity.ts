@@ -126,13 +126,34 @@ export class Entity {
    * emitters) as `dt * scene.timeScale * entity.timeScale`. `1` = normal
    * speed, `0.5` = half speed, `0` = frozen, `2` = double speed.
    *
+   * The engine reads the field once per entity at the start of each pass
+   * that updates it: component `update`, component `fixedUpdate`, the
+   * entity's `ProcessComponent`, and its particle emitters. A write takes
+   * effect the next time a pass reaches the entity. A component that writes
+   * `this.entity.timeScale` in `update` does not change the `dt` of the
+   * entity's other components in that pass; they get the new value from the
+   * next one.
+   *
    * Physics is deliberately NOT affected: `PhysicsSystem` steps a single
    * shared Rapier world per scene under `scene.timeScale` only, so a
    * rigid-body entity's simulation cannot be individually slowed or sped up
    * via this field. Use a kinematic body or scale velocities manually if you
    * need per-body time control.
+   *
+   * Must be a finite number >= 0; any other value throws at the write.
    */
-  timeScale = 1;
+  get timeScale(): number {
+    return this._timeScale;
+  }
+  set timeScale(value: number) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error(
+        `Entity.timeScale: must be a finite number >= 0, got ${value}.`,
+      );
+    }
+    this._timeScale = value;
+  }
+  private _timeScale = 1;
 
   /**
    * Reserved: a subclass that declares `update` fails to compile.

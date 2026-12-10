@@ -464,7 +464,8 @@ their own lifetimes after the emission request ends.
 
 ## Time behavior
 
-Hit stop and slow motion issue timed `SceneTime` requests. Their timers use raw
+Hit stop and slow motion issue timed `SceneTime` requests. A request made
+during a frame applies from the next frame. Their timers use raw
 scene time and compose through the supplied channel key. Target requests affect
 component updates, processes, animations, and particle emitters but not
 physics. Hitstop exclusions keep selected entity updates running while scene

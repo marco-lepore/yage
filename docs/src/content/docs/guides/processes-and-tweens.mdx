@@ -915,7 +915,9 @@ import { SceneTimeKey } from "@yagejs/core";
 this.use(SceneTimeKey).freezeFor(0.08); // 80ms freeze frame
 ```
 
-The duration counts real seconds, so the freeze cannot stall its own timer.
+The freeze starts with the next frame, so every entity finishes the frame of
+the impact at the same speed. The duration counts real seconds from that
+frame, so the freeze cannot stall its own timer.
 Overlapping freezes (or a freeze during slow motion) compose safely — see
 [Hitstop, Slow Motion, and Freeze Frames](/patterns/scene-management/#hitstop-slow-motion-and-freeze-frames).
 

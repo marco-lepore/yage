@@ -254,8 +254,8 @@ Built-in step factories:
 - `parry({ from, to, punish? })`: always negates as `"parried"`.
 - `block({ from, to, damageScale?, knockbackScale?, stunScale? })`: mutates data and continues as `"hit"`; scales default to 0.
 - `invulnerable({ from, to })`.
-- `slowmo({ from, to, scale, includeOwner?, key?, label? })`: cancellation-bound window.
-- `slowmo({ at, for, scale, includeOwner?, key?, label? })`: raw-time request that may outlive the phase or cancellation.
+- `slowmo({ from, to, scale, includeOwner?, key?, label? })`: cancellation-bound window. The scale changes from the next frame, on entry and on exit.
+- `slowmo({ at, for, scale, includeOwner?, key?, label? })`: raw-time request that may outlive the phase or cancellation. It starts with the next frame.
 - `staggerMotion({ from, to, direction, knockback, stun })`.
 - `staggerReaction({ direction, knockback, stun, priority? })`: returns the default forced reaction definition. `priority` defaults to `REACTION_PRIORITY` (100).
 
@@ -561,7 +561,7 @@ interface StandardHitData extends BaseStandardHitData {
   damage?: number;
   knockback?: number; // px/s
   stun?: number; // seconds
-  hitstop?: number; // delivery carries; game applies
+  hitstop?: number; // delivery carries; game applies (SceneTime.freezeFor: the freeze starts with the next frame)
 }
 
 interface Hit<TData = StandardHitData> extends BaseHit<TData> {

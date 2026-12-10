@@ -403,6 +403,28 @@ describe("Scene", () => {
     expect(scene.timeScale).toBe(0.5);
   });
 
+  it("timeScale accepts 0 and values above 1", () => {
+    const scene = new TestScene();
+    scene.timeScale = 0;
+    expect(scene.timeScale).toBe(0);
+    scene.timeScale = 2;
+    expect(scene.timeScale).toBe(2);
+  });
+
+  it.each([Number.NaN, Infinity, -Infinity, -1])(
+    "timeScale rejects %s and keeps the value it had",
+    (value) => {
+      const scene = new TestScene();
+      scene.timeScale = 0.5;
+      expect(() => {
+        scene.timeScale = value;
+      }).toThrow(
+        `Scene.timeScale: must be a finite number >= 0, got ${value}.`,
+      );
+      expect(scene.timeScale).toBe(0.5);
+    },
+  );
+
   it("context getter returns the engine context", () => {
     const { ctx } = createContext();
     const scene = new TestScene();
