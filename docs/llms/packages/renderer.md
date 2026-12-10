@@ -1293,6 +1293,8 @@ const spotlight = radialGradient({
 });
 ```
 
+Stop values and geometry are validated before the gradient is created. Stops: `offset` and `alpha` are finite numbers from 0 to 1 (`alpha` defaults to 1), `color` is an integer from `0x000000` to `0xffffff`. Geometry: `start`, `end`, `center` and `outerCenter` have a finite `x` and `y`; `innerRadius` and `outerRadius` are finite and ≥ 0. Any other value throws a `RangeError` naming it, for example `radialGradient: stops[1].alpha must be a finite number from 0 to 1, got 2` or `radialGradient: outerRadius must be a finite number ≥ 0, got NaN`. An out-of-range alpha is not clamped.
+
 `GradientFill` owns a GPU texture; call `.destroy()` in `onDestroy()` when the owning component tears down. Components can safely build gradients in field initializers — just destroy them in `onDestroy()`.
 
 **Re-export:** `GradientFill` IS pixi `FillGradient`. The factories convert yage's numeric stops to pixi color stops and forward the rest as-is. See [pixi FillGradient docs](https://pixijs.download/release/docs/scene.FillGradient.html).
