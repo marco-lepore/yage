@@ -197,9 +197,17 @@ gives `false`. The handle reports the request at once: `handle.active` is
 
 A write to `scene.timeScale` follows the same rule. It applies from the next
 frame, and `time.effectiveScale` reads the new value from that frame on.
-`entity.timeScale` is not part of `time.elapsed` and is read at each use. A
-write during a frame reaches the components of that entity that update after
-the write.
+`entity.timeScale` is not part of `time.elapsed`. The engine reads it once for
+each entity at the start of each pass that updates it: component `update`,
+component `fixedUpdate`, the entity's `ProcessComponent`, and its particle
+emitters. A write takes effect the next time a pass reaches the entity. A
+component that writes `this.entity.timeScale` in `update` does not change the
+`dt` of the entity's other components in that frame.
+
+A scene that resumes partway through a frame starts that frame before its
+first update. This happens when the overlay above it is popped or its `paused`
+flag is cleared. A request made while the scene was paused, such as a hitstop
+requested under a pause menu, is in force for that first update.
 
 `time.elapsed` reports the scene's elapsed simulation time in seconds. It
 advances once per rendered frame under `time.effectiveScale`, so stack pause,

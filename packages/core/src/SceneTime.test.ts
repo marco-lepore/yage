@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { SceneTime, SceneTimeKey } from "./SceneTime.js";
 import { Scene } from "./Scene.js";
 import { Entity } from "./Entity.js";
@@ -844,6 +844,84 @@ describe("SceneTime engine integration", () => {
     advanceFrames(engine, 1, 100); // expires
     expect(comp.calls).toEqual([0, 0, 0.1]);
     engine.destroy();
+  });
+
+  describe("a scene that becomes active during a frame", () => {
+    class TimedOverlay extends Scene {
+      readonly name = "timed-overlay";
+    }
+
+    /** Runs `act` in the EarlyUpdate phase of one chosen frame (1-based). */
+    class ActInEarlyUpdate extends System {
+      readonly phase = Phase.EarlyUpdate;
+      private frame = 0;
+      constructor(private readonly on: Record<number, () => void>) {
+        super();
+      }
+      update(): void {
+        this.frame += 1;
+        this.on[this.frame]?.();
+      }
+    }
+
+    it("applies a freeze requested under an overlay on the first resumed frame", async () => {
+      const engine = await createTestEngine();
+      const scene = new GameScene();
+      await engine.scenes.push(scene);
+      const first = scene.spawn("first").add(new UpdatingComponent());
+      const second = scene.spawn("second").add(new UpdatingComponent());
+      const time = scene.tryResolveScoped(SceneTimeKey)!;
+      advanceFrames(engine, 1, 100);
+
+      await engine.scenes.push(new TimedOverlay(), { transition: null });
+      advanceFrames(engine, 1, 100); // the game is paused under the overlay
+      time.freezeFor(0.2);
+
+      // The pop transition ends in this frame's earlyUpdate, after the frame
+      // started with the game still paused.
+      const popped = engine.scenes.pop({
+        transition: { duration: 0.05, tick: () => {} },
+      });
+      await vi.waitFor(() => expect(engine.scenes.isTransitioning).toBe(true));
+      advanceFrames(engine, 1, 100);
+      await popped;
+
+      expect(scene.isPaused).toBe(false);
+      expect(time.isFrozen).toBe(true);
+      expect(first.calls).toEqual([0.1, 0]);
+      expect(second.calls).toEqual([0.1, 0]);
+      expect(time.elapsed).toBeCloseTo(0.1);
+
+      advanceFrames(engine, 3, 100); // frozen, then the 0.2s have passed
+      expect(first.calls).toEqual([0.1, 0, 0, 0.1, 0.1]);
+      expect(second.calls).toEqual(first.calls);
+      expect(time.elapsed).toBeCloseTo(0.3);
+      engine.destroy();
+    });
+
+    it("starts the frame of a scene resumed between phases, once", async () => {
+      const engine = await createTestEngine();
+      const scene = new GameScene();
+      await engine.scenes.push(scene);
+      const comp = scene.spawn("e").add(new UpdatingComponent());
+      const time = scene.tryResolveScoped(SceneTimeKey)!;
+      engine.context
+        .resolve(SystemSchedulerKey)
+        .add(new ActInEarlyUpdate({ 2: () => void (scene.paused = false) }));
+      advanceFrames(engine, 1, 100);
+
+      scene.paused = true;
+      scene.timeScale = 0.5;
+      advanceFrames(engine, 1, 100); // resumed in EarlyUpdate, updated after
+
+      expect(comp.calls).toEqual([0.1, 0.05]);
+      expect(time.elapsed).toBeCloseTo(0.15);
+
+      advanceFrames(engine, 1, 100);
+      expect(comp.calls).toEqual([0.1, 0.05, 0.05]);
+      expect(time.elapsed).toBeCloseTo(0.2);
+      engine.destroy();
+    });
   });
 
   describe("a request made during a frame", () => {

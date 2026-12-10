@@ -831,8 +831,9 @@ scene.timeScale = 2; // fast-forward
 // Per-entity multiplier, composes on top of the scene's effective scale.
 // Components receive dt * effectiveScale(entity) * entity.timeScale, where
 // effectiveScale = scene.timeScale x active SceneTime requests (below).
-// Read at each use: a write during a frame reaches the components of that
-// entity that update after it.
+// Read once per entity at the start of each pass (update, fixedUpdate,
+// processes, particles): a write takes effect the next time a pass reaches
+// the entity, not for its other components in the pass in progress.
 entity.timeScale = 0; // freeze one entity while the scene runs
 entity.timeScale = 2; // ...or speed it up
 

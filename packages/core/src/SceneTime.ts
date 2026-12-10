@@ -173,9 +173,13 @@ const INACTIVE_HANDLE: TimeEffectHandle = Object.freeze({
  * current frame, so {@link SceneTime.elapsed} and
  * {@link SceneTime.fixedElapsed} always match the time the scene's entities
  * received. A write to `scene.timeScale` follows the same rule: it applies
- * from the next frame. `entity.timeScale` is not part of these scales and is
- * read at each use, so a write during a frame reaches the components of that
- * entity that update after the write.
+ * from the next frame. `entity.timeScale` is not part of these scales. The
+ * update pipeline reads it once per entity at the start of each pass, so a
+ * write takes effect the next time a pass reaches that entity.
+ *
+ * A scene that resumes partway through a frame (an overlay above it was
+ * popped, or `paused` was cleared) starts that frame before its first update,
+ * so a request made while it was paused is in force for that update.
  *
  * Request timers start in the frame the request takes effect in. They age on
  * raw frame time, before any systems run, and only
@@ -202,6 +206,8 @@ export class SceneTime {
    * `scene.timeScale` applies from the next frame, like a request.
    */
   private sceneScale: number;
+  /** Loop frame number `_startFrame` last ran `_tick` for. */
+  private startedFrame = -1;
   /** Cached product of channel winners (excludes `scene.timeScale`). */
   private channelProduct = 1;
   /**
@@ -490,6 +496,19 @@ export class SceneTime {
     }
     this.removeEmptyEntityChannels(channels);
     this.dirty = true;
+  }
+
+  /**
+   * Run {@link SceneTime._tick} for loop frame `frame`, once. A second call
+   * with the same frame number does nothing, so the engine can ask before
+   * every phase and a scene that became active partway through a frame still
+   * starts that frame before its first update.
+   * @internal
+   */
+  _startFrame(frame: number, dt: number): void {
+    if (this.startedFrame === frame) return;
+    this.startedFrame = frame;
+    this._tick(dt);
   }
 
   /**

@@ -17,6 +17,7 @@ Behaviour change:
 - A duration counts from the frame the request takes effect in, so a timed request made in `onEnter` or between frames holds for its whole duration; before, its first frame was taken off the timer.
 - `TimeEffectHandle.active` is `true` from the call and `false` from `release()`, in both cases one frame before the scale changes. `remaining` equals `duration` until the request has been in effect for one frame. `activeLabels` lists the requests whose handle is `active`.
 - Scene exit still releases every request at once.
+- A scene that resumes partway through a frame (an overlay above it was popped, or `paused` was cleared) starts that frame before its first update. A request or a `timeScale` write made while it was paused is in force for that update, and `elapsed` counts that frame; before, `elapsed` skipped it.
 - `scene.timeScale` and `entity.timeScale` reject a value that is not a finite number >= 0. Writing `NaN`, `Infinity` or a negative number throws at the write (`Scene.timeScale: must be a finite number >= 0, got NaN.`) and keeps the previous value; before, the value went into `dt` and `elapsed`. `0` and values above 1 are accepted as before. Both are now accessors, so a subclass cannot redeclare `timeScale` as a field.
 
-When `entity.timeScale` takes effect is unchanged. It is not part of `elapsed` and is read at each use, so a write during a frame reaches the components of that entity that update after the write.
+When `entity.timeScale` takes effect is unchanged. It is not part of `elapsed`. The engine reads it once per entity at the start of each pass that updates it, so a write takes effect the next time a pass reaches the entity.

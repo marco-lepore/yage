@@ -126,9 +126,13 @@ export class Entity {
    * emitters) as `dt * scene.timeScale * entity.timeScale`. `1` = normal
    * speed, `0.5` = half speed, `0` = frozen, `2` = double speed.
    *
-   * The field is read at each use. A write during a frame reaches the
-   * components of this entity that update after the write; the ones that
-   * already updated got the old value for that frame.
+   * The engine reads the field once per entity at the start of each pass
+   * that updates it: component `update`, component `fixedUpdate`, the
+   * entity's `ProcessComponent`, and its particle emitters. A write takes
+   * effect the next time a pass reaches the entity. A component that writes
+   * `this.entity.timeScale` in `update` does not change the `dt` of the
+   * entity's other components in that pass; they get the new value from the
+   * next one.
    *
    * Physics is deliberately NOT affected: `PhysicsSystem` steps a single
    * shared Rapier world per scene under `scene.timeScale` only, so a
