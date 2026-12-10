@@ -61,6 +61,15 @@ the source's sustain region while held, then fades over `release` seconds
 (default 0.05). Without sustain, a short sample may end before the note duration.
 Song `gain` scales the whole song before the music channel's volume.
 
+Every `gain` is linear, from 0 to 16 (+24 dB), and defaults to 1: the song's,
+a track's or layer's, and an instrument's. They multiply. Use a value above 1
+to raise a song or a part that was recorded quietly, such as `gain: 2` for
+about +6 dB. A note's `velocity` stays between 0 and 1. It is how hard the
+note is played, and `velocityCurve` shapes it. To make a part louder than its
+notes at velocity 1, raise its gain. A gain outside 0 to 16 throws when the
+song is played, naming the field. Nothing limits the result: a mix that
+passes full scale clips unless a channel has a compressor insert.
+
 A few fields shape how notes are played:
 
 - `velocityCurve` on a track or instrument sets how velocity becomes volume.
@@ -175,7 +184,10 @@ book for the first `bars` bars, without playing anything. Use it in a unit
 test, to check a song's length, or to draw its notes. Times count seconds from
 the song start. Pass the player's `humanize` and `humanizeVelocity` too, and
 `rootNoteOf: (source) => audio.getSoundMetadata(source)?.rootNote` when the
-samples rely on registered root notes.
+samples rely on registered root notes. Each planned note has a `volume` from 0
+to 1 and a `gain`. The `gain` is the instrument's gain when that is above 1,
+and 1 otherwise, so the note's level before its layer and song gains is
+`volume * gain`.
 
 ```ts
 import { planMusic, type MusicSong } from "@yagejs-addons/music";

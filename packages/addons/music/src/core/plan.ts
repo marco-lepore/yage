@@ -118,7 +118,10 @@ export class MusicVoicer {
       time,
       instrument: note.instrument,
       source: sample.source,
-      volume: instrument.gain * velocity ** instrument.velocityCurve,
+      // A voice's volume stops at 1, so a channel carries the gain above it.
+      volume:
+        Math.min(1, instrument.gain) * velocity ** instrument.velocityCurve,
+      gain: Math.max(1, instrument.gain),
       pan: instrument.pan,
       speed,
       ...(note.bend
