@@ -875,6 +875,8 @@ const feedbackHost = this.scene.spawn("feedback-host");
 // write scene.timeScale directly (two writers lose the restore value).
 const time = this.use(SceneTimeKey); // Component or Scene; scene-scoped key
 
+// A request made during a frame applies from the next frame, so every entity
+// sees the same time each frame. release() follows the same rule.
 time.freezeFor(0.08); // hitstop / freeze frame: x0 for 80ms real time
 const slow = time.scaleBy(0.25, { key: "slowmo" }); // bullet time until released
 slow.release(); // handles are idempotent; { active } reads state
@@ -895,13 +897,15 @@ time.freezeEntityFor(enemy, 0.08, { key: "stagger" });
 // request wins; older still-active ones apply again when it ends. Across
 // channels, winners multiply. Freeze is a x0 factor. scene.timeScale is
 // input-only: effectiveScale = scene.timeScale x channel winners.
+// These report the scale in force this frame, not a request made in it.
 time.effectiveScale; // what physics and scene-pool processes run at
 time.isFrozen; // effectiveScale === 0
 time.effectiveScaleForUpdates(entity); // exclusions + target requests, pre-entity.timeScale
 time.elapsed; // simulation seconds on the rendered frame
 time.fixedElapsed; // simulation seconds on the fixed timestep — stamp/compare from fixedUpdate
 
-// Durations age on raw frame time but hold while the scene is stack-paused
+// Durations count from the frame the request takes effect in. They age on
+// raw frame time but hold while the scene is stack-paused
 // (a pause menu does not consume a hitstop). Requests release on scene exit;
 // re-issue them when rebuilding a scene from saved domain state.
 ```

@@ -842,11 +842,13 @@ describe("PhysicsSystem", () => {
 
       // Frozen: accumulator never grows, no steps.
       const handle = time.freezeFor(10);
+      time._tick(0); // a request applies from the next frame
       system.update(16.67);
       expect(world.stepSpy).not.toHaveBeenCalled();
 
       // Released: stepping resumes at full speed.
       handle.release();
+      time._tick(0);
       system.update(16.67);
       expect(world.stepSpy).toHaveBeenCalledTimes(1);
     });

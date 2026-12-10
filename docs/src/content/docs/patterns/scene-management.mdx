@@ -175,10 +175,30 @@ How requests combine:
   multiply into `time.effectiveScaleForUpdates(entity)` without changing the
   scene-wide value.
 
+A request made during a frame applies from the next frame, so every entity
+sees the same time each frame. A hitstop requested from a component's `update`
+or from a collision callback starts with the next frame. The frame of the hit
+runs to its end at the scale it started with, for the entities updated before
+the caller and for the ones updated after it. `release()` follows the same
+rule, and a request released in the frame it was made in never takes effect.
+A request made in `onEnter` applies from the scene's first frame.
+
+`time.effectiveScale`, `time.isFrozen`, and
+`time.effectiveScaleForUpdates(entity)` report the scale in force for the
+current frame. Reading `time.isFrozen` right after `time.freezeFor(...)` still
+gives `false`. The handle reports the request at once: `handle.active` is
+`true` from the call and `false` from `release()`.
+
+`scene.timeScale` and `entity.timeScale` are plain fields that are read at each
+use. A write during a frame reaches only the entities updated after it. Write
+them between frames, or use a request.
+
 `time.elapsed` reports the scene's elapsed simulation time in seconds. It
 advances once per rendered frame under `time.effectiveScale`, so stack pause,
 `scene.timeScale = 0`, and freeze requests hold the value. The value starts at 0
-each time the scene is entered and is not saved.
+each time the scene is entered and is not saved. Because requests apply at the
+start of a frame, `time.elapsed` always equals the time the scene's entities
+received in their `update` calls, hitstops included.
 
 `time.fixedElapsed` counts the same simulation seconds but advances one fixed
 step at a time. It is the reading to stamp and compare against when the timing
@@ -253,8 +273,9 @@ component code:
   returns early when `dt === 0` before it reads input loses that press. Read
   input first, then skip only the work that depends on time.
 
-Request durations (`for`, and the `freezeFor` duration) count real seconds:
-they are unaffected by the scaling itself, so a freeze reliably ends on time.
+Request durations (`for`, and the `freezeFor` duration) count real seconds
+from the frame the request takes effect in.
+They are unaffected by the scaling itself, so a freeze reliably ends on time.
 A stack-paused scene holds its effects — opening a pause menu does not consume
 a running hitstop. All requests are released when the scene exits. Re-issue
 them if the game rebuilds a scene from saved domain state.
@@ -263,7 +284,8 @@ Every handle reports how long its request lasts and how much is left.
 `handle.duration` is the requested time in seconds, and `handle.remaining` is
 the time left, counted the same way the request ages. For a request with no
 `for` duration, `duration` reads `null`, and so does `remaining` while the
-request is active. `remaining` reads `0` once the handle is no longer active. A buff that shows a countdown ring reads them from its
+request is active. `remaining` reads `0` once the handle is no longer active. It equals
+`duration` until the request has been in effect for one frame. A buff that shows a countdown ring reads them from its
 handle instead of keeping a second timer:
 
 ```typescript

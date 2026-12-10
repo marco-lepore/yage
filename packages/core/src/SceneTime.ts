@@ -6,13 +6,20 @@ import { ServiceKey } from "./EngineContext.js";
  * Handle returned by a {@link SceneTime} scale or freeze request. Each call
  * owns exactly one request entry; the handle releases that entry and nothing
  * else.
+ *
+ * A request applies from the next frame, and so does a release. Between the
+ * call and that frame the handle already reports the request: `active` is
+ * `true` and `remaining` is the full `duration`. After `release()` the handle
+ * is inactive at once, while the scale it contributed stays in force until
+ * the frame ends.
  */
 export interface TimeEffectHandle {
   /**
-   * True while the request holds an entry — including while a newer request
-   * in the same channel masks it. Turns false on `release()` or, for timed
-   * requests, when the duration expires. An entity-scoped request also turns
-   * false when its target's current life ends, including on pool release.
+   * True while the request holds an entry — from the call that made it, before
+   * the frame it takes effect in, and including while a newer request in the
+   * same channel masks it. Turns false on `release()` or, for timed requests,
+   * when the duration expires. An entity-scoped request also turns false when
+   * its target's current life ends, including on pool release.
    */
   readonly active: boolean;
   /**
@@ -24,12 +31,15 @@ export interface TimeEffectHandle {
   /**
    * Real-time seconds left before the request auto-releases, aged with the
    * request (raw frame time, held while the scene is stack-paused); `null`
-   * for an active request that lasts until `release()`. `0` once the handle
-   * is inactive — released, expired, or its entity's life ended.
+   * for an active request that lasts until `release()`. Equal to `duration`
+   * until the frame after the one the request takes effect in. `0` once the
+   * handle is inactive — released, expired, or its entity's life ended.
    */
   readonly remaining: number | null;
   /**
-   * Remove the request. Idempotent. Releasing a masked (non-winning) entry
+   * Remove the request. Idempotent. The handle turns inactive at once; the
+   * scale changes from the next frame. A request released in the frame it was
+   * made in never takes effect. Releasing a masked (non-winning) entry
    * removes it silently without changing the effective scale.
    */
   release(): void;
@@ -38,7 +48,8 @@ export interface TimeEffectHandle {
 /** Options for {@link SceneTime.scaleBy}. */
 export interface SceneTimeScaleOptions {
   /**
-   * Real-time duration in seconds after which the request auto-releases.
+   * Real-time duration in seconds after which the request auto-releases,
+   * counted from the frame the request takes effect in.
    * Aged on raw frame time — unaffected by any time scaling — but only while
    * the owning scene is active (a stack-paused scene holds its effects).
    * `0` returns an already-inactive handle without adding a request.
@@ -85,7 +96,8 @@ export interface SceneTimeFreezeOptions {
 /** Options for one entity-scoped time request. */
 export interface EntityTimeScaleOptions {
   /**
-   * Real-time duration in seconds after which the request auto-releases.
+   * Real-time duration in seconds after which the request auto-releases,
+   * counted from the frame the request takes effect in.
    * Omit for a request that lasts until {@link TimeEffectHandle.release}.
    */
   for?: number;
@@ -103,6 +115,11 @@ interface TimeRequest {
   /** Excluded entities and the life generation captured by the request. */
   exclude: Map<Entity, number> | null;
   label: string;
+  /**
+   * False from the call that made the request until the first `_tick` that
+   * sees it. That tick applies the request without aging it.
+   */
+  applied: boolean;
   released: boolean;
 }
 
@@ -148,7 +165,18 @@ const INACTIVE_HANDLE: TimeEffectHandle = Object.freeze({
  * requests multiply into {@link SceneTime.effectiveScaleForUpdates} after the
  * scene result and never affect physics.
  *
- * Request timers age on raw frame time, before any systems run, and only
+ * A request made during a frame applies from the next frame, so every entity
+ * sees the same time each frame. The same holds for `release()`, and for a
+ * request made between frames or in `onEnter`. The scales this service reports
+ * ({@link SceneTime.effectiveScale}, {@link SceneTime.isFrozen},
+ * {@link SceneTime.effectiveScaleForUpdates}) are the ones in force for the
+ * current frame, so {@link SceneTime.elapsed} and
+ * {@link SceneTime.fixedElapsed} always match the time the scene's entities
+ * received. `scene.timeScale` and `entity.timeScale` are plain fields read at
+ * each use: write them between frames, or use a request.
+ *
+ * Request timers start in the frame the request takes effect in. They age on
+ * raw frame time, before any systems run, and only
  * while the scene is active — a stack-paused scene holds its effects (note:
  * that means pause-menu time does not consume a hitstop). Effects are
  * transient: they release on scene exit. Games re-issue them after rebuilding
@@ -160,6 +188,12 @@ export class SceneTime {
   private readonly entityChannels = new Map<Entity, EntityChannelState>();
   private elapsedSeconds = 0;
   private fixedElapsedSeconds = 0;
+  /**
+   * True when the channels changed since the cached products below were
+   * computed. `_tick` brings the products up to date at the start of a frame;
+   * nothing else does, so the products hold for the whole frame.
+   */
+  private dirty = false;
   /** Cached product of channel winners (excludes `scene.timeScale`). */
   private channelProduct = 1;
   /**
@@ -176,9 +210,10 @@ export class SceneTime {
   }
 
   /**
-   * The scale every non-excluded consumer runs at:
+   * The scale every non-excluded consumer runs at this frame:
    * `scene.timeScale × Π(channel winners)`. Physics always steps under this
-   * full value (exclusions never apply to the shared world).
+   * full value (exclusions never apply to the shared world). A request made
+   * or released during a frame changes this value from the next frame.
    */
   get effectiveScale(): number {
     return this.scene.timeScale * this.channelProduct;
@@ -227,12 +262,20 @@ export class SceneTime {
     return this.fixedElapsedSeconds;
   }
 
-  /** True while {@link SceneTime.effectiveScale} is 0. */
+  /**
+   * True while {@link SceneTime.effectiveScale} is 0. A freeze requested
+   * during a frame reads `true` from the next frame.
+   */
   get isFrozen(): boolean {
     return this.effectiveScale === 0;
   }
 
-  /** Display labels of all active scene and entity requests. */
+  /**
+   * Display labels of all active scene and entity requests: every request
+   * whose handle reports `active`. A request is listed from the call that
+   * made it and leaves the list on `release()`, in both cases one frame
+   * before the scale changes.
+   */
   get activeLabels(): readonly string[] {
     const labels: string[] = [];
     for (const entries of this.channels.values()) {
@@ -253,7 +296,9 @@ export class SceneTime {
    * emitters run at: like {@link SceneTime.effectiveScale}, but a scene channel
    * whose winner excludes the entity contributes 1, and entity-scoped channel
    * winners multiply on top. `entity.timeScale` is not included — the update
-   * pipeline composes it last.
+   * pipeline composes it last. The value holds for the whole frame, like
+   * {@link SceneTime.effectiveScale}. A pooled entity's next life starts at
+   * the scene's scale even within the frame its previous life ended in.
    */
   effectiveScaleForUpdates(entity: Entity): number {
     const generation = entity.generation;
@@ -275,7 +320,8 @@ export class SceneTime {
   /**
    * Add a scale request. `factor` must be finite and > 0 (freezing goes
    * through {@link SceneTime.freezeFor}); factors above 1 speed the scene up
-   * — physics catch-up is capped at ~8 sub-steps per frame.
+   * — physics catch-up is capped at ~8 sub-steps per frame. The request
+   * applies from the next frame.
    */
   scaleBy(factor: number, options?: SceneTimeScaleOptions): TimeEffectHandle {
     if (!Number.isFinite(factor) || factor <= 0) {
@@ -297,7 +343,9 @@ export class SceneTime {
   }
 
   /**
-   * Freeze the scene (a ×0 factor) for `duration` real-time seconds. Returns
+   * Freeze the scene (a ×0 factor) for `duration` real-time seconds, starting
+   * with the next frame: the frame the call is made in runs to its end at the
+   * scale it started with. Returns
    * the same handle shape as `scaleBy` for an early release. Freezes are
    * scene-wide for physics. `excludeUpdates` can keep selected entities'
    * components, processes, and particle emitters running during the freeze.
@@ -321,6 +369,7 @@ export class SceneTime {
    * Scale one entity's component updates, `ProcessComponent`, and particle
    * emitters without changing the scene or the entity's rigid body. The
    * request composes with scene requests and the entity's base `timeScale`.
+   * It applies from the next frame.
    */
   scaleEntityBy(
     entity: Entity,
@@ -350,8 +399,9 @@ export class SceneTime {
 
   /**
    * Freeze one entity's component updates, `ProcessComponent`, and particle
-   * emitters for a real-time duration. The entity's rigid body keeps
-   * simulating with the scene's shared physics world.
+   * emitters for a real-time duration, starting with the next frame. The
+   * entity's rigid body keeps simulating with the scene's shared physics
+   * world.
    */
   freezeEntityFor(
     entity: Entity,
@@ -386,6 +436,7 @@ export class SceneTime {
       remaining: duration,
       exclude,
       label: options?.label ?? options?.key ?? "anonymous",
+      applied: false,
       released: false,
     };
     const channelKey: string | symbol =
@@ -396,7 +447,7 @@ export class SceneTime {
       channels.set(channelKey, entries);
     }
     entries.push(entry);
-    this.recompute();
+    this.dirty = true;
     const isActive = (): boolean => !entry.released && isCurrent();
     return {
       get active(): boolean {
@@ -407,7 +458,8 @@ export class SceneTime {
       },
       get remaining(): number | null {
         if (!isActive()) return 0;
-        // An active timed entry has time left: `_tick` releases it at 0.
+        // An active timed entry has time left: `_tick` releases it at 0, and
+        // an entry no `_tick` has seen yet still holds its full duration.
         return entry.remaining;
       },
       release: () => this.removeRequest(channels, channelKey, entry),
@@ -428,38 +480,42 @@ export class SceneTime {
       if (entries.length === 0) channels.delete(channelKey);
     }
     this.removeEmptyEntityChannels(channels);
-    this.recompute();
+    this.dirty = true;
   }
 
   /**
-   * Age request timers by raw frame time. Called by the engine at the start
-   * of `earlyUpdate` for each active scene, so a request created later in the
-   * frame is not aged until the next frame. Masked entries keep aging. Also
-   * prunes destroyed entities and ended pooled lives from exclusions.
+   * Start a frame: apply the requests and releases made since the previous
+   * call, age request timers by raw frame time, and advance `elapsed` at the
+   * resulting scale. Called by the engine at the start of `earlyUpdate` for
+   * each active scene. This is the only place the scales change while the
+   * scene runs, so they hold until the next call. A request is not aged by
+   * the call that applies it. Masked entries keep aging. Also prunes
+   * destroyed entities and ended pooled lives from exclusions.
    * @internal
    */
   _tick(dt: number): void {
-    let dirty = this.tickChannels(this.channels, dt, true);
+    this.tickChannels(this.channels, dt, true);
     for (const [entity, state] of [...this.entityChannels]) {
       if (entity.isDestroyed || entity.generation !== state.generation) {
         this.releaseChannels(state.channels);
         this.entityChannels.delete(entity);
-        dirty = true;
+        this.dirty = true;
         continue;
       }
-      if (this.tickChannels(state.channels, dt, false)) dirty = true;
+      this.tickChannels(state.channels, dt, false);
       if (state.channels.size === 0) this.entityChannels.delete(entity);
     }
-    if (dirty) this.recompute();
+    if (this.dirty) this.recompute();
 
-    // Physics reads the post-aging scale later this frame, so elapsed uses it too.
+    // Everything that runs this frame reads this scale, so elapsed uses it too.
     this.elapsedSeconds += dt * this.effectiveScale;
   }
 
   /**
    * Accrue one fixed step of simulation time. Called by the engine once per
-   * fixed step for each active scene. Request timers age once per frame in
-   * `_tick`, never here.
+   * fixed step for each active scene. Requests apply and their timers age
+   * once per frame in `_tick`, never here, so every fixed step of a frame
+   * runs at the same scale.
    * @internal
    */
   _tickFixed(fixedDt: number): void {
@@ -467,7 +523,8 @@ export class SceneTime {
   }
 
   /**
-   * Release every request. Called by the engine on scene exit.
+   * Release every request at once, without waiting for a frame. Called by
+   * the engine on scene exit.
    * @internal
    */
   _releaseAll(): void {
@@ -481,6 +538,7 @@ export class SceneTime {
   }
 
   private recompute(): void {
+    this.dirty = false;
     let product = 1;
     const winners: TimeRequest[] = [];
     for (const entries of this.channels.values()) {
@@ -538,6 +596,7 @@ export class SceneTime {
     if (state && state.generation !== entity.generation) {
       this.releaseChannels(state.channels);
       this.entityChannels.delete(entity);
+      this.dirty = true;
       state = undefined;
     }
     if (!state) {
@@ -583,17 +642,21 @@ export class SceneTime {
     channels: Map<string | symbol, TimeRequest[]>,
     dt: number,
     pruneExclusions: boolean,
-  ): boolean {
-    let dirty = false;
+  ): void {
     for (const [channelKey, entries] of [...channels]) {
       for (const entry of [...entries]) {
         if (pruneExclusions && entry.exclude) {
           for (const [excluded, generation] of entry.exclude) {
             if (excluded.isDestroyed || excluded.generation !== generation) {
               entry.exclude.delete(excluded);
-              dirty = true;
+              this.dirty = true;
             }
           }
+        }
+        if (!entry.applied) {
+          // The request takes effect this frame; its timer starts here.
+          entry.applied = true;
+          continue;
         }
         if (entry.remaining !== null) {
           entry.remaining -= dt;
@@ -601,13 +664,12 @@ export class SceneTime {
             entry.released = true;
             const index = entries.indexOf(entry);
             if (index !== -1) entries.splice(index, 1);
-            dirty = true;
+            this.dirty = true;
           }
         }
       }
       if (entries.length === 0) channels.delete(channelKey);
     }
-    return dirty;
   }
 
   private releaseChannels(channels: Map<string | symbol, TimeRequest[]>): void {

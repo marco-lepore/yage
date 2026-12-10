@@ -205,10 +205,10 @@ export class Engine {
     this.loop.setCallbacks({
       earlyUpdate: (dt) => {
         this.logger.setFrame(this.loop.frameCount);
-        // Age SceneTime request timers on raw frame time before any
-        // transition or system code runs — a request created later in the
-        // frame is first aged next frame, so it never loses its creation
-        // frame's dt.
+        // Start each active scene's frame of SceneTime before any transition
+        // or system code runs: requests and releases made since the last
+        // frame apply here, timers age on raw frame time, and the scales then
+        // hold until the next frame.
         for (const scene of this.scenes.activeScenes) {
           scene.tryResolveScoped(SceneTimeKey)?._tick(dt);
         }

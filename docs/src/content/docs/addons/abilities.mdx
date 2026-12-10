@@ -573,7 +573,8 @@ when those controllers should follow an ability.
 `slowmo({ at, for, ... })` creates a raw-time request that can outlive phase
 completion or cancellation. Hitstop stays game-owned: declare `hitstop` beside
 the hit numbers, then respond to
-`HitDealt` with `SceneTime.freezeFor(data.hitstop)`. This lets one game choose
+`HitDealt` with `SceneTime.freezeFor(data.hitstop)`. The freeze starts with
+the next frame. This lets one game choose
 which landed hits freeze time and which entities are excluded.
 
 ## Define game-specific steps
