@@ -1,5 +1,75 @@
 # @yagejs/audio
 
+## 0.13.0
+
+### Minor Changes
+
+- [#525](https://github.com/marco-lepore/yage/pull/525) [`53fb802`](https://github.com/marco-lepore/yage/commit/53fb802a2183950c5765c97a1c11b0c8442318de) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Add an authored gain beside the player's volume.
+  - `ChannelConfig.gain` and `AudioConfig.master.gain` take a linear gain from 0 to 16 (+24 dB), default 1, multiplied with the 0–1 `volume` and `masterVolume`. A channel without a gain builds the same nodes as before.
+  - `setChannelGain(name, gain, automation?)` ramps it on the audio clock with the same timing and pause rules as `setChannelVolume`; `getChannelGain(name)` reads it, and `getDiagnostics().channels[i].gain` reports it.
+  - `dbToGain` and `gainToDb` convert between decibels and linear gain.
+  - `AudioManager.outputLatency` reports the seconds between the audio clock and the speakers (0 offline).
+
+- [#540](https://github.com/marco-lepore/yage/pull/540) [`345fa2a`](https://github.com/marco-lepore/yage/commit/345fa2aeb68b990bd6af26ef3a99353f29f13f46) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Add `AudioManager.channelTime`, `SoundHandle.started`, `AudioManager.random` and the `@yagejs/audio/testing` entry.
+  - `channelTime(name)` is the audio clock with the channel's paused time removed: every second it was paused by its own pause or a parent's, including a pause in progress. Spacing stored in it follows pauses, even after the sounds that set it have ended. It never goes backwards for a name: a removed and recreated channel, or an unknown one, reads `currentTime`. Reading does not create the channel.
+  - `SoundHandle.started` is true once a sound has played past its booked start, before its booked stop, its end and now; paused time does not count. It keeps its value after the sound ends, so a sound stopped or released before its start stays `false`, even when its end is reported late.
+  - `random` returns the random service `playRandom` picks with, so addons that vary playback draw from the same seeded service in an offline render.
+  - `@yagejs/audio/testing` exports `FakeAudioContext`, `fakeBuffer` and fake nodes, for running a real `AudioManager` in Node tests.
+
+- [#549](https://github.com/marco-lepore/yage/pull/549) [`679ce82`](https://github.com/marco-lepore/yage/commit/679ce820cf75a079320eb448fc79158ae8942e53) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Add `AudioManager.channelVoiceCount(name)`: how many sounds of a channel and its child channels are playing, paused or booked. Reading an unknown channel returns 0 and does not create it.
+
+- [#529](https://github.com/marco-lepore/yage/pull/529) [`7e6b07a`](https://github.com/marco-lepore/yage/commit/7e6b07a62e536216949d8afb97adff967176c35b) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Add ducking: lower channels while another channel's sounds play.
+  - `AudioConfig.ducks` takes rules with a `source` channel (its child channels included), one or more `target` channels, `amountDb`, `attack`, `release`, and optional `hold`, `lead` and `window`.
+  - The duck is computed from each sound's booked start and expected end, so it lines up with booked sounds and renders offline. Stopping, releasing, changing speed and pausing a source sound or channel recompute it; pausing counts as the sound ending. Pausing a target leaves its duck on the audio clock.
+  - `duck(target, { amountDb, at?, attack?, hold, release? })` ducks a channel for a fixed time, and `holdDuck(ruleId)` holds a rule down until the returned function is called.
+  - `getDiagnostics().channels[i].ducks` reports each duck's current gain. Invalid rules, including one whose target plays through its source or whose source plays through a target, throw an authored error when the engine starts, before any node is created.
+
+- [#526](https://github.com/marco-lepore/yage/pull/526) [`7067630`](https://github.com/marco-lepore/yage/commit/70676306090fbad5f5db4956d33532b84a4038a3) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Add insert chains of filters and compressors to channels and the master output.
+  - `ChannelConfig.inserts` and `AudioConfig.master.inserts` take `filter` inserts (lowpass, highpass, bandpass, peaking, lowshelf, highshelf, notch) and `compressor` inserts, in signal order before the volume. A channel without inserts builds the same nodes as before.
+  - A compressor cancels the browser's automatic makeup gain, so sound below the threshold passes at unity; `makeupDb` adds explicit makeup. A limiter is a compressor with a high ratio, no knee and a fast attack.
+  - `setInsert(channel, id, values, automation?)` and `setMasterInsert(id, values, automation?)` ramp filter settings on the audio clock and step compressor settings. A paused channel holds the change until it resumes.
+  - Every insert setting is validated when the channel is created or changed, with an authored error before anything changes.
+  - `getDiagnostics()` lists each channel's inserts and a new `master` entry (volume, gain, inserts), with a compressor's current gain reduction.
+  - `renderAudio` renders configured inserts like live audio.
+
+- [#527](https://github.com/marco-lepore/yage/pull/527) [`1dc1c3a`](https://github.com/marco-lepore/yage/commit/1dc1c3ab5df919f6d484fd361b398e2685561d0c) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Add channel sends and a convolution reverb insert.
+  - `ChannelConfig.sends` and `setChannelSend(name, target, level, automation?)` copy a channel's output, after its volume, gain and mute, into another channel at a linear level from 0 to 4. `getChannelSend` reads a level and `getDiagnostics().channels[i].sends` lists them. Configured sends may name channels configured later.
+  - A send to an unknown channel, a level out of range, or a send that would feed a channel back into itself through parents and sends throws before anything changes. Removing a channel removes its sends and every send into it.
+  - The `convolver` insert renders a registered impulse response. `setInsert(channel, id, { impulse }, { duration })` crossfades from the current reverb to the new one, so changing rooms does not click; the old reverb keeps sounding until its fade ends. An impulse that is not registered, whose sample rate differs from the context's, or that does not have 1, 2 or 4 channels throws before anything changes.
+
+- [#530](https://github.com/marco-lepore/yage/pull/530) [`693fe3b`](https://github.com/marco-lepore/yage/commit/693fe3b380a303a83ac4129baccf5d84b4dc3300) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Add seeded picks and checkpoints to `renderAudio`.
+  - `OfflineAudioOptions.random` sets the random service `playRandom` uses in the render, so a seeded service renders the same picks every time.
+  - `checkpoints` and `onCheckpoint(audio, time)` pause the render at the listed audio times and call back, so `stop()`, `release()` and other calls that act now take effect there. A render pauses only on 128-sample block boundaries, so each checkpoint runs at the first boundary at or after its time, which `currentTime` reports. Checkpoints out of order, on the same boundary, or past the end of the render throw before rendering; a throw in `onCheckpoint` rejects the render.
+
+- [#544](https://github.com/marco-lepore/yage/pull/544) [`f1402c7`](https://github.com/marco-lepore/yage/commit/f1402c790a6a22d4c8a959e5dcbf602d42ec0d0f) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Add `AudioManager.getSoundDuration(ref)`: the length in seconds of a registered sound, or `undefined` when nothing is registered under the alias.
+
+- [#419](https://github.com/marco-lepore/yage/pull/419) [`590c7d2`](https://github.com/marco-lepore/yage/commit/590c7d2f0a024c27dc3c37e2272c90a59c8e1b0f) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Follow one host state for application activity, visibility and focus.
+  - `Breaking:` the `autoMuteOnBlur` config option and `AudioManager.autoMuteOnBlur` are `autoPause`.
+  - `autoPause` holds all audio while `Host.active` is `false`: the app is in the background, the page is hidden, or the window is unfocused. Playback continues from where it stopped, and channel and handle volume, mute and pause are left as the player set them.
+  - `isUnlocked()` documents what it returns: `false` before the first gesture, while audio is held for an inactive host, and until the context has resumed after the return.
+  - `onUnlock` runs a pending callback when the `AudioContext` next starts running, so a callback registered while audio is held runs when the hold ends.
+
+- [#418](https://github.com/marco-lepore/yage/pull/418) [`4f91952`](https://github.com/marco-lepore/yage/commit/4f9195241f58ac412c0c35b2ba5a55bab03de2de) Thanks [@marco-lepore](https://github.com/marco-lepore)! - Schedule sounds and music on the audio clock, and render audio offline through the same graph.
+  - **Breaking:** playback uses native Web Audio, without `@pixi/sound`. A loaded sound asset holds an `AudioBuffer`, and constructing an `AudioManager` directly takes a `BaseAudioContext`.
+  - **Breaking:** fades run on the audio clock. `ProcessSystem.timeScale` does not scale them, and scene pause and scene time scale leave them running as before. `fadeTo` returns `void`: cancel a fade with a new volume write or `stop()`. A volume write that replaces a `stopOnComplete` fade also cancels its stop. Replace the `easing` option of `fadeTo` with `curve: "linear" | "exponential"`. `crossfade` takes no `easing` option and fades linearly. Pausing a handle or its channel holds its position and its remaining fade.
+  - Add start times (`at`), sample offsets, scheduled stops (`stopAt`), stereo `pan`, loop regions, and `setVolume`, `setSpeed`, `setPan` and `setChannelVolume` automation with linear or exponential ramps. `SoundHandle.release({ at, duration })` fades a sound out and stops it.
+  - Add child channels (`createChannel(name, { parent })`, `removeChannel`), `onChannelPause`, `addScheduler` and `AudioTimeline` for sequencers that book sounds ahead of playback.
+  - `AudioPlugin` resumes the context on the first gesture, holds it while `Host` reports the game inactive (with `autoPause` on), and runs the scheduler timer. `getDiagnostics()` and the Inspector `audio` extension report context state, voices, late starts, channels and callback failures.
+  - `renderAudio` renders a booked plan through the same voices and channels in an `OfflineAudioContext`. `measureAudio` reports sample peak, RMS, clipped samples and non-finite samples.
+  - `sound(path, metadata)` and `registerSound(alias, buffer, metadata)` take a `SoundMetadata`: the sustain loop that `loop: true` plays and `rootNote`, the MIDI pitch of the recording. `AudioManager.getSoundMetadata(ref)` reads it back.
+  - Engines in one page share a decoded sound file. Each engine's load holds it, and the file is released when the last engine that loaded it unloads it or is destroyed. Another engine loading the same file with different metadata throws an error that names the file.
+
+### Patch Changes
+
+- [#561](https://github.com/marco-lepore/yage/pull/561) [`0485e06`](https://github.com/marco-lepore/yage/commit/0485e063565e5843ae331580481c06e1c651ff6f) Thanks [@marco-lepore](https://github.com/marco-lepore)! - `SoundHandle.scheduled` follows pauses, like `SoundHandle.started`.
+  - A sound booked for a later start and paused before it (by its channel or by `handle.paused`) stays `scheduled` for as long as the pause lasts, and until it reaches its moved start after the resume. It used to read `false` as soon as the audio clock passed the original start, while the sound had not played.
+  - `scheduled` and `started` are never both true. At the start instant itself both are false, as before. A sound played without `at`, or with an `at` in the past, is never `scheduled`.
+  - A sound whose booked stop (`stop(at)`, `release`, a `stopOnComplete` fade) comes at or before its start never plays, so it reads `scheduled: false` from the moment the stop is booked.
+  - `getDiagnostics().scheduledVoices` counts by the same rule, so it now includes sounds paused before their start.
+
+- Updated dependencies [[`8d6aaf4`](https://github.com/marco-lepore/yage/commit/8d6aaf48d1729efb4a196aaa65063f9686c128f0), [`04603a7`](https://github.com/marco-lepore/yage/commit/04603a7a620a14876336c6054471f6dbd2d8a117), [`3ad2ead`](https://github.com/marco-lepore/yage/commit/3ad2eadc2426245c50422328e1ec02472d827dbd), [`462d172`](https://github.com/marco-lepore/yage/commit/462d172b1b52b0ca9d50cd07607dd020be3f3079), [`8b3b135`](https://github.com/marco-lepore/yage/commit/8b3b1358e8592d82447927fecf9b842520f90007), [`d9f1119`](https://github.com/marco-lepore/yage/commit/d9f1119186459f25786af0e78509f9fb4b21bdc3), [`3efa6db`](https://github.com/marco-lepore/yage/commit/3efa6db3b9ed7deb90d777f91be89a39df2e0303), [`f3f2d71`](https://github.com/marco-lepore/yage/commit/f3f2d7163c1d8f3f67c402771a8ad297f64a0a83), [`73d6c1c`](https://github.com/marco-lepore/yage/commit/73d6c1c0104a8feec4dc4609ba444e8e3dd0863a), [`54dda37`](https://github.com/marco-lepore/yage/commit/54dda3729915eceed989fa031a19a55190aa5afb), [`5ffc62f`](https://github.com/marco-lepore/yage/commit/5ffc62f0cb8a73c92880a09c2101d52cedfdaf03), [`590c7d2`](https://github.com/marco-lepore/yage/commit/590c7d2f0a024c27dc3c37e2272c90a59c8e1b0f), [`590c7d2`](https://github.com/marco-lepore/yage/commit/590c7d2f0a024c27dc3c37e2272c90a59c8e1b0f), [`733bcda`](https://github.com/marco-lepore/yage/commit/733bcdabafcd32c2fd56cb48de884475df201282), [`c6b3fe2`](https://github.com/marco-lepore/yage/commit/c6b3fe22637c5ecaa659818977f54bc6d29f3d74), [`dd25e67`](https://github.com/marco-lepore/yage/commit/dd25e671e45e45efa25dd0d3d1d14724fb5474cf), [`baf2d43`](https://github.com/marco-lepore/yage/commit/baf2d4317e36f284787de78422ecf20b9bdb3d75), [`1bdcdc6`](https://github.com/marco-lepore/yage/commit/1bdcdc629ca5d6219baa95c4cc75e217f377fa07), [`285deae`](https://github.com/marco-lepore/yage/commit/285deaef0802d99db4344212becb5159cf953330), [`b4b7da5`](https://github.com/marco-lepore/yage/commit/b4b7da5aacb69e700f56efd7383fc6a2ed9caf41)]:
+  - @yagejs/core@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes
