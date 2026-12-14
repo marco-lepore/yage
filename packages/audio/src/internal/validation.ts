@@ -48,7 +48,7 @@ export function assertRange(
       `${context}: ${name} must be a finite number from ${min} to ${max}, got ${value}.`,
     );
 }
-/** Largest authored channel or master gain: +24 dB. */
+/** Largest authored gain of a sound, a channel or the master output: 16, which is +24 dB. */
 export const MAX_GAIN = 16;
 export function assertGain(context: string, value: number): void {
   assertRange(context, "gain", value, 0, MAX_GAIN);

@@ -42,6 +42,7 @@ export type {
 export { sound, registerSound, unregisterSound } from "./assets.js";
 export { renderAudio, measureAudio } from "./offline.js";
 export { dbToGain, gainToDb } from "./levels.js";
+export { MAX_GAIN } from "./internal/validation.js";
 export type { OfflineAudioOptions, AudioMeasurements } from "./offline.js";
 export type { AudioAutomationOptions, AudioDiagnostics } from "./types.js";
 

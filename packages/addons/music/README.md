@@ -31,6 +31,9 @@ independently of scene pause and time scale. Explicit player pause holds the bea
 and cancels notes; resume continues with the next note. Browser unlock is handled
 by `AudioPlugin`.
 
+Song, track, layer and instrument `gain` are linear, from 0 to 16 (+24 dB), so
+a value above 1 raises a quiet song or part. Note `velocity` stays 0 to 1.
+
 `@yagejs-addons/music/theory` holds pure helpers for songs written in code:
 note names and MIDI, scales and modes, chords, voice leading, `fitToRange`,
 `snapToScale`, pattern strings and a seeded melody generator.

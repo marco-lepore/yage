@@ -8,7 +8,11 @@ export interface MusicNote {
   note?: number;
   /** Held quarter-note beats. Default 1. */
   duration?: number;
-  /** Loudness, 0..1, shaped by the instrument's `velocityCurve`. Default 1. */
+  /**
+   * How hard the note is played, 0..1, shaped by the instrument's
+   * `velocityCurve`. Default 1. To make notes louder than velocity 1, raise a
+   * gain.
+   */
   velocity?: number;
   /** Semitones the pitch glides by after the note starts, -48 to 48. Default 0. */
   bend?: number;
@@ -70,7 +74,7 @@ export interface MusicSample {
 export interface MusicInstrument extends MusicVoicing {
   /** At least one sample. */
   samples: readonly MusicSample[];
-  /** Linear gain of every note, 0..1. Default 1. */
+  /** Linear gain of every note, 0 to 16 (+24 dB). Default 1. */
   gain?: number;
   /**
    * Transpose samples to the note's pitch. `false` plays every sample at its
@@ -81,7 +85,7 @@ export interface MusicInstrument extends MusicVoicing {
 }
 /** A channel of the song whose gain follows a gameplay parameter. */
 export interface MusicLayer {
-  /** Linear gain, 0..1. Default 1. */
+  /** Linear gain, 0 to 16 (+24 dB). Default 1. */
   gain?: number;
   /** Named 0..1 gameplay parameter controlling this layer. Defaults to 0. */
   parameter?: string;
@@ -181,7 +185,7 @@ interface MusicSongBase {
   bpm?: number;
   /** Numerator and denominator. Default [4, 4]. BPM always counts quarter notes. */
   meter?: readonly [number, number];
-  /** Linear gain for the whole song, 0..1. Default 1. */
+  /** Linear gain for the whole song, 0 to 16 (+24 dB). Default 1. */
   gain?: number;
   /** Delay alternate subdivisions by amount * subdivision. 1/3 gives a 2:1 ratio. */
   swing?: MusicSwing;
@@ -273,8 +277,10 @@ export interface MusicPlannedNote {
   layer: string;
   /** The sample chosen for the note's pitch and turn. */
   source: SoundRef;
-  /** Volume after velocity, its humanize, the curve and the instrument gain. */
+  /** The sound's volume, 0–1: velocity after its humanize and the curve. */
   volume: number;
+  /** The sound's gain, 0–16: the instrument's gain. */
+  gain: number;
   pan: number;
   /** Playback rate at the start. */
   speed: number;

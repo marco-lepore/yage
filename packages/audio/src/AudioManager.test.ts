@@ -97,6 +97,51 @@ describe("scheduled playback and mixer ownership", () => {
     audio.stopAll();
     expect(h.playing).toBe(false);
   });
+  it("checks the options of a repeated shared call before adding an owner", () => {
+    const first = audio.requestOnce("tone", { gain: 2 });
+    for (const gain of [NaN, 17, -1]) {
+      const message = `AudioManager.play.gain: gain must be a finite number from 0 to 16, got ${gain}.`;
+      expect(() => audio.requestOnce("tone", { gain })).toThrow(message);
+      expect(() => audio.playOnce("tone", { gain })).toThrow(message);
+    }
+    // Every option play checks is checked, not only the gain.
+    for (const options of [
+      { volume: 2 },
+      { speed: 0 },
+      { pan: 3 },
+      { offset: -1 },
+    ]) {
+      expect(() => audio.requestOnce("tone", options)).toThrow(
+        "AudioManager.play",
+      );
+      expect(() => audio.playOnce("tone", options)).toThrow(
+        "AudioManager.play",
+      );
+    }
+    expect(() => audio.requestOnce("nope")).toThrow("no sound registered");
+    expect(context.sources).toHaveLength(1);
+    // No rejected call became an owner: the first request is still the only one.
+    expect(audio.channelVoiceCount("sfx")).toBe(1);
+    first.release();
+    expect(audio.channelVoiceCount("sfx")).toBe(0);
+  });
+  it("keeps a shared sound's gain when a valid call joins it", () => {
+    const handle = audio.playOnce("tone", { gain: 2, volume: 0.5 });
+    expect(audio.playOnce("tone", { gain: 4, volume: 1 })).toBe(handle);
+    const request = audio.requestOnce("tone", { gain: 8 });
+    expect(request.active).toBe(true);
+    expect(handle.gain).toBe(2);
+    expect(handle.volume).toBe(0.5);
+    expect(context.sources).toHaveLength(1);
+  });
+  it("starts nothing for a first shared call with an option out of range", () => {
+    for (const gain of [NaN, 17, -1]) {
+      expect(() => audio.requestOnce("tone", { gain })).toThrow("gain");
+      expect(() => audio.playOnce("tone", { gain })).toThrow("gain");
+    }
+    expect(context.sources).toHaveLength(0);
+    expect(audio.channelVoiceCount("sfx")).toBe(0);
+  });
   it("keeps the final fading request active and starts a fresh shared recording", () => {
     const a = audio.requestOnce("tone");
     a.release({ fadeOut: 0.5 });

@@ -202,6 +202,12 @@ export interface AudioPlayOptions {
   channel?: string;
   /** Per-sound volume, 0–1. Default 1. */
   volume?: number;
+  /**
+   * Authored linear gain from 0 to 16 (+24 dB), multiplied with `volume` and
+   * fixed for the sound's life. Use it to raise a quiet recording above its
+   * original level. Default 1.
+   */
+  gain?: number;
   /** Playback rate. Default 1. */
   speed?: number;
   /** Stereo position, -1 to 1. Default 0. */

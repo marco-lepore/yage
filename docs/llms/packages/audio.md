@@ -67,7 +67,8 @@ const audio = this.use(AudioManagerKey);
 // Play — takes a `sound()` handle or the alias string it registers
 const handle = audio.play(CoinSfx, {
   channel: "sfx",
-  volume: 1,
+  volume: 1, // 0–1
+  gain: 1, // 0–16 linear, fixed for the sound's life
   loop: false,
   speed: 1,
 });
@@ -87,6 +88,7 @@ request.release({ fadeOut: 0.02 }); // fade only if this is the final owner
 handle.playing; // boolean
 handle.channel; // readonly mixer channel
 handle.volume; // get/set, per-sound volume before the channel multiplier
+handle.gain; // readonly, the `gain` the sound was played with
 handle.speed; // get/set
 handle.paused; // get/set
 handle.muted; // get/set
@@ -128,7 +130,8 @@ stop; the ramp continues.
 `AudioConfig.masterVolume?: number` sets the initial master volume (default 1).
 `AudioManager.masterVolume` accepts finite values from 0 to 1 and throws before
 changing state for invalid inputs. Playback level is `masterVolume × master.gain
-× (volume × gain of the channel and every ancestor) × SoundHandle.volume`. Master volume affects this manager's playing and
+× (volume × gain of the channel and every ancestor) × SoundHandle.volume ×
+SoundHandle.gain`. Master volume affects this manager's playing and
 future sounds, including channels created later. It preserves channel and
 sound volumes, active fades, and mute/pause state. It does not control external
 audio contexts or playback outside this manager.
@@ -176,8 +179,8 @@ apply to both recordings.
 ## Mix levels: gain beside volume
 
 `volume` (0–1) is the player's setting: a Music slider. `gain` (linear 0–16,
-that is up to +24 dB; default 1) is the authored level the game's mix gives a channel or the
-master output. The two multiply; a mix change never takes the player's slider
+that is up to +24 dB; default 1) is the authored level the game's mix gives a
+sound, a channel or the master output. The two multiply; a mix change never takes the player's slider
 away from where they left it.
 
 ```ts yage-context="engine,scene-enter"
@@ -210,6 +213,17 @@ audio.outputLatency; // seconds from audio clock to speakers; 0 offline
   before any change, as does an exponential ramp from or to 0.
   `createChannel(name, { gain })`, configured channels
   and `master.gain` validate the same range.
+- `play(ref, { gain })` (`AudioPlayOptions.gain`, also `playOnce`,
+  `requestOnce`, `playRandom`, `crossfade`): the sound's own gain, multiplied
+  with its `volume`. Use it to raise one quiet recording; `volume` stays 0–1.
+  Fixed for the sound's life: `SoundHandle.gain` is readonly, and `setVolume`,
+  `fadeTo` and `release` move only the volume. `playOnce` and `requestOnce`
+  check the options of every call as `play` does and throw before adding an
+  owner; a call that joins a sound already playing keeps that sound's gain,
+  volume and other options. Throws
+  `AudioManager.play.gain: gain must be a finite number from 0 to 16, got <x>.`
+  before a sound is created.
+- `MAX_GAIN`: 16, the largest gain of a sound, a channel or the master output.
 - `getDiagnostics().channels[i].gain`: current gain.
 - `dbToGain(db)`: `10 ** (db / 20)`; `-Infinity` → 0; throws for `NaN`,
   `Infinity` and values whose gain is not finite (above about 6000 dB). `gainToDb(gain)`: `20 * log10(gain)`; 0 → `-Infinity`; throws for

@@ -6,9 +6,9 @@ import {
   compileSong,
   finite,
   musicLayerActive,
-  musicLayerGain,
   musicLayerLevel,
   musicLayerQuantized,
+  musicLayerShare,
   validateHarmony,
   validateMusicOptions,
   validateNote,
@@ -37,7 +37,7 @@ interface Session {
   score: CompiledSong;
   planner: MusicPlanner;
   channel: string;
-  /** Layer name → channel. */
+  /** Layer name → channel. Its gain is the layer's, its volume the parameter's share. */
   layers: Record<string, string>;
   start: number;
   /** The first note not yet booked, counted from the song start. */
@@ -46,7 +46,7 @@ interface Session {
   booked: Set<number>;
   /** The first bar whose sends are not applied yet. */
   sent: number;
-  /** Beat-quantized layers: whether each plays and the gain it moves to. */
+  /** Beat-quantized layers: whether each plays and the volume it moves to. */
   quantized: Record<string, { active: boolean; level: number }>;
   /** The next beat line, from the song start, the quantized layers read. */
   layerBeat: number;
@@ -240,7 +240,7 @@ export class MusicPlayer {
     const points = timeline.events(this.controlTime);
     const delta = this.audio.currentTime - this.controlTime;
     const gain = (value: number): number =>
-      musicLayerGain(layer, { [layer.parameter!]: value });
+      musicLayerShare(layer, { [layer.parameter!]: value });
     const first = points[0]!;
     this.audio.setChannelVolume(channel, gain(first.value), {
       at: Math.max(this.audio.currentTime, first.at + delta),
@@ -503,6 +503,7 @@ export class MusicPlayer {
         channel,
         at: voiced.time,
         volume: voiced.volume,
+        gain: voiced.gain,
         pan: voiced.pan,
         speed: voiced.speed,
         loop: voiced.loop,
@@ -653,12 +654,16 @@ export class MusicPlayer {
   private begin(score: CompiledSong, start: number, fade: number): void {
     const parent = this.options.channel ?? "music";
     const channel = `${this.namespace}-${++this.sessionId}`;
+    // The channel's gain is the song's, which can be above 1. Its volume is
+    // left for fades: 1 while the song plays, 0 before a fade-in and after a
+    // transition.
     this.audio.createChannel(channel, {
       parent,
-      volume: fade > 0 ? 0 : score.gain,
+      volume: fade > 0 ? 0 : 1,
+      gain: score.gain,
     });
     if (fade > 0)
-      this.audio.setChannelVolume(channel, score.gain, {
+      this.audio.setChannelVolume(channel, 1, {
         at: start,
         duration: fade,
       });
@@ -668,14 +673,18 @@ export class MusicPlayer {
     for (const [name, layer] of Object.entries(score.layers)) {
       const id = `${channel}/${name}`;
       layers[name] = id;
-      let volume = musicLayerGain(layer, values);
+      let volume = musicLayerShare(layer, values);
       if (musicLayerQuantized(layer)) {
         // Silent until beat 0 reads the parameter at the song's start: a
         // queued song judges its layers from then, not from now.
         volume = 0;
         quantized[name] = { active: false, level: 0 };
       }
-      this.audio.createChannel(id, { parent: channel, volume });
+      this.audio.createChannel(id, {
+        parent: channel,
+        volume,
+        gain: layer.gain ?? 1,
+      });
       if (!quantized[name]) this.applyParameter(id, layer);
     }
     // The planner reads parameters at the session's start, which resume moves.
@@ -812,6 +821,7 @@ export class MusicPlayer {
         channel: session.layers[note.layer]!,
         at,
         volume: note.volume,
+        gain: note.gain,
         pan: note.pan,
         speed: note.speed,
         loop: note.loop,

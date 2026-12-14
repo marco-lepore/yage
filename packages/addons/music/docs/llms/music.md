@@ -41,7 +41,7 @@ scheduler subscription.
 ## Pattern songs (`MusicPatternSong`)
 
 - Optional id, bpm (default 120, range 20–400), meter ([4,4]), bars (1), gain
-  (1), swing, harmony; required tracks record. The pattern repeats.
+  (0–16, 1), swing, harmony; required tracks record. The pattern repeats.
 - Beat positions and durations count quarter notes, even in 6/8. Bar length is
   numerator × 4 / denominator. Numerator 1–32; denominator 1,2,4,8,16,32.
   Bars is an integer 1–1024. Notes must start inside the pattern.
@@ -70,6 +70,17 @@ sustain (false), release (seconds 0.001–30, 0.05), maxHold (seconds; caps the
 held time whatever the duration), velocityCurve (0.25–4, 1: volume =
 velocity^curve), humanize (0–1, 1: share of the player's `humanize`; give drums
 a small value to keep them tight).
+
+Gains: song `gain`, track and layer `gain` and instrument `gain` are linear,
+0 to 16 (+24 dB), default 1, and multiply. A value above 1 raises a song or a
+part that was recorded quietly. A gain outside the range or not finite throws
+from `play`, `transition`, `phrase`, `planMusic` and `MusicComponent`, naming
+the field, before playback changes. Note `velocity` is how hard a note is
+played and stays 0–1; to go louder than velocity 1, raise a gain. The song's
+gain is its channel's gain, a track's or layer's gain its layer channel's
+gain, and an instrument's gain the `gain` of each sound it plays. The gains
+add no limiter: a level above full scale clips at the output unless a channel
+has a compressor insert.
 
 ## Arranged songs (`MusicArrangedSong`)
 
@@ -152,7 +163,7 @@ console.log(plan.notes.length, plan.duration);
   for bars; each bar must hold whole pairs), instruments (required), layers?,
   arrange.
 - `MusicInstrument`: samples `{ source, rootNote? }[]` (at least one; rootNote
-  defaults to the registered one, else 60), gain (0–1, 1, scales every note),
+  defaults to the registered one, else 60), gain (0–16, 1, scales every note),
   pitched (true; false plays samples at their own rate and uses the pitch only
   to choose one, as a drum kit), plus voicing fields. A note plays the sample
   whose root is nearest its pitch (the first on a tie; without a pitch, the
@@ -193,14 +204,16 @@ without it unset roots count as 60). Returns `{ bars, notes, duration }`:
 - `MusicPlannedBar`: bar, start (seconds), bpm, beat (quarter beats before the
   bar), beatsPerBar, harmony, sends?.
 - `MusicPlannedNote`: bar, index, time, instrument, layer, source, volume,
-  pan, speed, bend? `{ speed, at, duration }`, releaseAt, release, loop.
+  gain, pan, speed, bend? `{ speed, at, duration }`, releaseAt, release, loop.
+  `volume` (0–1) is velocity after its humanize and the curve. `gain` (0–16)
+  is the instrument's gain. The player passes both to `audio.play`.
   Times count seconds from the song start. A player started at `at` with the
   same seed, humanize, humanizeVelocity and constant parameters books these
-  notes at `at + time`, with the same volume, rate, release and bend.
+  notes at `at + time`, with the same volume, gain, rate, release and bend.
 
 ## Layers (`MusicLayer`, also the fields of a track)
 
-- gain (0–1, 1), parameter?, parameterRange? ([0,1]). With only these, the
+- gain (0–16, 1), parameter?, parameterRange? ([0,1]). With only these, the
   gain follows the parameter at once and linearly, clamped at the range
   endpoints, including notes already booked.
 - on/off (0–1, off ≤ on, together, need a parameter): hysteresis. A silent

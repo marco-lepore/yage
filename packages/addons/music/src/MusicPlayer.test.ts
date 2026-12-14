@@ -518,8 +518,9 @@ it("plans per-bar tempo, nearest roots, variants, curves, holds and bends", () =
       .map((n) => n.source)
       .slice(0, 4),
   ).toEqual(["c4a", "c4b", "c4a", "c4b"]);
-  // Gain 0.8 times velocity 0.5 squared.
-  expect(piano[1]!.volume).toBeCloseTo(0.2);
+  // Velocity 0.5 squared, beside the instrument's gain.
+  expect(piano[1]!.volume).toBeCloseTo(0.25);
+  expect(piano[1]!.gain).toBe(0.8);
   // Two beats at 120 bpm is one second, held for maxHold 0.4.
   expect(piano[0]!.releaseAt - piano[0]!.time).toBeCloseTo(0.4);
   expect(piano[2]!.bend).toEqual({
