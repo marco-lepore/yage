@@ -4,6 +4,7 @@ import {
   ComponentUpdateSystem,
   ErrorBoundaryKey,
   SceneManagerKey,
+  SceneTimeKey,
   createMockScene,
 } from "@yagejs/core";
 import type { SceneManager, ProcessClock } from "@yagejs/core";
@@ -49,6 +50,8 @@ describe("StatsComponent", () => {
   it("uses scene and entity scales and pauses when disabled or frozen", () => {
     const { scene, entity, component, fixed, effect } = setup();
     scene.timeScale = 0.5;
+    // A scene.timeScale write applies from the next frame.
+    scene.tryResolveScoped(SceneTimeKey)?._tick(0);
     entity.timeScale = 0.5;
     fixed.update(1);
     expect(effect.remaining).toBe(1.75);
