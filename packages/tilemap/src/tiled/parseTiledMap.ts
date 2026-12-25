@@ -401,6 +401,10 @@ function cachedTileAnimation(
   return result;
 }
 
+// Each quad has four vertices. WebGL 2 reserves the highest 16-bit
+// index (0xffff) for primitive restart.
+const QUADS_PER_BATCH = Math.floor(0xffff / 4);
+
 /** What {@link createTilemapLayers} builds. */
 export interface TilemapLayers {
   /** One container per rendered tile layer, in map order. */
@@ -440,6 +444,8 @@ export function createTilemapLayers(
 
   const layers = filtered.map((layer) => {
     const tilemap = new CompositeTilemap();
+    const completed: CompositeTilemap["children"] = [];
+    let quads = 0;
     let hasAnimatedTile = false;
     tilemap.visible = layer.visible;
     const data = Array.isArray(layer.data) ? layer.data : [];
@@ -482,6 +488,14 @@ export function createTilemapLayers(
       const texture = resolveTileTexture(textureGid, tileset, frames);
       if (!texture) continue;
 
+      // CompositeTilemap chooses a child by texture alone. Temporarily
+      // detach full batches so a repeated texture starts a fresh draw.
+      if (quads === QUADS_PER_BATCH) {
+        for (const child of tilemap.removeChildren()) completed.push(child);
+        quads = 0;
+      }
+      quads++;
+
       const x = index % width;
       const y = Math.floor(index / width);
       const tileOffset = tilesetData.tileoffset;
@@ -515,6 +529,9 @@ export function createTilemapLayers(
       );
     }
 
+    // Keep the layer in map order, with a single parent for visibility
+    // and the animation clock read by the tilemap pipe.
+    completed.forEach((child, index) => tilemap.addChildAt(child, index));
     if (hasAnimatedTile) animatedTilemapLayers.add(tilemap);
 
     return tilemap;
