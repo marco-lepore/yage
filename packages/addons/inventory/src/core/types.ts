@@ -194,11 +194,10 @@ export interface TransferResult {
   readonly reason?: RejectReason;
 }
 
-/** A stack paired with the slot it occupies — returned by {@link Inventory.find}
- *  / {@link Inventory.findAll} and accepted by {@link Inventory.remove} /
- *  {@link Inventory.transfer}. A positional snapshot: valid until the next
- *  mutation, exactly like a slot index (the model resolves it by identity, so a
- *  stale ref is a safe no-op rather than a wrong removal). */
+/** A stack and the slot where {@link Inventory.find} or {@link Inventory.findAll}
+ *  found it. {@link Inventory.remove} and {@link Inventory.transfer} follow the
+ *  stack through compaction. If the stack was removed or replaced, both
+ *  operations do nothing. */
 export interface LocatedStack<
   TId extends string = string,
   TData extends InstanceDataMap<TId> = LooseDataMap<TId>,
