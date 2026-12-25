@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { createMockScene, LoggerKey, Transform } from "@yagejs/core";
+import {
+  createMockScene,
+  Entity,
+  EntityPool,
+  LoggerKey,
+  Transform,
+} from "@yagejs/core";
 import { InputManagerKey, type InputManager } from "@yagejs/input";
 import { Interactor } from "./Interactor.js";
 import { Interactable } from "./Interactable.js";
@@ -20,6 +26,95 @@ function fakeInputManager(
 }
 
 describe("Interactor", () => {
+  function pooledTarget(enabled: () => boolean = () => true) {
+    const { scene } = createMockScene();
+    const player = scene.spawn("player");
+    player.add(new Transform());
+    const interactor = player.add(new Interactor({ range: 10, action: null }));
+    const onInteract = vi.fn();
+    class Pickup extends Entity {
+      override setup(): void {
+        this.add(new Transform());
+        this.add(new Interactable({ onInteract, enabled }));
+      }
+
+      onAcquire(x: number): void {
+        this.get(Transform).setPosition(x, 0);
+      }
+    }
+    const pool = new EntityPool(scene, Pickup);
+    const pickup = pool.acquire(5);
+    return { player, interactor, pool, pickup, onInteract };
+  }
+
+  it("rejects a recycled focus until its new life has been ranked", () => {
+    const { player, interactor, pool, pickup, onInteract } = pooledTarget();
+    const performed = vi.fn();
+    player.on(InteractionPerformedEvent, performed);
+    interactor.update();
+    expect(interactor.focus).toBe(pickup.get(Interactable));
+
+    pool.release(pickup);
+    expect(pool.acquire(500)).toBe(pickup);
+    interactor.interact();
+    expect(onInteract).not.toHaveBeenCalled();
+    expect(performed).not.toHaveBeenCalled();
+    interactor.update();
+    expect(interactor.focus).toBeNull();
+  });
+
+  it("rejects a recycled explicit choice without invalidating the other choices", () => {
+    const { player, interactor, pool, pickup, onInteract } = pooledTarget();
+    const closer = pool.acquire(1);
+    const changed = vi.fn();
+    player.on(InteractionInRangeChangedEvent, changed);
+    interactor.update();
+    const choice = pickup.get(Interactable);
+    expect(interactor.inRange).toEqual([closer.get(Interactable), choice]);
+
+    pool.release(pickup);
+    expect(pool.acquire(5)).toBe(pickup);
+    interactor.interact(choice);
+    expect(onInteract).not.toHaveBeenCalled();
+    interactor.interact();
+    expect(onInteract).toHaveBeenCalledTimes(1);
+
+    interactor.update();
+    interactor.update();
+    expect(changed).toHaveBeenCalledTimes(2);
+    interactor.interact(choice);
+    expect(onInteract).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks the life again after a game-supplied enabled gate", () => {
+    let recycle = false;
+    const { interactor, pool, pickup, onInteract } = pooledTarget(() => {
+      if (recycle) {
+        pool.release(pickup);
+        pool.acquire(500);
+      }
+      return true;
+    });
+    interactor.update();
+    recycle = true;
+    interactor.interact();
+    expect(onInteract).not.toHaveBeenCalled();
+  });
+
+  it("announces a new life once even if the focused object and prompt are unchanged", () => {
+    const { player, interactor, pool, pickup, onInteract } = pooledTarget();
+    const focused = vi.fn();
+    player.on(InteractionFocusChangedEvent, focused);
+    interactor.update();
+    pool.release(pickup);
+    expect(pool.acquire(5)).toBe(pickup);
+    interactor.update();
+    interactor.update();
+    expect(focused).toHaveBeenCalledTimes(2);
+    interactor.interact();
+    expect(onInteract).toHaveBeenCalledOnce();
+  });
+
   it("focuses the nearest in-range interactable across frames", () => {
     const { scene } = createMockScene();
     const player = scene.spawn("player");

@@ -4,6 +4,7 @@ import {
   ServiceKey,
   Transform,
   isDev,
+  type EntityHandle,
   type Logger,
 } from "@yagejs/core";
 import type { InputManager } from "@yagejs/input";
@@ -30,14 +31,23 @@ const DEFAULT_ACTION = "interact";
  */
 const INPUT_MANAGER_KEY = new ServiceKey<InputManager>("inputManager");
 
-/** Whether two ranked snapshots hold the same interactables in the same order. */
+interface Ranking {
+  readonly targets: readonly Interactable[];
+  readonly lives: readonly EntityHandle[];
+}
+
+/** A pool can lend the same component to a different life between frames. */
 function sameRanking(
-  a: readonly Interactable[],
-  b: readonly Interactable[],
+  previous: Ranking,
+  next: readonly Interactable[],
 ): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
+  if (previous.targets.length !== next.length) return false;
+  for (const [i, target] of next.entries()) {
+    if (
+      previous.targets[i] !== target ||
+      previous.lives[i]?.current !== target.entity
+    )
+      return false;
   }
   return true;
 }
@@ -66,11 +76,12 @@ export class Interactor extends Component {
   private logger: Logger | undefined;
   /** The single source of truth, rebuilt each `update()`. `focus` is derived
    *  from it, never stored separately — two writable fields is how they drift. */
-  private _inRange: readonly Interactable[] = [];
+  private ranking: Ranking = { targets: [], lives: [] };
   /** Last values actually handed to listeners, for change detection only. */
   private emittedFocus: Interactable | null = null;
+  private emittedFocusLife: EntityHandle | undefined;
   private emittedPrompt: string | null = null;
-  private emittedInRange: readonly Interactable[] = [];
+  private emittedInRange = this.ranking;
   private warnedMissingInput = false;
   private warnedUnmappedAction = false;
 
@@ -150,7 +161,7 @@ export class Interactor extends Component {
   /** The interactable this interactor would act on — the top of `inRange`, or
    *  `null` when nothing is in range. */
   get focus(): Interactable | null {
-    return this._inRange[0] ?? null;
+    return this.ranking.targets[0] ?? null;
   }
 
   /** Every in-range, enabled interactable, best focus first — `inRange[0]` is
@@ -158,14 +169,14 @@ export class Interactor extends Component {
    *  disabled. Read it to drive a "which do I interact with?" selection UI, or
    *  a per-target proximity icon, and pass a choice back to `interact(target)`. */
   get inRange(): readonly Interactable[] {
-    return this._inRange;
+    return this.ranking.targets;
   }
 
   /** Fires an interactable's `onInteract` and emits `InteractionPerformedEvent`.
    *  Targets the current `focus` by default; pass one from `inRange` to act on a
    *  chosen target instead. No-op unless the interactor is running (enabled, on
    *  an active entity) and the target is in the current `inRange` snapshot and
-   *  still live (host not destroyed, component not removed or dormant,
+   *  still live (host not destroyed or recycled, component not removed or dormant,
    *  `isEnabled()` gate still true).
    *
    *  To fire an interactable the interactor can't reach — a scripted or remote
@@ -175,11 +186,16 @@ export class Interactor extends Component {
     if (!this.effectiveEnabled) return;
 
     const interactable = target ?? this.focus;
+    if (!interactable) return;
+    const ranking = this.ranking;
+    const life = ranking.lives[ranking.targets.indexOf(interactable)];
+    if (!life || life.current !== interactable.entity) return;
+    // The enabled gate is game code. It can release a pool member or
+    // disable this interactor before returning its answer.
     if (
-      !interactable ||
-      !this._inRange.includes(interactable) ||
-      interactable.entity.isDestroyed ||
       !interactable.isEnabled() ||
+      this.ranking !== ranking ||
+      life.current !== interactable.entity ||
       !interactableRegistryFor(this.scene).has(interactable)
     ) {
       return;
@@ -194,16 +210,28 @@ export class Interactor extends Component {
    * listener reading `focus`/`inRange` must see the new state, never the old.
    */
   private setInRange(next: readonly Interactable[]): void {
-    this._inRange = next;
-
-    const focus = next[0] ?? null;
+    // Stable rankings keep their handles across frames. Resample the prompt
+    // even then, because a game's prompt can change independently of focus.
+    if (!sameRanking(this.ranking, next)) {
+      this.ranking = {
+        targets: next,
+        lives: next.map((target) => target.entity.handle()),
+      };
+    }
+    const ranking = this.ranking;
+    const focus = ranking.targets[0] ?? null;
     const prompt = focus?.prompt ?? null;
 
     // Each `emitted*` field is written immediately before its own emit, never
     // up front: an emit that gets skipped below must not leave the bookkeeping
     // claiming it announced something it did not.
-    if (focus !== this.emittedFocus || prompt !== this.emittedPrompt) {
+    if (
+      focus !== this.emittedFocus ||
+      this.emittedFocusLife?.current !== focus?.entity ||
+      prompt !== this.emittedPrompt
+    ) {
       this.emittedFocus = focus;
+      this.emittedFocusLife = ranking.lives[0];
       this.emittedPrompt = prompt;
       this.entity.emit(InteractionFocusChangedEvent, {
         interactable: focus,
@@ -214,12 +242,17 @@ export class Interactor extends Component {
       // interactor, say. `next` is then already history, so announcing it would
       // report targets this interactor has dropped. The re-entrant call (or the
       // next update) announces whatever is current.
-      if (this._inRange !== next) return;
+      if (this.ranking !== ranking) return;
     }
 
-    if (!sameRanking(next, this.emittedInRange)) {
-      this.emittedInRange = next;
-      this.entity.emit(InteractionInRangeChangedEvent, { inRange: next });
+    if (
+      ranking !== this.emittedInRange &&
+      !sameRanking(this.emittedInRange, ranking.targets)
+    ) {
+      this.emittedInRange = ranking;
+      this.entity.emit(InteractionInRangeChangedEvent, {
+        inRange: ranking.targets,
+      });
     }
   }
 
