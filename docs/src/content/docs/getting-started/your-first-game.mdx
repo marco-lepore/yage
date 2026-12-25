@@ -57,10 +57,11 @@ engine.use(new RendererPlugin({
   width: 800,
   height: 600,
   backgroundColor: 0x0a0a0a,
+  container: document.body,
 }));
-engine.use(new DebugPlugin());
+engine.use(new DebugPlugin({ startEnabled: true }));
 await engine.start();
-engine.scenes.push(new HelloWorldScene());
+await engine.scenes.push(new HelloWorldScene());
 ```
 
 ## Step-by-Step Walkthrough
@@ -169,10 +170,11 @@ engine.use(new RendererPlugin({
   width: 800,
   height: 600,
   backgroundColor: 0x0a0a0a,
+  container: document.body,
 }));
-engine.use(new DebugPlugin());
+engine.use(new DebugPlugin({ startEnabled: true }));
 await engine.start();
-engine.scenes.push(new HelloWorldScene());
+await engine.scenes.push(new HelloWorldScene());
 ```
 
 - **`new Engine({ debug: true })`** creates the engine with debug mode enabled.

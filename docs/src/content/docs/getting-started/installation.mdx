@@ -197,22 +197,27 @@ Add more as needed:
 npm install @yagejs/physics @yagejs/lighting @yagejs/input @yagejs/audio @yagejs/debug
 ```
 
-The full list of packages:
+### Engine packages
 
 | Package | Purpose |
 |---|---|
 | `@yagejs/core` | ECS, math, events, scheduling |
 | `@yagejs/renderer` | PixiJS v8 rendering pipeline |
+| `@yagejs/effects` | Visual effects and filters |
 | `@yagejs/lighting` | Radial lights and light-level queries |
 | `@yagejs/physics` | Rapier 2D physics integration |
 | `@yagejs/input` | Keyboard, mouse, and gamepad |
 | `@yagejs/audio` | Sound playback and mixing |
 | `@yagejs/particles` | Particle emitters and effects |
 | `@yagejs/tilemap` | Tile-based level support |
+| `@yagejs/level` | Authored level loading |
+| `@yagejs/pathfinding` | Grid-based pathfinding |
 | `@yagejs/ui` | In-game UI primitives |
 | `@yagejs/ui-react` | React bindings for game UI |
 | `@yagejs/debug` | Dev tools and inspectors |
 | `@yagejs/save` | Save / load state management |
+| `@yagejs/host-electron` | Electron desktop shell and host adapter |
+| `@yagejs/host-capacitor` | Capacitor mobile host adapter |
 
 `@yagejs/core` sits at the base of the dependency graph — every other package
 depends on it, so it is always installed automatically.
@@ -264,7 +269,7 @@ minor it supports, so upgrade the addon in the same step as the engine.
 
 ## Prerequisites
 
-- **Node.js** 18 or later
+- **Node.js** `^20.19.0` or `>=22.12.0` for `create-yage` and Vite
 - **npm** 9+ (or any compatible package manager — pnpm and yarn work fine)
 - A bundler that supports TypeScript and ESM (Vite is recommended)
 
@@ -344,7 +349,12 @@ import { Engine } from "@yagejs/core";
 import { RendererPlugin } from "@yagejs/renderer";
 
 const engine = new Engine();
-engine.use(new RendererPlugin({ width: 800, height: 600, backgroundColor: 0x1a1a2e }));
+engine.use(new RendererPlugin({
+  width: 800,
+  height: 600,
+  backgroundColor: 0x1a1a2e,
+  container: document.body,
+}));
 await engine.start();
 ```
 

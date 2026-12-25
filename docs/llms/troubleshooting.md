@@ -118,7 +118,7 @@ class SiblingScene extends Scene {
 
 ## Polygon collider with N input vertices reduced to M after convex hull
 
-`ColliderShape: "polygon"` builds a Rapier convex hull, which drops vertices
-when the input is concave. Decompose the shape into convex pieces (attach
-multiple `ColliderComponent`s) or use a `polyline` shape for collision-as-
-contour static geometry.
+A `polygon` collider uses the convex hull of its vertices. To preserve a
+concave outline, split the polygon into convex pieces and pass each piece as
+a `{ shape }` entry in the `parts` array of one `ColliderComponent`. For a
+static outline with no filled interior, use a `polyline` shape.

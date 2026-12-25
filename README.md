@@ -52,12 +52,14 @@ for Vite configuration and bundler setup.
 | ------------------------ | ------------------------------------------------ |
 | `@yagejs/core`           | ECS, scenes, game loop, animation, serialization |
 | `@yagejs/renderer`       | PixiJS rendering integration                     |
+| `@yagejs/effects`        | Visual effects and filters                       |
 | `@yagejs/lighting`       | Radial lights and light-level queries            |
 | `@yagejs/physics`        | Rapier2D physics integration                     |
 | `@yagejs/input`          | Keyboard and pointer input                       |
 | `@yagejs/audio`          | Audio playback                                   |
 | `@yagejs/particles`      | Particle effects                                 |
 | `@yagejs/tilemap`        | Tilemap support                                  |
+| `@yagejs/level`          | Authored level loading                           |
 | `@yagejs/pathfinding`    | Grid A\* pathfinding                             |
 | `@yagejs/ui`             | UI components                                    |
 | `@yagejs/ui-react`       | React-based UI                                   |
@@ -71,7 +73,7 @@ for Vite configuration and bundler setup.
 ```bash
 npm install
 npx turbo run build
-npx turbo run dev --filter=examples
+npx turbo run dev --filter=@yagejs/examples
 ```
 
 ## Links

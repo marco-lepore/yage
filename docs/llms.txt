@@ -81,5 +81,5 @@ Development tools for building YAGE games (`@yagejs-tools` scope, independently 
 
 ## Optional
 
-- Testing: `createMockEntity`, `createTestEngine`, `advanceFrames` from `@yagejs/core/test-utils`
+- Testing: `createMockEntity`, `createTestEngine`, `advanceFrames` from `@yagejs/core`
 - API index: see per-package `src/index.ts` barrel exports
