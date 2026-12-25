@@ -475,6 +475,25 @@ describe("ProcessComponent", () => {
       });
     });
 
+    it("reports a throwing onCancel and leaves later processes untouched", () => {
+      const { pc, entity, boundary } = makeWiredComponent();
+      const later = vi.fn();
+      pc.run(
+        new Process({
+          onCancel: () => {
+            throw new Error("stop");
+          },
+        }),
+      );
+      pc.run(new Process({ onCancel: later }));
+
+      expect(() => pc.cancel()).toThrow("stop");
+      expect(later).not.toHaveBeenCalled();
+      expect(boundary.getCallbackErrors()).toMatchObject([
+        { kind: "Process cancellation", entity: entity.name, error: "stop" },
+      ]);
+    });
+
     it("attributes a cleanup that throws outside a tick to the slot", () => {
       const { pc, entity, boundary } = makeWiredComponent();
       const slot = pc.slot({
