@@ -274,6 +274,15 @@ class RunProgress extends Component {
 }
 ```
 
+`s.counter` and the standalone `createCounter` only accept finite numbers.
+For example, `records.bestCoins.set(NaN)` throws before the score changes
+or subscribers run. The same check applies to defaults, restored values,
+and every argument to `increment`, `decrement`, and `clamp`.
+
+If adding or subtracting two finite numbers overflows, the counter stops at
+`Number.MAX_VALUE` or `-Number.MAX_VALUE`. Development builds warn once per
+counter when this happens.
+
 React reads a store with `useStore`, which re-renders on every change:
 
 ```tsx yage-group="state" yage-file="best-coins.tsx"

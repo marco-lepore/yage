@@ -20,6 +20,7 @@
  * If your value itself is a function, wrap it: `default: () => myFn`.
  */
 
+import { devWarn } from "../internal/dev.js";
 import { createAtom, type PreparedChange } from "./Atom.js";
 import { jsonCodec, setCodec, mapCodec, type Codec } from "./codecs.js";
 import {
@@ -107,32 +108,53 @@ export interface CreateCounterOptions {
   default?: number | (() => number);
 }
 
+function finiteCounter(value: unknown, entry: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(
+      `createCounter.${entry}: expected a finite number, got ${typeof value === "number" ? value : typeof value}`,
+    );
+  }
+  return value;
+}
+
 export function createCounter(opts?: CreateCounterOptions): ReactiveCounter {
   const makeDefault =
     opts?.default !== undefined ? toFactory(opts.default) : () => 0;
-  const atom = createAtom<number>(makeDefault());
+  const atom = createAtom(finiteCounter(makeDefault(), "default"));
+  let warnedOverflow = false;
+  function adjust(by: number, operation: "increment" | "decrement"): void {
+    finiteCounter(by, operation);
+    const next = operation === "increment" ? atom.get() + by : atom.get() - by;
+    if (Number.isFinite(next)) {
+      atom.set(next);
+      return;
+    }
+    if (!warnedOverflow) {
+      warnedOverflow = true;
+      devWarn(
+        `createCounter.${operation}: arithmetic overflow, clamping to the largest finite magnitude.`,
+      );
+    }
+    atom.set(Math.sign(next) * Number.MAX_VALUE);
+  }
 
   const api: StoreLeaf<ReactiveCounter> = {
     [STATE_KIND]: "counter",
     value: () => atom.get(),
-    set: (n) => atom.set(n),
-    increment: (by = 1) => atom.set(atom.get() + by),
-    decrement: (by = 1) => atom.set(atom.get() - by),
+    set: (n) => atom.set(finiteCounter(n, "set")),
+    increment: (by = 1) => adjust(by, "increment"),
+    decrement: (by = 1) => adjust(by, "decrement"),
     clamp: (value, min, max) => {
+      finiteCounter(value, "clamp");
+      finiteCounter(min, "clamp min");
+      finiteCounter(max, "clamp max");
       const v = value < min ? min : value > max ? max : value;
       atom.set(v);
     },
     subscribe: (fn) => atom.subscribe(() => fn()),
     serialize: () => atom.get(),
-    ...hydration((raw) => {
-      if (typeof raw !== "number") {
-        throw new Error(
-          `createCounter.hydrate: expected number, got ${typeof raw}`,
-        );
-      }
-      return atom.prepare(raw);
-    }),
-    reset: () => atom.set(makeDefault()),
+    ...hydration((raw) => atom.prepare(finiteCounter(raw, "hydrate"))),
+    reset: () => atom.set(finiteCounter(makeDefault(), "reset")),
   };
   return api;
 }

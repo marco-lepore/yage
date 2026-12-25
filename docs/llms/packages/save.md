@@ -100,6 +100,8 @@ Shape APIs (every leaf also exposes `subscribe(fn)`, `serialize()`, `hydrate(raw
 - `createSet<K>` / `s.set`: `add(k)`, `delete(k)`, `has(k)`, `values()`, `size()`, `clear()`.
 - `createList<T>` / `s.list`: `add(item): number` (returns id), `remove(id): boolean`, `get(id)`, `update(id, partial)`, `list()` (insertion order), `size()`, `clear()`. Ids are monotonic and stable across save/restore.
 
+`createCounter` and `s.counter` require finite defaults (including on reset), writes, clamp bounds and hydrated values. Invalid input throws before any change or notification. Arithmetic overflow in `increment` or `decrement` with finite inputs clamps to `Number.MAX_VALUE` or `-Number.MAX_VALUE`. Development builds warn once per counter on overflow.
+
 ### Migrating N leaf factories to one compound
 
 ```ts yage-group="save" yage-file="migrate-to-compound.ts"
@@ -137,7 +139,7 @@ save.autoPersist("run", game);
 
 ## Save instance API
 
-All methods take `(id, thing, opts?)`. `thing` is any `Serializable<T>`; the id and optional version live at the call site.
+`persist` and `restore` take `(id, thing, opts?)`. `saveSlot` and `loadSlot` take `(id, slot, thing, opts?)`. `thing` is any `Serializable<T>`.
 
 ```ts yage-group="save" yage-file="api.ts"
 import { save } from "./persistence/save.js";
@@ -175,7 +177,9 @@ await save.saveSlot("run", `${profile}/manual-1`, game);
 await save.listSlots("run", { prefix: `${profile}/` });
 ```
 
-`version` is optional on every write/read (defaults to `1`). Migration runs on read when stored version < current:
+`opts.version` defaults to `1` and must be finite. A non-finite version makes `persist`, `restore`, `saveSlot`, and `loadSlot` reject before adapter access. `autoPersist` throws synchronously before subscribing.
+
+Migration runs on read when the stored version is older than the requested version.
 
 ```ts yage-group="save" yage-file="versioning.ts"
 import { createRecord } from "@yagejs/core";
@@ -202,7 +206,7 @@ Errors:
 - `SlotNotFoundError` — `loadSlot` on a slot that doesn't exist.
 - `StoreVersionTooNewError` — stored version is greater than the read's `version`.
 - `StoreMigrationMissingError` — stored version is older and no `migrate` configured.
-- `CorruptPayloadError` — the stored bytes aren't JSON, or aren't a valid version envelope (corrupt, legacy, or written by something other than `Save`).
+- `CorruptPayloadError` — `restore` and `loadSlot` reject invalid JSON, a missing `data` field or a missing, non-numeric or non-finite stored version before migration or hydration. `listSlots` skips corrupt slots and leaves them in storage.
 - `InvalidKeyError` — an empty store id or slot name, or a `persist`, `autoPersist` or `saveSlot` whose storage key is longer than 96 bytes (see Key length). Thrown before the adapter is called, on every adapter; `autoPersist` throws it at the call.
 - `AggregateError` — from `flush()`, when the latest automatic write of one or more stores failed. `errors` holds those failures.
 
@@ -450,7 +454,7 @@ The marker holds no `/`, so it cannot collide with a key `Save` writes. Nothing 
 
 ## Migration
 
-`version` + `migrate` live on the read call (`restore` / `loadSlot`), not on the primitive. `autoPersist` takes `version` only. Per-leaf migration is not supported.
+Use the same finite `version` for reads and writes. Only `restore` and `loadSlot` take `migrate`. Migrate a compound store as one tree.
 
 ```ts yage-group="save" yage-file="migration.ts"
 import { createRecord, createStore } from "@yagejs/core";

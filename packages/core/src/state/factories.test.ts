@@ -352,6 +352,44 @@ describe("createMap", () => {
 // ---------------------------------------------------------------------------
 
 describe("createCounter", () => {
+  it.each([NaN, Infinity, -Infinity])(
+    "rejects %s before changing the counter",
+    (bad) => {
+      expect(() => createCounter({ default: bad })).toThrow(/default.*finite/);
+      let initial = 2;
+      const c = createCounter({ default: () => initial });
+      initial = bad;
+      const changed = vi.fn();
+      c.subscribe(changed);
+      expect(() => c.reset()).toThrow(/reset.*finite/);
+      expect(() => c.set(bad)).toThrow(/set.*finite/);
+      expect(() => c.increment(bad)).toThrow(/increment.*finite/);
+      expect(() => c.decrement(bad)).toThrow(/decrement.*finite/);
+      expect(() => c.clamp(bad, 0, 1)).toThrow(/clamp.*finite/);
+      expect(() => c.clamp(1, bad, 2)).toThrow(/clamp.*min/);
+      expect(() => c.clamp(1, 0, bad)).toThrow(/clamp.*max/);
+      expect(() => c.hydrate(bad)).toThrow(/hydrate.*finite/);
+      expect(c.value()).toBe(2);
+      expect(changed).not.toHaveBeenCalled();
+    },
+  );
+
+  it("saturates both signs of arithmetic overflow and warns once per counter", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const c = createCounter({ default: Number.MAX_VALUE });
+      c.increment(Number.MAX_VALUE);
+      expect(c.value()).toBe(Number.MAX_VALUE);
+      c.set(-Number.MAX_VALUE);
+      c.decrement(Number.MAX_VALUE);
+      expect(c.value()).toBe(-Number.MAX_VALUE);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("overflow"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("increments and decrements", () => {
     const c = createCounter();
     expect(c.value()).toBe(0);
