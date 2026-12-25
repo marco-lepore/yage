@@ -23,6 +23,8 @@ export interface Mask {
    * appropriate.
    */
   readonly attachToTarget: boolean;
+  /** Channel to sample for sprite masks. Defaults to Pixi’s red channel. */
+  readonly channel?: "red" | "alpha";
   /** Initial inverse-mask state. */
   readonly inverse: boolean;
   /** Optional re-draw callback; present only on `graphicsMask`. */

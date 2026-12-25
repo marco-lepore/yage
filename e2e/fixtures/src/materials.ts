@@ -23,6 +23,7 @@ import {
   texture,
   unlitMaterial,
   graphicsMask,
+  textureMask,
   rawFilter,
 } from "@yagejs/renderer";
 import {
@@ -256,6 +257,11 @@ class MaterialProbe extends Component {
         this.right.alpha = 0.5;
       },
       unlit: () => this.left.setMaterial(unlitMaterial()),
+      textureMask: (inverse: boolean) => {
+        const handle =
+          this.left.mask ?? this.left.setMask(textureMask(images.gray));
+        handle.setInverse(inverse);
+      },
       mask: () =>
         this.left.setMask(
           graphicsMask((g) => {

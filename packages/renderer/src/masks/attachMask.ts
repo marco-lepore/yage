@@ -58,10 +58,18 @@ export function createMask(
   let removed = false;
   let suspended = true;
 
+  const apply = (): void => {
+    // Pixi retains the previous mask's options on this target.
+    target.setMask({
+      mask: mask.node,
+      inverse,
+      channel: mask.channel ?? "red",
+    });
+  };
   const put = (): void => {
     suspended = false;
     if (mask.attachToTarget) target.addChild(mask.node);
-    target.setMask({ mask: mask.node, inverse });
+    apply();
   };
   // Pixi v8 quirk: `setMask({ mask: null, inverse: false })` only updates
   // the cached `_maskOptions`; it leaves the live mask effect pointing at
@@ -94,7 +102,7 @@ export function createMask(
     setInverse(on: boolean): void {
       if (removed) return;
       inverse = on;
-      if (!suspended) target.setMask({ mask: mask.node, inverse });
+      if (!suspended) apply();
     },
     get inverse(): boolean {
       return inverse;
