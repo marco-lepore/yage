@@ -22,7 +22,7 @@ export interface ProcessSlotConfig {
   update?: (dt: number, elapsed: number) => boolean | void;
   /** Called on natural completion only. */
   onComplete?: () => void;
-  /** Called on complete, cancel, OR restart — like `finally`. */
+  /** Called after onComplete returns, or on cancel or restart. */
   cleanup?: () => void;
   /** Tags for filtering. */
   tags?: string[];
@@ -174,14 +174,16 @@ export class ProcessSlot {
 
     this._elapsed += dt;
 
-    // Run per-frame update
+    // An update can cancel or restart the slot. Its result belongs only to
+    // the run that started this tick.
+    const run = this._runId;
     const result = this.runConfig.update?.(dt, this._elapsed);
-    if (this._completed) return result;
+    if (this._completed || this._runId !== run) return result;
 
     // Check duration-based completion
     const duration = this.runConfig.duration;
     if (duration !== undefined && durationReached(this._elapsed, duration)) {
-      if (this.runConfig.loop && result !== true) {
+      if (this.runConfig.loop) {
         this._elapsed = loopRemainder(this._elapsed, duration);
         return result;
       }
@@ -201,12 +203,10 @@ export class ProcessSlot {
   }
 
   private _complete(): void {
+    const finished = this.runConfig;
     this._completed = true;
-    try {
-      this.runConfig.onComplete?.();
-    } finally {
-      this.runConfig.cleanup?.();
-    }
+    finished.onComplete?.();
+    finished.cleanup?.();
   }
 
   private _runOutsideTick(fn: () => void): void {

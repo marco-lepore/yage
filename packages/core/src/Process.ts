@@ -88,7 +88,7 @@ export class Process {
   private _elapsed = 0;
   private _completed = false;
   private _paused = false;
-  private _cancelled = false;
+  private completion?: Promise<void>;
   private resolvePromise?: () => void;
 
   /** Create a timer that fires `onComplete` after `duration` seconds, finite and > 0. */
@@ -155,14 +155,7 @@ export class Process {
   /** Cancel the process. No-op once it has completed. */
   cancel(): void {
     if (this._completed) return;
-    this._cancelled = true;
-    this._completed = true;
-    try {
-      // Like _update, pass an async callback's thenable through to the guard.
-      return this.onCancelFn?.();
-    } finally {
-      this.resolvePromise?.();
-    }
+    return this.finish(this.onCancelFn);
   }
 
   /**
@@ -171,9 +164,9 @@ export class Process {
    */
   toPromise(): Promise<void> {
     if (this._completed) return Promise.resolve();
-    return new Promise<void>((resolve) => {
+    return (this.completion ??= new Promise<void>((resolve) => {
       this.resolvePromise = resolve;
-    });
+    }));
   }
 
   /**
@@ -186,7 +179,7 @@ export class Process {
    * @internal
    */
   _update(dt: number): unknown {
-    if (this._completed || this._paused || this._cancelled) return;
+    if (this._completed || this._paused) return;
 
     this._elapsed += dt;
 
@@ -202,7 +195,7 @@ export class Process {
         this._elapsed = loopRemainder(this._elapsed, this.duration);
         return result;
       }
-      this.complete();
+      this.finish(this.onCompleteFn);
       return result;
     }
 
@@ -215,7 +208,7 @@ export class Process {
         this._elapsed = 0;
         return result;
       }
-      this.complete();
+      this.finish(this.onCompleteFn);
     }
     return result;
   }
@@ -228,19 +221,22 @@ export class Process {
     this._elapsed = 0;
     this._completed = false;
     this._paused = false;
-    this._cancelled = false;
     // A reset ends the current run, which is what `toPromise()` waits for.
     this.resolvePromise?.();
     delete this.resolvePromise;
+    delete this.completion;
     this.onResetFn?.();
   }
 
-  private complete(): void {
+  private finish(callback: (() => void) | undefined): void {
     this._completed = true;
+    // The callback can reset the process and start waiting on the next run.
+    const resolve = this.resolvePromise;
     try {
-      this.onCompleteFn?.();
+      // Like _update, pass an async callback's thenable through to the guard.
+      return callback?.call(this);
     } finally {
-      this.resolvePromise?.();
+      resolve?.();
     }
   }
 }

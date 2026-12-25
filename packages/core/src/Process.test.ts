@@ -89,6 +89,47 @@ describe("Process", () => {
     await promise;
   });
 
+  it.each(["complete", "cancel", "reset"] as const)(
+    "settles all readers of a run on %s",
+    async (end) => {
+      const process = Process.delay(1);
+      const readers: string[] = [];
+      void process.toPromise().then(() => readers.push("first"));
+      void process.toPromise().then(() => readers.push("second"));
+
+      if (end === "complete") process._update(1);
+      if (end === "cancel") process.cancel();
+      if (end === "reset") process._reset();
+      await Promise.resolve();
+      expect(readers).toEqual(["first", "second"]);
+    },
+  );
+
+  it.each(["complete", "cancel"] as const)(
+    "does not settle a new run started inside the %s callback",
+    async (end) => {
+      const next = vi.fn();
+      const restart = () => {
+        process._reset();
+        void process.toPromise().then(next);
+      };
+      const process = new Process({
+        duration: 1,
+        onComplete: restart,
+        onCancel: restart,
+      });
+      const first = process.toPromise();
+      if (end === "complete") process._update(1);
+      else process.cancel();
+
+      await first;
+      expect(next).not.toHaveBeenCalled();
+      process._reset();
+      await Promise.resolve();
+      expect(next).toHaveBeenCalledOnce();
+    },
+  );
+
   it("toPromise resolves immediately if already completed", async () => {
     const proc = new Process({ update: () => true });
     proc._update(16);

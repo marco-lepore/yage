@@ -44,6 +44,50 @@ describe("ProcessSlot", () => {
     expect(cleanup).toHaveBeenCalledOnce();
   });
 
+  it("cleans up the completed run when onComplete starts a new one", () => {
+    const cleanups: string[] = [];
+    const slot = new ProcessSlot({
+      duration: 1,
+      onComplete: () => {
+        slot.start({ cleanup: () => cleanups.push("next") });
+      },
+      cleanup: () => cleanups.push("first"),
+    });
+
+    slot.start();
+    slot._tick(1);
+    expect(cleanups).toEqual(["first"]);
+    expect(slot.running).toBe(true);
+    slot.cancel();
+    expect(cleanups).toEqual(["first", "next"]);
+  });
+
+  it("stops before cleanup if onComplete throws", () => {
+    const cleanup = vi.fn();
+    const slot = new ProcessSlot({
+      duration: 1,
+      onComplete: () => {
+        throw new Error("failed");
+      },
+      cleanup,
+    }).start();
+    expect(() => slot._tick(1)).toThrow("failed");
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it("ignores a previous run's update result after a restart", () => {
+    const slot: ProcessSlot = new ProcessSlot({
+      duration: 1,
+      update: () => {
+        slot.restart();
+        return true;
+      },
+    }).start();
+    slot._tick(1);
+    expect(slot.running).toBe(true);
+    expect(slot.elapsed).toBe(0);
+  });
+
   it("calls cleanup on cancel", () => {
     const cleanup = vi.fn();
     const slot = new ProcessSlot({ duration: 100, cleanup });
@@ -223,6 +267,27 @@ describe("ProcessSlot", () => {
     slot._tick(16);
     expect(slot.completed).toBe(true);
   });
+
+  it.each([0.75, 1, 1.25])(
+    "keeps looping when update returns true at %s seconds",
+    (dt) => {
+      const onComplete = vi.fn();
+      const cleanup = vi.fn();
+      const slot = new ProcessSlot({
+        duration: 1,
+        loop: true,
+        update: () => true,
+        onComplete,
+        cleanup,
+      }).start();
+
+      slot._tick(dt);
+      expect(slot.running).toBe(true);
+      expect(slot.elapsed).toBe(dt > 1 ? dt - 1 : 0);
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(cleanup).not.toHaveBeenCalled();
+    },
+  );
 
   it("loop resets elapsed on completion", () => {
     const update = vi.fn();
