@@ -3515,31 +3515,4 @@ export class InputManager {
   _advanceTime(dtMs: number): void {
     this.elapsedMs += dtMs;
   }
-
-  // -- Internal: sync-path aliases (back-compat with pre-0.5.x test callers) --
-
-  /** @internal Sync alias — see {@link _applyKeyDown}. */
-  _onKeyDown(code: string): void {
-    this._applyKeyDown(code);
-  }
-  /** @internal Sync alias — see {@link _applyKeyUp}. */
-  _onKeyUp(code: string): void {
-    this._applyKeyUp(code);
-  }
-  /** @internal Sync alias — see {@link _applyPointerMove}. */
-  _onPointerMove(info: PointerEventInfo): void {
-    this._applyPointerMove(info);
-  }
-  /** @internal Sync alias — see {@link _applyPointerDown}. */
-  _onPointerDown(info: PointerEventInfo): void {
-    this._applyPointerDown(info);
-  }
-  /** @internal Sync alias — see {@link _applyPointerUp}. */
-  _onPointerUp(info: PointerEventInfo): void {
-    this._applyPointerUp(info);
-  }
-  /** @internal Sync alias — see {@link _applyPointerCancel}. */
-  _onPointerCancel(id: number): void {
-    this._applyPointerCancel(id);
-  }
 }
