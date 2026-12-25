@@ -13,7 +13,7 @@ function makeScene(
   tree: SceneRenderTree | undefined,
 ): Scene {
   return {
-    _resolveScoped: <T>(key: { id: string }): T | undefined => {
+    tryResolveScoped: <T>(key: { id: string }): T | undefined => {
       if (key === (FloatingOverlayKey as unknown as { id: string }))
         return overlay as unknown as T;
       if (key === (SceneRenderTreeKey as unknown as { id: string }))

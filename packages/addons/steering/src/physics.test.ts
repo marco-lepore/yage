@@ -145,7 +145,7 @@ describe("avoidColliders", () => {
 // on getBody() returning undefined, so two methods suffice.
 function physicsEntity(type: BodyType) {
   const { entity, scene } = createMockEntity("steering-host");
-  scene._registerScoped(PhysicsWorldKey, {
+  scene.registerScoped(PhysicsWorldKey, {
     createBody: () => 1,
     getBody: () => undefined,
   } as unknown as PhysicsWorld);

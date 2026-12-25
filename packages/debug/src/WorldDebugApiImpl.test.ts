@@ -39,7 +39,7 @@ async function setup(cap = 8) {
   const registry = new DebugRegistryImpl();
   registry.enabled = true;
   const provider = {
-    getTree: (scene: Scene) => scene._resolveScoped(SceneRenderTreeKey),
+    getTree: (scene: Scene) => scene.tryResolveScoped(SceneRenderTreeKey),
   } as SceneRenderTreeProvider;
   const api = new WorldDebugApiImpl(
     pool,
@@ -50,7 +50,7 @@ async function setup(cap = 8) {
   );
   engine.registerSceneHooks({
     beforeEnter: (scene) =>
-      scene._registerScoped(SceneRenderTreeKey, {
+      scene.registerScoped(SceneRenderTreeKey, {
         root: new Container(),
       } as SceneRenderTree),
     afterExit: (scene) => api.releaseScene(scene),
@@ -136,7 +136,7 @@ describe("scene debug targets", () => {
 
   it("skips hidden scenes before reading vector providers and defaults to the top visible camera", async () => {
     const { engine, api, registry, bottom } = await setup();
-    bottom._resolveScoped(SceneRenderTreeKey)!.root.visible = false;
+    bottom.tryResolveScoped(SceneRenderTreeKey)!.root.visible = false;
     api.prepareFrame();
     const entity = bottom.spawn("hidden");
     entity.add(new Transform());

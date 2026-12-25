@@ -29,7 +29,7 @@ export class DebugScene extends Scene {
   onTearDown?: () => void;
 
   onEnter(): void {
-    const tree = this._resolveScoped(SceneRenderTreeKey);
+    const tree = this.tryResolveScoped(SceneRenderTreeKey);
     if (!tree) {
       // Shouldn't happen — DebugPlugin declares `renderer` as a dependency
       // so the renderer's `beforeEnter` hook should have materialized a

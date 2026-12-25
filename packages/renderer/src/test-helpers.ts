@@ -361,7 +361,7 @@ export function createRendererTestContext(options?: {
   ctx.register(SceneRenderTreeProviderKey, provider);
 
   const tree = provider.createForScene(scene);
-  scene._registerScoped(SceneRenderTreeKey, tree);
+  scene.registerScoped(SceneRenderTreeKey, tree);
   const layerManager = provider.managerFor(scene)!;
   const root = provider.rootFor(scene)!;
 

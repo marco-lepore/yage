@@ -23,7 +23,7 @@ describe("portrait mirroring", () => {
     const provider = new SceneRenderTreeProviderImpl(
       new GraphicsComponent().renderObject,
     );
-    scene._registerScoped(SceneRenderTreeKey, provider.createForScene(scene));
+    scene.registerScoped(SceneRenderTreeKey, provider.createForScene(scene));
     const layout = new BoxLayout({
       ...defaultDialogueTheme(),
       padding: 10,
@@ -62,7 +62,7 @@ describe("portrait mirroring", () => {
     const provider = new SceneRenderTreeProviderImpl(
       new GraphicsComponent().renderObject,
     );
-    scene._registerScoped(SceneRenderTreeKey, provider.createForScene(scene));
+    scene.registerScoped(SceneRenderTreeKey, provider.createForScene(scene));
     const presenter = new PortraitPresenter({
       layer: "portraits",
       leftX: 20,
@@ -105,7 +105,7 @@ describe("portrait mirroring", () => {
     const provider = new SceneRenderTreeProviderImpl(
       new GraphicsComponent().renderObject,
     );
-    scene._registerScoped(SceneRenderTreeKey, provider.createForScene(scene));
+    scene.registerScoped(SceneRenderTreeKey, provider.createForScene(scene));
     const layout = new BoxLayout({ ...defaultDialogueTheme(), choiceGap: 6 });
     layout.setViewport(800, 450);
     const presenter = new InBoxAvatarPresenter(layout, {

@@ -38,7 +38,7 @@ function makeScene(): Scene {
     registerScoped: <T>(key: ServiceKey<T>, value: T) => {
       scoped.set(key.id, value);
     },
-    _resolveScoped: <T>(key: ServiceKey<T>): T | undefined =>
+    tryResolveScoped: <T>(key: ServiceKey<T>): T | undefined =>
       scoped.get(key.id) as T | undefined,
   } as unknown as Scene;
 }
@@ -126,18 +126,20 @@ describe("UIPlugin focus stacks", () => {
     hooks.beforeEnter?.(first);
     hooks.beforeEnter?.(second);
 
-    expect(first._resolveScoped(UIFocusStackKey)).toBeInstanceOf(UIFocusStack);
-    expect(first._resolveScoped(UIFocusStackKey)).not.toBe(
-      second._resolveScoped(UIFocusStackKey),
+    expect(first.tryResolveScoped(UIFocusStackKey)).toBeInstanceOf(
+      UIFocusStack,
     );
-    expect(makeScene()._resolveScoped(UIFocusStackKey)).toBeUndefined();
+    expect(first.tryResolveScoped(UIFocusStackKey)).not.toBe(
+      second.tryResolveScoped(UIFocusStackKey),
+    );
+    expect(makeScene().tryResolveScoped(UIFocusStackKey)).toBeUndefined();
   });
 
   it("destroys the stack when the scene exits", async () => {
     const hooks = await installed();
     const scene = makeScene();
     hooks.beforeEnter?.(scene);
-    const stack = scene._resolveScoped(UIFocusStackKey)!;
+    const stack = scene.tryResolveScoped(UIFocusStackKey)!;
     const container = new MockContainer();
     stack._register(
       new UIFocusScope(
@@ -166,7 +168,7 @@ describe("UIPlugin floating overlays", () => {
     const hooks = await installed(events);
     const scene = makeScene();
     hooks.beforeEnter?.(scene);
-    const overlay = scene._resolveScoped(FloatingOverlayKey)!;
+    const overlay = scene.tryResolveScoped(FloatingOverlayKey)!;
     const fontsLoaded = vi.spyOn(overlay, "_fontsLoaded");
 
     // Whether or not the scene is active or paused: no system is involved.

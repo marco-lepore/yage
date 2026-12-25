@@ -68,7 +68,7 @@ function createRenderedHost() {
       throw new Error("createTexture is not used by this test");
     },
   };
-  setup.scene._registerScoped(SceneRenderTreeKey, tree);
+  setup.scene.registerScoped(SceneRenderTreeKey, tree);
   setup.entity.add(new Transform({ position: { x: 100, y: 80 } }));
   registerTexture(SOURCE_TEXTURE, Texture.EMPTY);
   const visual = setup.entity.add(

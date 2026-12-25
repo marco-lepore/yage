@@ -168,7 +168,7 @@ describe("Component", () => {
 
       const c = new UseComponent();
       c.entity = {
-        tryScene: { context: ctx, _resolveScoped: () => undefined },
+        tryScene: { context: ctx, tryResolveScoped: () => undefined },
       } as never;
       return { c, logger };
     }
@@ -201,7 +201,7 @@ describe("Component", () => {
       c.entity = {
         tryScene: {
           context: ctx,
-          _resolveScoped: (k: ServiceKey<unknown>) =>
+          tryResolveScoped: (k: ServiceKey<unknown>) =>
             k.id === "svc" ? "scene-value" : undefined,
         },
       } as never;
@@ -224,7 +224,7 @@ describe("Component", () => {
       c.entity = {
         tryScene: {
           context: ctx,
-          _resolveScoped: () => undefined,
+          tryResolveScoped: () => undefined,
         },
       } as never;
 
@@ -248,7 +248,7 @@ describe("Component", () => {
       c.entity = {
         tryScene: {
           context: ctx,
-          _resolveScoped: (k: ServiceKey<unknown>) =>
+          tryResolveScoped: (k: ServiceKey<unknown>) =>
             k.id === "late-scoped" ? state.scoped : undefined,
         },
       } as never;
@@ -298,7 +298,7 @@ describe("Component", () => {
       c.entity = {
         tryScene: {
           context: ctx,
-          _resolveScoped: () => undefined,
+          tryResolveScoped: () => undefined,
         },
       } as never;
 

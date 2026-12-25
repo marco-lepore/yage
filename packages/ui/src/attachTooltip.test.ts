@@ -198,7 +198,7 @@ function makeAnchor(): UIElement & { readonly updateCalls: number } {
   } as unknown as UIElement & { readonly updateCalls: number };
 }
 
-// A scene-like object exposing only `_resolveScoped`, returning a real
+// A scene-like object exposing only `tryResolveScoped`, returning a real
 // overlay already attached to a layer with a `toLocal`.
 function makeScene(overlay: FloatingOverlay | undefined) {
   const layer = new mocks.MockContainer();
@@ -209,7 +209,7 @@ function makeScene(overlay: FloatingOverlay | undefined) {
   }
   return {
     scene: {
-      _resolveScoped: <T>(key: { id: string }): T | undefined =>
+      tryResolveScoped: <T>(key: { id: string }): T | undefined =>
         key === (FloatingOverlayKey as unknown as { id: string })
           ? (overlay as unknown as T)
           : undefined,

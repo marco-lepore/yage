@@ -84,7 +84,7 @@ export function attachTooltip(
   scene: Scene,
   opts: AttachTooltipOptions,
 ): TooltipHandle {
-  const overlay = scene._resolveScoped(FloatingOverlayKey);
+  const overlay = scene.tryResolveScoped(FloatingOverlayKey);
   if (!(overlay instanceof FloatingOverlay)) {
     throw new Error(
       "attachTooltip: no FloatingOverlay in scene. Register UIPlugin so " +

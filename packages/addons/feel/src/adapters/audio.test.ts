@@ -19,7 +19,7 @@ describe("feelSound", () => {
       const sound = createSoundHandle();
       const onEnd = vi.fn();
       const play = vi.fn(() => sound.handle);
-      scene._registerScoped(AudioManagerKey, {
+      scene.registerScoped(AudioManagerKey, {
         play,
       } as unknown as AudioManager);
       const feel = entity.add(
@@ -48,7 +48,7 @@ describe("feelSound", () => {
   it("retains a shared request with sound lifetime after owner destruction", () => {
     const { entity, scene } = createMockEntity();
     const request = createSoundRequest();
-    scene._registerScoped(AudioManagerKey, {
+    scene.registerScoped(AudioManagerKey, {
       requestOnce: () => request.handle,
     } as unknown as AudioManager);
     entity
@@ -71,7 +71,7 @@ describe("feelSound", () => {
     const { entity, scene } = createMockEntity();
     const sound = createSoundHandle();
     const fadeTo = vi.fn();
-    scene._registerScoped(AudioManagerKey, {
+    scene.registerScoped(AudioManagerKey, {
       play: () => Object.assign(sound.handle, { fadeTo }),
     } as unknown as AudioManager);
     const feel = entity.add(
@@ -92,7 +92,7 @@ describe("feelSound", () => {
   it("passes the fade to shared request ownership", () => {
     const { entity, scene } = createMockEntity();
     const request = createSoundRequest();
-    scene._registerScoped(AudioManagerKey, {
+    scene.registerScoped(AudioManagerKey, {
       requestOnce: () => request.handle,
     } as unknown as AudioManager);
     const feel = entity.add(
@@ -107,11 +107,11 @@ describe("feelSound", () => {
   it("chooses aliases from the scene generator for every play", () => {
     const { entity, scene } = createMockEntity();
     const seed = 851;
-    scene._registerScoped(RandomKey, createRandomService(seed));
+    scene.registerScoped(RandomKey, createRandomService(seed));
     const expected = createRandomService(seed);
     const aliases = ["hurt-1", "hurt-2", "hurt-3"] as const;
     const requestOnce = vi.fn(() => createSoundRequest().handle);
-    scene._registerScoped(AudioManagerKey, {
+    scene.registerScoped(AudioManagerKey, {
       requestOnce,
     } as unknown as AudioManager);
     const feel = entity.add(
@@ -164,7 +164,7 @@ describe("feelSound", () => {
     const manager = {
       play: vi.fn(() => sound.handle),
     } as unknown as AudioManager;
-    scene._registerScoped(AudioManagerKey, manager);
+    scene.registerScoped(AudioManagerKey, manager);
     const feel = entity.add(
       new Feel({ sound: feelSound({ alias: "impact" }) }),
     );
@@ -188,7 +188,7 @@ describe("feelSound", () => {
         .mockReturnValueOnce(first.handle)
         .mockReturnValueOnce(second.handle),
     } as unknown as AudioManager;
-    scene._registerScoped(AudioManagerKey, manager);
+    scene.registerScoped(AudioManagerKey, manager);
     const feel = entity.add(
       new Feel({
         sound: { overlap: "allow", effect: feelSound({ alias: "impact" }) },
@@ -214,7 +214,7 @@ describe("feelSound", () => {
         .mockReturnValueOnce(firstRequest.handle)
         .mockReturnValueOnce(secondRequest.handle),
     } as unknown as AudioManager;
-    scene._registerScoped(AudioManagerKey, manager);
+    scene.registerScoped(AudioManagerKey, manager);
     const feel = entity.add(
       new Feel({
         sound: {

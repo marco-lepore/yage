@@ -679,7 +679,7 @@ describe("UILayoutSystem", () => {
 
     it("positioning: 'anchor' on a world-space layer still resolves against the viewport (explicit opt-out)", () => {
       const { scene } = setup();
-      const tree = scene._resolveScoped(SceneRenderTreeKey)!;
+      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
       tree.ensureLayer({ name: "world-ui", order: 500 });
       const entity = spawnEntityInScene(scene);
       const panel = entity.add(

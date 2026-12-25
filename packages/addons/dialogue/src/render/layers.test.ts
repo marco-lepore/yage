@@ -21,7 +21,7 @@ describe("dialogue presenter layers", () => {
     const provider = new SceneRenderTreeProviderImpl(root.renderObject);
     const tree = provider.createForScene(scene);
     const ensureLayer = vi.spyOn(tree, "ensureLayer");
-    scene._registerScoped(SceneRenderTreeKey, tree);
+    scene.registerScoped(SceneRenderTreeKey, tree);
     const theme = {
       ...defaultDialogueTheme(),
       layerFrame: "my-frame",
@@ -100,7 +100,7 @@ describe("configured dialogue layer orders", () => {
         new GraphicsComponent().renderObject,
       );
       const tree = provider.createForScene(scene);
-      scene._registerScoped(SceneRenderTreeKey, tree);
+      scene.registerScoped(SceneRenderTreeKey, tree);
       tree.ensureLayer({ name: "portrait", order: 1095, space: "screen" });
       const ensureLayer = vi.spyOn(tree, "ensureLayer");
       const theme = {

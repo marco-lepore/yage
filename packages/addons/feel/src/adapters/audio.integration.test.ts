@@ -60,7 +60,7 @@ function setupAudio() {
   } as unknown as AudioBuffer;
   registerSound("confirm", buffer);
   registerSound("reel", buffer);
-  scene._registerScoped(AudioManagerKey, manager);
+  scene.registerScoped(AudioManagerKey, manager);
   const clock = {
     advance(dt: number): void {
       context.currentTime += dt;

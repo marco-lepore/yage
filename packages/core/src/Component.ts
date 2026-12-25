@@ -118,7 +118,7 @@ export abstract class Component {
 
   /**
    * Resolve a service by key, cached after first lookup. Scene-scoped values
-   * (registered via `scene._registerScoped`) take precedence over engine
+   * (registered via `scene.registerScoped`) take precedence over engine
    * scope. A key declared with `scope: "scene"` that falls back to engine
    * scope emits a one-shot dev warning — almost always signals a missed
    * `beforeEnter` hook.
@@ -141,7 +141,7 @@ export abstract class Component {
     if (cached !== undefined) return cached as T;
 
     const scene = this.entity.tryScene;
-    const scoped = scene?._resolveScoped(key);
+    const scoped = scene?.tryResolveScoped(key);
     if (scoped !== undefined) {
       this._serviceCache.set(key.id, scoped);
       return scoped;

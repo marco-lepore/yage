@@ -387,7 +387,7 @@ describe("UISurface", () => {
   describe("onAdd / onDestroy", () => {
     it("onAdd adds container to the auto-provisioned 'ui' layer", () => {
       const { scene } = createUITestContext();
-      const tree = scene._resolveScoped(SceneRenderTreeKey)!;
+      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
       const entity = spawnEntityInScene(scene);
       entity.add(new UISurface());
 
@@ -403,7 +403,7 @@ describe("UISurface", () => {
       const { scene } = createUITestContext();
       const entity = spawnEntityInScene(scene);
       const panel = entity.add(new UISurface());
-      const tree = scene._resolveScoped(SceneRenderTreeKey)!;
+      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
       const uiLayer = tree.tryGet("ui");
       const container = (
         uiLayer as unknown as { container: { children: unknown[] } }
@@ -416,7 +416,7 @@ describe("UISurface", () => {
 
     it("auto-provisioned 'ui' layer is screen-space", () => {
       const { scene } = createUITestContext();
-      const tree = scene._resolveScoped(SceneRenderTreeKey)!;
+      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
       const entity = spawnEntityInScene(scene);
       entity.add(new UISurface());
       const uiLayer = tree.get("ui");
@@ -425,7 +425,7 @@ describe("UISurface", () => {
 
     it("normalizes existing screen-space UI layers to static event mode", () => {
       const { scene } = createUITestContext();
-      const tree = scene._resolveScoped(SceneRenderTreeKey)!;
+      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
       tree.ensureLayer({ name: "ui", order: 1000 }, { space: "screen" });
       const entity = spawnEntityInScene(scene);
 
@@ -436,7 +436,7 @@ describe("UISurface", () => {
 
     it("renders into a pre-declared world-space layer", () => {
       const { scene } = createUITestContext();
-      const tree = scene._resolveScoped(SceneRenderTreeKey)!;
+      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
       // Declared on Scene.layers with no `space` override — defaults to
       // "world", meaning cameras transform the layer.
       tree.ensureLayer({ name: "world-ui", order: 500 });

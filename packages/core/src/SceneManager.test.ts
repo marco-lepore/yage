@@ -729,10 +729,10 @@ describe("SceneManager", () => {
       let sawScoped: string | undefined;
       hooks.register({
         beforeEnter: (s) => {
-          s._registerScoped(key, "hello");
+          s.registerScoped(key, "hello");
         },
         afterExit: (s) => {
-          sawScoped = s._resolveScoped(key);
+          sawScoped = s.tryResolveScoped(key);
         },
       });
       const scene = new GameScene("g");
@@ -741,7 +741,7 @@ describe("SceneManager", () => {
       // afterExit hook should have seen the scoped value still present.
       expect(sawScoped).toBe("hello");
       // After pop, the map is cleared.
-      expect(scene._resolveScoped(key)).toBeUndefined();
+      expect(scene.tryResolveScoped(key)).toBeUndefined();
     });
 
     it("public registerScoped auto-clears on scene exit", async () => {
@@ -750,9 +750,9 @@ describe("SceneManager", () => {
       const scene = new GameScene("g");
       await manager.push(scene);
       scene.registerScoped(key, "world");
-      expect(scene._resolveScoped(key)).toBe("world");
+      expect(scene.tryResolveScoped(key)).toBe("world");
       await manager.pop();
-      expect(scene._resolveScoped(key)).toBeUndefined();
+      expect(scene.tryResolveScoped(key)).toBeUndefined();
     });
 
     it("_mountDetached runs hooks + onEnter without mutating the stack", async () => {

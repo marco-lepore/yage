@@ -1931,7 +1931,7 @@ export class Inspector {
   }
 
   private sceneToWorldSnapshot(scene: Scene): WorldSceneSnapshot {
-    const random = scene._resolveScoped(RandomKey);
+    const random = scene.tryResolveScoped(RandomKey);
     const time = scene.tryResolveScoped(SceneTimeKey);
     const physicsManager = this.engine.context.tryResolve(
       PhysicsWorldManagerRuntimeKey,

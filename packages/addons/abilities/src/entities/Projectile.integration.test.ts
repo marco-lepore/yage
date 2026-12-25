@@ -14,7 +14,7 @@ describe("Projectile with real physics", () => {
   it("lands a solid gravity-driven projectile on a one-way platform", () => {
     const { scene } = createMockScene();
     const world = new PhysicsWorld();
-    scene._registerScoped(PhysicsWorldKey, world);
+    scene.registerScoped(PhysicsWorldKey, world);
     const platform = scene.spawn("platform");
     platform.add(new Transform({ position: new Vec2(0, 300) }));
     platform.add(new RigidBodyComponent({ type: "static" }));

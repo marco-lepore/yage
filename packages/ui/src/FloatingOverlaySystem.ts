@@ -28,9 +28,9 @@ export class FloatingOverlaySystem extends System {
   update(): void {
     const viewport = this.context.resolve(RendererKey).virtualSize;
     for (const scene of this.sceneManager.activeScenes) {
-      const overlay = scene._resolveScoped(FloatingOverlayKey);
+      const overlay = scene.tryResolveScoped(FloatingOverlayKey);
       if (!overlay) continue;
-      const tree = scene._resolveScoped(SceneRenderTreeKey);
+      const tree = scene.tryResolveScoped(SceneRenderTreeKey);
       if (tree) overlay.attach(tree);
       overlay.update(viewport);
     }
