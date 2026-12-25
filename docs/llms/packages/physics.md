@@ -349,6 +349,8 @@ Events:
 
 A `sensor: true` collider fires only `onTrigger`; a solid collider fires only `onCollision`. Register the wrong one and it never fires — dev builds log a warning when you add the handler.
 
+Each collision or trigger belongs to the two entities that started it. Destroying either entity or returning it to a pool skips the remaining handlers for that pair on both sides. A reused entity never receives the previous contact's stop or exit.
+
 Events are collected after every physics step and delivered after that step, so a scene running above `timeScale` 1 receives every transition, in order, each with its own step's contact data. Handlers run with dynamic bodies' Transforms synced to the step that produced the contact; a kinematic body's Transform keeps the pose the game wrote, and `rb.position` reads where the body is at that step. A handler's `setVelocity` or `destroy` takes effect before the next step of the same tick.
 
 ```ts yage-context="entity,scene" yage-group="collider"

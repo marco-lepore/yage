@@ -1240,6 +1240,8 @@ describe("PhysicsWorld", () => {
     it("leaves contactImpulse undefined on ended collisions", () => {
       const pw = new PhysicsWorld();
       const { comp1, collider1, collider2 } = createCollisionPair(pw);
+      queueCollision(pw, collider2, collider1, true);
+      pw.processCollisionEvents();
       const events: CollisionEvent[] = [];
       comp1.onCollision((e) => events.push(e));
       const world = (
@@ -1513,6 +1515,8 @@ describe("PhysicsWorld", () => {
         { x: 0, y: 0, dist: -0.1 },
       ]);
       world.narrowPhase._setPair(col1, col2, manifold, false);
+      queueCollision(pw, col1, col2, true);
+      pw.processCollisionEvents();
       const contactPairSpy = vi.spyOn(world.narrowPhase, "contactPair");
 
       const events1: CollisionEvent[] = [];

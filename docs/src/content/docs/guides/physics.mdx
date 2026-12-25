@@ -315,6 +315,11 @@ A `sensor: true` collider fires only `onTrigger`; a solid collider fires only
 `onCollision`. Register the wrong handler and nothing fires — dev builds log a
 warning when you add it.
 
+If a handler destroys either entity or returns it to a pool, the remaining
+handlers for that contact are skipped on both sides. For example, a bullet
+reused immediately after a hit won't receive the old collision's stop event.
+The same rule applies to trigger exits.
+
 Events are collected after every physics step and delivered after that step.
 A scene running above `timeScale` 1 steps more than once per tick and receives
 every transition, in order, each with its own step's contact data. Handlers

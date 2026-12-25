@@ -13,6 +13,8 @@ import type {
   ColliderContact,
   ColliderPartConfig,
   ColliderShape,
+  CollisionEvent,
+  TriggerEvent,
   BodyType,
   RaycastHit,
   JointConfig,
@@ -74,10 +76,14 @@ interface CollisionSide {
   readonly life: number;
 }
 
-/** A drained collision, captured before any handler runs. */
-interface CollisionPair {
+/** The two participants at the start of a contact or sensor overlap. */
+interface CollisionSides {
   readonly first: CollisionSide;
   readonly second: CollisionSide;
+}
+
+/** A drained collision, captured before any handler runs. */
+interface CollisionPair extends CollisionSides {
   readonly started: boolean;
   readonly contact: ContactData | undefined;
 }
@@ -177,12 +183,8 @@ export class PhysicsWorld {
   };
   /** Pairs collected by `step()` and not yet delivered. */
   private _pendingPairs: CollisionPair[] = [];
-  /**
-   * Sides of colliders `_replaceCollider` removed since the last step, so
-   * the `stop` Rapier queues for their pairs at that step still resolves
-   * to the component that owned them.
-   */
-  private readonly _retiredColliders = new Map<number, CollisionSide>();
+  /** A stop belongs to the two lives that started the pair, even after pool reuse. */
+  private readonly _activeContacts = new Map<string, CollisionSides>();
 
   constructor(config?: PhysicsConfig) {
     assertPixelsPerMeter("PhysicsWorld", config?.pixelsPerMeter);
@@ -289,9 +291,6 @@ export class PhysicsWorld {
     // full window (a one-timestep request covers exactly one step).
     this._elapsed += dt;
     this._collectCollisionEvents();
-    // A removed collider's pairs end at the step after the removal, so
-    // that step's drain is the last one that can name it.
-    this._retiredColliders.clear();
   }
 
   /**
@@ -429,12 +428,9 @@ export class PhysicsWorld {
    *
    * Collecting and dispatching are separate passes. A handler can retire an
    * entity, and a pooled one goes straight back out of its pool as something
-   * else, so both sides of every pair are captured with the life they were
-   * queued for before any handler runs. Each side is re-checked immediately
-   * before its own callback: the first handler can retire the second side's
-   * receiver. A pair naming a life that has ended, or a collider that was
-   * removed mid-drain, is dropped rather than delivered against the changed
-   * state.
+   * else. Both sides are captured at the start of the contact and checked
+   * again before each handler. Retiring either life or removing either
+   * collider stops delivery of that pair, including its eventual stop.
    */
   processCollisionEvents(): void {
     // After a step Rapier's queue is already empty. This collect keeps a
@@ -458,9 +454,9 @@ export class PhysicsWorld {
    */
   private _collectCollisionEvents(): void {
     this.eventQueue.drainCollisionEvents((handle1, handle2, started) => {
-      const first = this._resolveSide(handle1);
-      const second = this._resolveSide(handle2);
-      if (!first || !second) return;
+      const sides = this._contactSides(handle1, handle2, started);
+      if (!sides) return;
+      const { first, second } = sides;
       const comp1 = first.collider;
       const comp2 = second.collider;
 
@@ -487,25 +483,41 @@ export class PhysicsWorld {
   }
 
   /**
-   * The side a queued handle names: a registered collider, or one
-   * `_replaceCollider` retired since the last step, whose closing `stop`
-   * still belongs to the component now living under a new handle.
+   * Rapier keeps the same collider handles across pool reuse and can report
+   * the two handles in either order. Match stops to the original participants,
+   * preserving Rapier's delivery order. Keep only the sides between steps so
+   * contact geometry lives just until the start event is delivered.
    */
+  private _contactSides(
+    handle1: number,
+    handle2: number,
+    started: boolean,
+  ): CollisionSides | undefined {
+    const key =
+      handle1 < handle2
+        ? colliderPairKey(handle1, handle2)
+        : colliderPairKey(handle2, handle1);
+    if (started) {
+      const first = this._resolveSide(handle1);
+      const second = this._resolveSide(handle2);
+      if (!first || !second) return undefined;
+      const sides = { first, second };
+      this._activeContacts.set(key, sides);
+      return sides;
+    }
+
+    const sides = this._activeContacts.get(key);
+    this._activeContacts.delete(key);
+    if (!sides || sides.first.handle === handle1) return sides;
+    return { first: sides.second, second: sides.first };
+  }
+
   private _resolveSide(handle: number): CollisionSide | undefined {
     const collider = this._colliderComponents.get(handle);
     const entity = this.colliderMap.get(handle);
-    if (collider && entity) {
-      const shapeIndex = this._colliderShapeIndices.get(handle);
-      if (shapeIndex === undefined) return undefined;
-      return {
-        handle,
-        shapeIndex,
-        entity,
-        collider,
-        life: entity.generation,
-      };
-    }
-    return this._retiredColliders.get(handle);
+    const shapeIndex = this._colliderShapeIndices.get(handle);
+    if (!collider || !entity || shapeIndex === undefined) return undefined;
+    return { handle, shapeIndex, entity, collider, life: entity.generation };
   }
 
   /**
@@ -536,21 +548,24 @@ export class PhysicsWorld {
     other: CollisionSide,
     flipNormal: boolean,
   ): void {
-    if (!this._sideStillLive(self) || !this._sideStillLive(other)) return;
+    const pairIsLive = () =>
+      this._sideStillLive(self) && this._sideStillLive(other);
+    if (!pairIsLive()) return;
 
     if (self.collider.config.sensor) {
-      self.collider._dispatchTrigger({
+      const event: TriggerEvent = {
         other: other.entity,
         otherCollider: other.collider,
         selfShapeIndex: self.shapeIndex,
         otherShapeIndex: other.shapeIndex,
         entered: pair.started,
-      });
+      };
+      self.collider._dispatchTrigger(event, pairIsLive);
       return;
     }
 
     const contact = pair.contact;
-    self.collider._dispatchCollision({
+    const event: CollisionEvent = {
       other: other.entity,
       otherCollider: other.collider,
       selfShapeIndex: self.shapeIndex,
@@ -569,7 +584,8 @@ export class PhysicsWorld {
               : contact.impulseVector,
           }
         : {}),
-    });
+    };
+    self.collider._dispatchCollision(event, pairIsLive);
   }
 
   /**
@@ -1043,8 +1059,8 @@ export class PhysicsWorld {
    * handle. Rapier applies a sensor-flag change only to pairs formed after
    * it — an awake body's existing pairs keep their old kind — so a flip has
    * to be a new collider. Its current pairs end with a `stop` at the next
-   * step, which `_resolveSide` still routes to `component` through the
-   * retired handle, and re-form in the new kind.
+   * step. The stored contact sides still route it to this component.
+   * New pairs form with the new kind.
    *
    * The handle changes, so nothing outside this class may cache one; the
    * component's ordered handle list is the only place it lives.
@@ -1059,13 +1075,6 @@ export class PhysicsWorld {
     enabled: boolean,
   ): number {
     const mass = this.world.getCollider(handle).mass();
-    this._retiredColliders.set(handle, {
-      handle,
-      shapeIndex,
-      entity,
-      collider: component,
-      life: entity.generation,
-    });
     this.removeCollider(handle);
     const newHandle = this.createCollider(
       entity,
@@ -1744,7 +1753,7 @@ export class PhysicsWorld {
     this._colliderBody.clear();
     this._preStepStates.clear();
     this._pendingPairs = [];
-    this._retiredColliders.clear();
+    this._activeContacts.clear();
   }
 
   // ---- Internal helpers ----
