@@ -240,26 +240,27 @@ async function reload(assets: AssetManager, map: AssetHandle<unknown>) {
 }
 ```
 
-The last release removes the cache entry immediately. Loading the same handle
-again waits for any asynchronous cleanup, even when the caller did not await
+The last release removes the cache entry immediately unless another
+`loadAll` still needs the handle. Loading a released handle again waits
+for any asynchronous cleanup, even when the caller did not await
 `unload`. A custom loader may return a promise from `unload(path, asset)`;
 that promise must cover all resources it releases. Failed cleanup rejects and
 prevents another load of that path in the same asset manager.
 
 ### Reference counting
 
-Loads are counted per handle. Every handle passed to `loadAll` adds one
-reference once that call resolves, and `unload(handle)` removes one — the
-asset is freed only when the count reaches zero. So two scenes preloading
-the same texture each hold a reference, and the first scene's `onExit`
-unload leaves it standing for the second. `clear()` ignores the counts and
-frees everything.
+Each successful `loadAll` takes one reference per distinct handle.
+`unload(handle)` releases one reference. If a second scene is still loading
+its manifest, its shared assets stay available even when the first scene
+releases them. If that load fails, the deferred release takes effect.
 
-A `loadAll` that rejects takes no references at all. Its already-loaded
-siblings stay cached and uncounted, so a retry counts each of them once and
-one `unload` per handle still frees them. An asset whose loader loads others,
-such as a Tiled map and its tileset images, holds them for as long as it is
-cached; freeing the map entry releases them.
+A failed call takes no references. Newly loaded siblings stay cached and
+uncounted for a retry. An asset whose loader loads others, such as a Tiled
+map and its tileset images, holds them for as long as it is cached.
+
+`clear()` frees cached assets regardless of ownership. A pending `loadAll`
+rejects if the cache is cleared before it finishes. If you clear the cache
+after `scenes.preload(scene)`, pushing that scene loads the manifest again.
 
 Never `unload` the handles of a `loadAll` call that rejected. `unload` frees
 an uncounted entry outright, so cleaning up a failed manifest handle by handle

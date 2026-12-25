@@ -156,6 +156,52 @@ describe("Scene preload integration", () => {
     expect(am.has(FakeAsset)).toBe(false);
   });
 
+  it("loads a cleared prefetch again on push", async () => {
+    const { manager, am } = setup();
+    const scene = new PreloadScene();
+    await manager.preload(scene);
+    await am.clear();
+    await manager.push(scene);
+    expect(am.get(FakeAsset)).toBe("loaded:test.dat");
+    am.unload(FakeAsset);
+    expect(am.has(FakeAsset)).toBe(false);
+  });
+
+  it("keeps a fresh prefetch independent of an earlier load that clear invalidated", async () => {
+    const { manager, am } = setup();
+    const scene = new PreloadScene();
+    const gate = Promise.withResolvers<string>();
+    const load = vi.fn(async () => "fresh").mockReturnValueOnce(gate.promise);
+    const unload = vi.fn();
+    am.registerLoader("fake", { load, unload });
+    const old = manager.preload(scene);
+    await am.clear();
+    const fresh = manager.preload(scene);
+    gate.resolve("discarded");
+    await expect(old).rejects.toThrow("clear");
+    await fresh;
+    expect(unload).toHaveBeenCalledExactlyOnceWith(FakeAsset.path, "discarded");
+    expect(load).toHaveBeenCalledTimes(2);
+    await manager.push(scene);
+    expect(am.get(FakeAsset)).toBe("fresh");
+    am.unload(FakeAsset);
+    expect(am.has(FakeAsset)).toBe(false);
+  });
+
+  it("takes its own references when someone else reloaded a cleared prefetch", async () => {
+    const { manager, am } = setup();
+    const scene = new PreloadScene();
+    await manager.preload(scene);
+    await am.clear();
+    await am.loadAll([FakeAsset]);
+    await manager.preload(scene);
+    await manager.push(scene);
+    am.unload(FakeAsset);
+    expect(am.has(FakeAsset)).toBe(true);
+    am.unload(FakeAsset);
+    expect(am.has(FakeAsset)).toBe(false);
+  });
+
   it("pushing a scene whose prefetch is still running takes one reference", async () => {
     const { manager, am } = setup();
     const scene = new PreloadScene();

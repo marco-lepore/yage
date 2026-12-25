@@ -192,6 +192,122 @@ describe("AssetManager", () => {
     expect(loader.unload).toHaveBeenCalledTimes(1);
   });
 
+  it("protects cached handles while another handle in the same call loads", async () => {
+    const gate = Promise.withResolvers<string>();
+    const shared = new AssetHandle<string>("fake", "shared");
+    const slow = new AssetHandle<string>("fake", "slow");
+    const unload = vi.fn();
+    am.registerLoader("fake", {
+      load: async (path) => (path === slow.path ? gate.promise : path),
+      unload,
+    });
+    await am.loadAll([shared]);
+    const batch = am.loadAll([shared, slow, shared]);
+    am.unload(shared);
+    expect(am.has(shared)).toBe(true);
+    gate.resolve("done");
+    await batch;
+    expect(am.get(shared)).toBe("shared");
+    am.unload(shared);
+    expect(am.has(shared)).toBe(false);
+    expect(unload).toHaveBeenCalledExactlyOnceWith("shared", "shared");
+  });
+
+  it("protects a newly loaded sibling even when another batch finishes first", async () => {
+    const gate = Promise.withResolvers<string>();
+    const shared = new AssetHandle<string>("fake", "shared");
+    const slow = new AssetHandle<string>("fake", "slow");
+    am.registerLoader("fake", {
+      load: async (path) => (path === slow.path ? gate.promise : path),
+    });
+    const batch = am.loadAll([shared, slow]);
+    await am.loadAll([shared]);
+    am.unload(shared);
+    gate.resolve("done");
+    await batch;
+    expect(am.get(shared)).toBe("shared");
+    am.unload(shared);
+    expect(am.has(shared)).toBe(false);
+  });
+
+  it("finishes a deferred release only after the last pending call fails", async () => {
+    const gate = Promise.withResolvers<string>();
+    const shared = new AssetHandle<string>("fake", "shared");
+    const slow = new AssetHandle<string>("fake", "slow");
+    const unload = vi.fn(async () => {});
+    am.registerLoader("fake", {
+      load: async (path) => (path === slow.path ? gate.promise : path),
+      unload,
+    });
+    await am.loadAll([shared]);
+    const batch = am.loadAll([shared, slow]);
+    am.unload(shared);
+    await expect(
+      am.loadAll([shared, new AssetHandle("missing", "x")]),
+    ).rejects.toThrow("No loader");
+    expect(unload).not.toHaveBeenCalled();
+    gate.reject(new Error("network"));
+    await expect(batch).rejects.toThrow("network");
+    expect(unload).toHaveBeenCalledExactlyOnceWith("shared", "shared");
+    expect(am.has(shared)).toBe(false);
+  });
+
+  it("reserves cached assets before a synchronous progress callback can release them", async () => {
+    const shared = new AssetHandle<string>("fake", "shared");
+    am.registerLoader(
+      "fake",
+      fakeLoader((path) => path),
+    );
+    await am.loadAll([shared]);
+    await am.loadAll([shared], () => {
+      am.unload(shared);
+    });
+    expect(am.get(shared)).toBe("shared");
+    am.unload(shared);
+    expect(am.has(shared)).toBe(false);
+  });
+
+  it("disposes results that arrive after clear instead of re-populating the cache", async () => {
+    const handle = new AssetHandle<string>("fake", "delayed");
+    const loader = fakeLoader((path) => path);
+    am.registerLoader("fake", loader);
+    const progress = vi.fn();
+    const batch = am.loadAll([handle], progress);
+    am.clear();
+    await expect(batch).rejects.toThrow("clear");
+    expect(loader.unload).toHaveBeenCalledExactlyOnceWith("delayed", "delayed");
+    expect(am.has(handle)).toBe(false);
+    expect(progress).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it("does not start a batch cleared in the initial progress callback", async () => {
+    const handle = new AssetHandle<string>("fake", "delayed");
+    const loader = fakeLoader((path) => path);
+    am.registerLoader("fake", loader);
+    await expect(
+      am.loadAll([handle], () => {
+        am.clear();
+      }),
+    ).rejects.toThrow("clear");
+    expect(loader.load).not.toHaveBeenCalled();
+  });
+
+  it("retries after clear when the earlier loader fails", async () => {
+    const handle = new AssetHandle<string>("fake", "delayed");
+    const gate = Promise.withResolvers<string>();
+    const load = vi.fn(async () => "fresh").mockReturnValueOnce(gate.promise);
+    am.registerLoader("fake", { load });
+    const first = am.loadAll([handle]);
+    am.clear();
+    const next = am.loadAll([handle]);
+    gate.reject(new Error("network"));
+    await expect(first).rejects.toThrow("network");
+    await next;
+    expect(am.get(handle)).toBe("fresh");
+    am.unload(handle);
+    expect(am.has(handle)).toBe(false);
+  });
+
   it("counts a handle once per loadAll call, even if listed twice", async () => {
     const loader = fakeLoader((p) => `loaded:${p}`);
     am.registerLoader("texture", loader);
