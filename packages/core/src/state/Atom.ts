@@ -1,3 +1,9 @@
+/** All fallible work is done before a change is returned. */
+export interface PreparedChange {
+  apply(): void;
+  notify(): void;
+}
+
 /**
  * Atom — minimal reactive cell.
  *
@@ -7,12 +13,21 @@
 export interface Atom<T> {
   get(): T;
   set(next: T): void;
+  prepare(next: T): PreparedChange | undefined;
   subscribe(listener: (value: T) => void): () => void;
 }
 
-export function createAtom<T>(initial: T): Atom<T> {
+export function createAtom<T>(initial: T, invalidate?: () => void): Atom<T> {
   let value: T = initial;
   const listeners = new Set<(value: T) => void>();
+
+  function apply(next: T): void {
+    value = next;
+    invalidate?.();
+  }
+  function notify(): void {
+    for (const fn of listeners) fn(value);
+  }
 
   return {
     get(): T {
@@ -20,8 +35,12 @@ export function createAtom<T>(initial: T): Atom<T> {
     },
     set(next: T): void {
       if (Object.is(value, next)) return;
-      value = next;
-      for (const fn of listeners) fn(value);
+      apply(next);
+      notify();
+    },
+    prepare(next) {
+      if (Object.is(value, next)) return undefined;
+      return { apply: () => apply(next), notify };
     },
     subscribe(listener: (value: T) => void): () => void {
       listeners.add(listener);

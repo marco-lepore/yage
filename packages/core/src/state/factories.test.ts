@@ -909,7 +909,61 @@ describe("createStore (compound)", () => {
     ).toThrow(/assigned to both/);
   });
 
-  it("rolls every leaf back to its prior state when hydrate fails partway", () => {
+  it("publishes only the committed state to leaf and compound subscribers", () => {
+    const game = makeGame();
+    const before = game.serialize();
+    const seen: (typeof before)[] = [];
+    const onGold = vi.fn(() => game.serialize());
+    game.gold.subscribe(onGold);
+    game.subscribe(() => seen.push(game.serialize()));
+    const next: typeof before = {
+      ...before,
+      gold: 80,
+      day: { value: 3 },
+      settings: { volume: 0.1, lang: "fr" },
+      inventory: [["mint", 2]],
+      recipes: ["tea"],
+      shelf: {
+        items: [{ id: 1, value: { name: "Cure", quality: 4 } }],
+        nextId: 2,
+      },
+    };
+
+    game.hydrate(next);
+
+    expect(onGold).toHaveReturnedWith(next);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const state of seen) expect(state).toEqual(next);
+  });
+
+  it("leaves snapshots and subscribers untouched when a later leaf rejects", () => {
+    const game = createStore((s) => ({
+      bag: s.list<string>({ default: ["kept"], keyBy: (v) => v }),
+      score: s.counter(),
+    }));
+    const saved = game.serialize();
+    const bag = game.bag.list();
+    const changed = vi.fn();
+    game.bag.subscribe(changed);
+    game.subscribe(changed);
+
+    expect(() =>
+      game.hydrate({
+        bag: { items: [{ id: 1, value: "lost" }], nextId: 2 },
+        // @ts-expect-error Corrupt counter in a persisted document.
+        score: "bad",
+      }),
+    ).toThrow(/createCounter.hydrate/);
+
+    expect(changed).not.toHaveBeenCalled();
+    expect(game.serialize()).toBe(saved);
+    expect(game.bag.list()).toBe(bag);
+    expect(game.bag.findId("kept")).toBe(1);
+    game.score.increment();
+    expect(changed).toHaveBeenCalledOnce();
+  });
+
+  it("preserves every leaf when hydrate fails partway", () => {
     const a = createStore((s) => ({
       gold: s.counter({ default: 5 }),
       flags: s.set<string>(),
@@ -920,7 +974,7 @@ describe("createStore (compound)", () => {
     expect(() =>
       a.hydrate({
         gold: 99,
-        // @ts-expect-error — intentionally malformed shape to trigger rollback
+        // @ts-expect-error — intentionally malformed shape
         flags: "not-an-array",
       }),
     ).toThrow();

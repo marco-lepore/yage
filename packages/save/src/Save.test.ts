@@ -337,6 +337,35 @@ describe("Save — autoPersist", () => {
     stop();
   });
 
+  it("does not autosave over a rejected compound restore", async () => {
+    const adapter = memoryAdapter();
+    const save = createSave({ adapter });
+    const raw = JSON.stringify({
+      version: 1,
+      data: { score: 500, level: "old" },
+    });
+    await adapter.write("game/d", raw);
+    const write = vi.spyOn(adapter, "write");
+    const game = createStore((s) => ({
+      score: s.counter({ default: 120 }),
+      level: s.counter({ default: 5 }),
+    }));
+    const stop = save.autoPersist("game", game);
+
+    await expect(save.restore("game", game)).rejects.toThrow(
+      /createCounter.hydrate/,
+    );
+    await save.flush();
+    expect(write).not.toHaveBeenCalled();
+    expect(await adapter.read("game/d")).toBe(raw);
+    expect(game.serialize()).toEqual({ score: 120, level: 5 });
+
+    game.level.increment();
+    await save.flush();
+    expect(write).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it("compound round-trip restores every leaf", async () => {
     const save = createSave({ adapter: memoryAdapter() });
     const a = createStore((s) => ({

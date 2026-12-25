@@ -20,7 +20,7 @@
  * If your value itself is a function, wrap it: `default: () => myFn`.
  */
 
-import { createAtom, type Atom } from "./Atom.js";
+import { createAtom, type PreparedChange } from "./Atom.js";
 import { jsonCodec, setCodec, mapCodec, type Codec } from "./codecs.js";
 import {
   STATE_KIND,
@@ -46,6 +46,24 @@ function toFactory<T>(d: T | (() => T)): () => T {
   return typeof d === "function" ? (d as () => T) : () => d;
 }
 
+// A store prepares every supplied leaf before applying any changes. Standalone
+// leaves use exactly the same decoder and publish their change immediately.
+const prepareHydrate = Symbol("prepareHydrate");
+type Prepare = (raw: unknown) => PreparedChange | undefined;
+type StoreLeaf<T> = T & { [prepareHydrate]: Prepare };
+
+function hydration(prepare: Prepare) {
+  return {
+    [prepareHydrate]: prepare,
+    hydrate(raw: unknown): void {
+      const change = prepare(raw);
+      if (!change) return;
+      change.apply();
+      change.notify();
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // createValue
 // ---------------------------------------------------------------------------
@@ -60,22 +78,22 @@ export function createValue<T, TEncoded = T>(
 ): ReactiveValue<T, TEncoded> {
   const codec = opts.codec ?? (jsonCodec<T>() as unknown as Codec<T, TEncoded>);
   const makeDefault = toFactory(opts.default);
-  const atom: Atom<T> = createAtom<T>(makeDefault());
+  const atom = createAtom<T>(makeDefault());
 
-  const api: ReactiveValue<T, TEncoded> = {
+  const api: StoreLeaf<ReactiveValue<T, TEncoded>> = {
     [STATE_KIND]: "value",
     get: () => atom.get(),
     set: (next) => atom.set(next),
     subscribe: (fn) => atom.subscribe(() => fn()),
     serialize: () => ({ value: codec.encode(atom.get()) }),
-    hydrate: (raw) => {
+    ...hydration((raw) => {
       if (raw == null || typeof raw !== "object" || !("value" in raw)) {
         throw new Error(
           `createValue.hydrate: expected { value }, got ${typeof raw}`,
         );
       }
-      atom.set(codec.decode((raw as { value: unknown }).value));
-    },
+      return atom.prepare(codec.decode(raw.value));
+    }),
     reset: () => atom.set(makeDefault()),
   };
   return api;
@@ -94,7 +112,7 @@ export function createCounter(opts?: CreateCounterOptions): ReactiveCounter {
     opts?.default !== undefined ? toFactory(opts.default) : () => 0;
   const atom = createAtom<number>(makeDefault());
 
-  const api: ReactiveCounter = {
+  const api: StoreLeaf<ReactiveCounter> = {
     [STATE_KIND]: "counter",
     value: () => atom.get(),
     set: (n) => atom.set(n),
@@ -106,14 +124,14 @@ export function createCounter(opts?: CreateCounterOptions): ReactiveCounter {
     },
     subscribe: (fn) => atom.subscribe(() => fn()),
     serialize: () => atom.get(),
-    hydrate: (raw) => {
+    ...hydration((raw) => {
       if (typeof raw !== "number") {
         throw new Error(
           `createCounter.hydrate: expected number, got ${typeof raw}`,
         );
       }
-      atom.set(raw);
-    },
+      return atom.prepare(raw);
+    }),
     reset: () => atom.set(makeDefault()),
   };
   return api;
@@ -140,7 +158,7 @@ export function createRecord<T extends object, TEncoded = T>(
     for (const fn of listeners) fn();
   };
 
-  const api: ReactiveRecord<T, TEncoded> = {
+  const api: StoreLeaf<ReactiveRecord<T, TEncoded>> = {
     [STATE_KIND]: "record",
     get: () => snapshot as Readonly<T>,
     set: (partial) => {
@@ -169,11 +187,8 @@ export function createRecord<T extends object, TEncoded = T>(
       };
     },
     serialize: () => codec.encode(snapshot),
-    hydrate: (raw) => {
+    ...hydration((raw) => {
       const next = codec.decode(raw);
-      // Mirror `set()`'s change check: only notify when at least one key
-      // differs. Keeps compound `hydrate` rollback from firing spurious
-      // notifications when an untouched leaf is restored to its prior snapshot.
       let changed = false;
       for (const key of Object.keys(next) as Array<keyof T>) {
         if (!Object.is(snapshot[key], next[key])) {
@@ -187,10 +202,15 @@ export function createRecord<T extends object, TEncoded = T>(
           break;
         }
       }
-      if (!changed) return;
-      snapshot = { ...next };
-      notify();
-    },
+      if (!changed) return undefined;
+      const decoded = { ...next };
+      return {
+        apply: () => {
+          snapshot = decoded;
+        },
+        notify,
+      };
+    }),
     reset: () => {
       snapshot = { ...makeDefault() };
       notify();
@@ -216,17 +236,15 @@ export function createMap<K, V>(
       : (): Iterable<[K, V]> => [];
   const buildDefault = (): Map<K, V> => new Map<K, V>(makeDefault());
   const codec = mapCodec<K, V>();
-  const atom = createAtom<Map<K, V>>(buildDefault());
 
   // Memoise the entries snapshot so repeated reads (e.g. React renders) return
   // the same array reference between mutations.
   let entriesSnapshot: Array<[K, V]> | null = null;
-  const replace = (next: Map<K, V>): void => {
+  const atom = createAtom<Map<K, V>>(buildDefault(), () => {
     entriesSnapshot = null;
-    atom.set(next);
-  };
+  });
 
-  const api: ReactiveMap<K, V> = {
+  const api: StoreLeaf<ReactiveMap<K, V>> = {
     [STATE_KIND]: "map",
     get: (k) => atom.get().get(k),
     set: (k, v) => {
@@ -234,14 +252,14 @@ export function createMap<K, V>(
       if (current.has(k) && Object.is(current.get(k), v)) return;
       const next = new Map(current);
       next.set(k, v);
-      replace(next);
+      atom.set(next);
     },
     delete: (k) => {
       const current = atom.get();
       if (!current.has(k)) return;
       const next = new Map(current);
       next.delete(k);
-      replace(next);
+      atom.set(next);
     },
     has: (k) => atom.get().has(k),
     entries: () => {
@@ -253,12 +271,12 @@ export function createMap<K, V>(
     size: () => atom.get().size,
     clear: () => {
       if (atom.get().size === 0) return;
-      replace(new Map());
+      atom.set(new Map());
     },
     subscribe: (fn) => atom.subscribe(() => fn()),
     serialize: () => codec.encode(atom.get()),
-    hydrate: (raw) => replace(codec.decode(raw)),
-    reset: () => replace(buildDefault()),
+    ...hydration((raw) => atom.prepare(codec.decode(raw))),
+    reset: () => atom.set(buildDefault()),
   };
   return api;
 }
@@ -278,29 +296,27 @@ export function createSet<K>(opts?: CreateSetOptions<K>): ReactiveSet<K> {
       : (): Iterable<K> => [];
   const buildDefault = (): Set<K> => new Set<K>(makeDefault());
   const codec = setCodec<K>();
-  const atom = createAtom<Set<K>>(buildDefault());
 
   let valuesSnapshot: K[] | null = null;
-  const replace = (next: Set<K>): void => {
+  const atom = createAtom<Set<K>>(buildDefault(), () => {
     valuesSnapshot = null;
-    atom.set(next);
-  };
+  });
 
-  const api: ReactiveSet<K> = {
+  const api: StoreLeaf<ReactiveSet<K>> = {
     [STATE_KIND]: "set",
     add: (k) => {
       const current = atom.get();
       if (current.has(k)) return;
       const next = new Set(current);
       next.add(k);
-      replace(next);
+      atom.set(next);
     },
     delete: (k) => {
       const current = atom.get();
       if (!current.has(k)) return;
       const next = new Set(current);
       next.delete(k);
-      replace(next);
+      atom.set(next);
     },
     has: (k) => atom.get().has(k),
     values: () => {
@@ -312,12 +328,12 @@ export function createSet<K>(opts?: CreateSetOptions<K>): ReactiveSet<K> {
     size: () => atom.get().size,
     clear: () => {
       if (atom.get().size === 0) return;
-      replace(new Set());
+      atom.set(new Set());
     },
     subscribe: (fn) => atom.subscribe(() => fn()),
     serialize: () => codec.encode(atom.get()),
-    hydrate: (raw) => replace(codec.decode(raw)),
-    reset: () => replace(buildDefault()),
+    ...hydration((raw) => atom.prepare(codec.decode(raw))),
+    reset: () => atom.set(buildDefault()),
   };
   return api;
 }
@@ -382,7 +398,7 @@ export function createList<T>(opts?: CreateListOptions<T>): ReactiveList<T> {
   // restore it in one pass; the index is never serialized. Key uniqueness is
   // enforced on the mutation path, so the index is unambiguous: at most one
   // entry per key.
-  const keyIndex: Map<ListKey, number> | null = keyBy ? new Map() : null;
+  let keyIndex: Map<ListKey, number> | null = keyBy ? new Map() : null;
   const rebuildIndex = (): void => {
     if (keyIndex === null || keyBy === undefined) return;
     keyIndex.clear();
@@ -420,13 +436,16 @@ export function createList<T>(opts?: CreateListOptions<T>): ReactiveList<T> {
   };
 
   let listSnapshot: T[] | null = null;
+  const notifyListeners = (): void => {
+    for (const fn of listeners) fn();
+  };
   const notify = (): void => {
     listSnapshot = null;
     rebuildIndex();
-    for (const fn of listeners) fn();
+    notifyListeners();
   };
 
-  const api: ReactiveList<T> = {
+  const api: StoreLeaf<ReactiveList<T>> = {
     [STATE_KIND]: "list",
     add: (item) => {
       if (keyBy !== undefined) {
@@ -534,7 +553,7 @@ export function createList<T>(opts?: CreateListOptions<T>): ReactiveList<T> {
       items: state.items.map((entry) => ({ id: entry.id, value: entry.value })),
       nextId: state.nextId,
     }),
-    hydrate: (raw) => {
+    ...hydration((raw) => {
       if (raw == null || typeof raw !== "object") {
         throw new Error("createList.hydrate: expected object");
       }
@@ -582,26 +601,31 @@ export function createList<T>(opts?: CreateListOptions<T>): ReactiveList<T> {
           `createList.hydrate: nextId (${obj.nextId}) must be greater than the largest item id (${maxId})`,
         );
       }
-      // A keyed list holds at most one item per derived key. Reject a payload
-      // that would violate that invariant — otherwise `rebuildIndex` would
-      // silently keep only the last item under a shared key and `findId`/
-      // `getByKey` would resolve to the wrong row.
-      if (keyBy !== undefined) {
-        const seenKeys = new Set<ListKey>();
+      // keyBy is game code. Derive and check the index here so no user
+      // callback can interrupt the apply phase of a compound restore.
+      const index = keyBy ? new Map<ListKey, number>() : null;
+      if (keyBy && index) {
         for (const entry of items) {
           const key = keyBy(entry.value);
-          if (seenKeys.has(key)) {
+          if (index.has(key)) {
             throw new Error(
               `createList.hydrate: duplicate key ${JSON.stringify(key)}. ` +
                 `A keyed list holds at most one item per key.`,
             );
           }
-          seenKeys.add(key);
+          index.set(key, entry.id);
         }
       }
-      state = { items, nextId: obj.nextId };
-      notify();
-    },
+      const next = { items, nextId: obj.nextId };
+      return {
+        apply() {
+          state = next;
+          listSnapshot = null;
+          keyIndex = index;
+        },
+        notify: notifyListeners,
+      };
+    }),
     reset: () => {
       state = buildDefault();
       notify();
@@ -697,7 +721,7 @@ const RESERVED: ReadonlySet<string> = new Set([
 
 interface InternalLeaf {
   key: string;
-  leaf: Reactive & Serializable<unknown> & Resettable;
+  leaf: StoreLeaf<Reactive & Serializable<unknown> & Resettable>;
 }
 
 /**
@@ -796,7 +820,8 @@ export function createStore<L extends StoreLeaves>(
     }
     internalLeaves.push({
       key,
-      leaf: leaf as Reactive & Serializable<unknown> & Resettable,
+      // Each factory returns a StoreLeaf but hides its private preparation step from callers.
+      leaf: leaf as InternalLeaf["leaf"],
     });
   }
 
@@ -840,36 +865,22 @@ export function createStore<L extends StoreLeaves>(
   };
 
   const hydrate = (raw: EncodedStore<L>): void => {
-    invalidateSnapshot();
     if (raw == null || typeof raw !== "object") {
       throw new Error(
         `createStore.hydrate: expected object payload, got ${typeof raw}`,
       );
     }
     const dict = raw as Record<string, unknown>;
-    // Best-effort atomic hydrate: snapshot every leaf upfront, attempt each
-    // decode; on the first failure, roll back only the leaves we actually
-    // wrote to. Leaves whose key was absent from `dict` (partial payload, or a
-    // newer version that added leaves) were never touched and don't need a
-    // restore — re-hydrating them would just fire spurious change events.
-    const snapshots = internalLeaves.map(({ leaf }) => leaf.serialize());
-    const written: number[] = [];
-    try {
-      for (let i = 0; i < internalLeaves.length; i += 1) {
-        const entry = internalLeaves[i];
-        if (entry === undefined) continue;
-        if (Object.prototype.hasOwnProperty.call(dict, entry.key)) {
-          entry.leaf.hydrate(dict[entry.key]);
-          written.push(i);
-        }
-      }
-    } catch (err) {
-      for (const i of written) {
-        const entry = internalLeaves[i];
-        if (entry !== undefined) entry.leaf.hydrate(snapshots[i]);
-      }
-      throw err;
+    const changes: PreparedChange[] = [];
+    for (const { key, leaf } of internalLeaves) {
+      if (!Object.hasOwn(dict, key)) continue;
+      const change = leaf[prepareHydrate](dict[key]);
+      if (change) changes.push(change);
     }
+    if (!changes.length) return;
+    for (const change of changes) change.apply();
+    invalidateSnapshot();
+    for (const change of changes) change.notify();
   };
 
   const reset = (): void => {
