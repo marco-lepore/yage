@@ -165,6 +165,25 @@ describe("Process", () => {
     expect(proc.completed).toBe(false);
   });
 
+  it.each([
+    [0.75, 0],
+    [1, 0],
+    [1.25, 0.25],
+  ])("keeps looping when update returns true at %s seconds", (dt, elapsed) => {
+    const onComplete = vi.fn();
+    const proc = new Process({
+      duration: 1,
+      loop: true,
+      update: () => true,
+      onComplete,
+    });
+
+    proc._update(dt);
+    expect(proc.completed).toBe(false);
+    expect(proc.elapsed).toBe(elapsed);
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
   it("loop carries overshoot remainder forward", () => {
     const elapsed: number[] = [];
     const proc = new Process({

@@ -131,9 +131,10 @@ export class Process {
    * time scaling the caller applies (e.g. ProcessSystem's global, per-scene,
    * and per-entity timeScale stacking). Does not advance while paused.
    *
-   * On loop, resets to the remainder past `duration` for duration-based
-   * completion, or to 0 when the `update` callback returns `true`;
-   * otherwise holds its final value once the process completes.
+   * A looping process carries any time past `duration` into its next pass.
+   * When `update` returns `true` before the duration is reached or without
+   * a duration set, the next pass starts at 0. A completed process holds
+   * its final value.
    *
    * This is process time only — unaffected by a keyframe track's `speed`
    * multiplier.
@@ -191,7 +192,7 @@ export class Process {
       const result = this.updateFn(dt, this._elapsed);
       // The update callback may have cancelled the process itself.
       if (this._completed) return result;
-      if (this.loop && result !== true) {
+      if (this.loop) {
         this._elapsed = loopRemainder(this._elapsed, this.duration);
         return result;
       }
