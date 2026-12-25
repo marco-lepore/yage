@@ -389,7 +389,7 @@ export abstract class Scene {
       );
     }
 
-    const scoped = this._resolveScoped(key);
+    const scoped = this.tryResolveScoped(key);
     if (scoped !== undefined) return scoped;
 
     if (key.scope === "scene") {
@@ -1050,15 +1050,6 @@ export abstract class Scene {
   }
 
   /**
-   * Internal alias for `registerScoped` kept so existing plugin/test code
-   * doesn't churn. Prefer `registerScoped` in new code.
-   * @internal
-   */
-  _registerScoped<T>(key: ServiceKey<T>, value: T): void {
-    this.registerScoped(key, value);
-  }
-
-  /**
    * Install or clear a tooling-only observer for token events — bubbled
    * entity emits and `scene.emit` alike.
    * @internal
@@ -1081,15 +1072,6 @@ export abstract class Scene {
    */
   tryResolveScoped<T>(key: ServiceKey<T>): T | undefined {
     return this._scopedServices?.get(key.id) as T | undefined;
-  }
-
-  /**
-   * Internal alias for `tryResolveScoped`. Prefer `tryResolveScoped` in
-   * new code.
-   * @internal
-   */
-  _resolveScoped<T>(key: ServiceKey<T>): T | undefined {
-    return this.tryResolveScoped(key);
   }
 
   /**

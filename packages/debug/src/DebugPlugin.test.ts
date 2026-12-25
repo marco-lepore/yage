@@ -288,7 +288,7 @@ function createContext() {
       },
     }),
     destroyForScene: vi.fn(),
-    getTree: (scene) => scene._resolveScoped(SceneRenderTreeKey),
+    getTree: (scene) => scene.tryResolveScoped(SceneRenderTreeKey),
     allTrees: () => [][Symbol.iterator](),
     bringSceneToFront: vi.fn(),
   };
@@ -296,7 +296,7 @@ function createContext() {
   hookRegistry.register({
     beforeEnter: (scene: Scene) => {
       const tree = provider.createForScene(scene);
-      scene._registerScoped(SceneRenderTreeKey, tree);
+      scene.registerScoped(SceneRenderTreeKey, tree);
     },
     afterExit: (scene: Scene) => {
       provider.destroyForScene(scene);
@@ -606,7 +606,7 @@ describe("DebugPlugin", () => {
 
     const scene = new VectorScene();
     await sceneManager.push(scene);
-    const tree = scene._resolveScoped(SceneRenderTreeKey)!;
+    const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
     tree.alpha = 0.25;
     tree.visible = false;
     tree.setOffset(40, -8);

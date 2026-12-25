@@ -61,7 +61,7 @@ function createRenderedHost() {
       throw new Error("createTexture is not used by this test");
     },
   };
-  setup.scene._registerScoped(SceneRenderTreeKey, tree);
+  setup.scene.registerScoped(SceneRenderTreeKey, tree);
   setup.entity.add(new Transform({ position: { x: 100, y: 80 } }));
   return { ...setup, layers, root };
 }
@@ -132,7 +132,7 @@ describe("Feel flight lines and trails", () => {
       const { entity, scene } = createRenderedHost();
       const direction = vi.fn(() => liveDirection);
       const position = vi.fn(() => new Vec2(30, 40));
-      const random = scene._resolveScoped(RandomKey);
+      const random = scene.tryResolveScoped(RandomKey);
       if (!random) throw new Error("Test scene is missing its random service.");
       const randomRange = vi.spyOn(random, "range");
       const feel = entity.add(

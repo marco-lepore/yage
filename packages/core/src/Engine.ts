@@ -184,8 +184,8 @@ export class Engine {
 
     this.sceneHooks.register({
       beforeEnter: (scene) => {
-        scene._registerScoped(RandomKey, this.sceneRandom.createSceneRandom());
-        scene._registerScoped(SceneTimeKey, new SceneTime(scene));
+        scene.registerScoped(RandomKey, this.sceneRandom.createSceneRandom());
+        scene.registerScoped(SceneTimeKey, new SceneTime(scene));
       },
       afterExit: (scene) => {
         // Entities are already destroyed at this point, so entity-owned

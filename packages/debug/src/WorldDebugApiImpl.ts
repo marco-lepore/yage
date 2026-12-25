@@ -40,7 +40,7 @@ export class WorldDebugApiImpl implements WorldDebugApi {
     );
     for (const scene of this.scenes.all) {
       const visible = this.provider.getTree(scene)?.root.visible === true;
-      const target = scene._resolveScoped(DebugWorldTargetKey);
+      const target = scene.tryResolveScoped(DebugWorldTargetKey);
       if (target) {
         target.visible = visible;
         this.root.addChild(target);
@@ -58,11 +58,11 @@ export class WorldDebugApiImpl implements WorldDebugApi {
       !this.provider.getTree(scene)?.root.visible
     )
       return undefined;
-    let target = scene._resolveScoped(DebugWorldTargetKey);
+    let target = scene.tryResolveScoped(DebugWorldTargetKey);
     if (!target) {
       target = new Container();
       target.eventMode = "none";
-      scene._registerScoped(DebugWorldTargetKey, target);
+      scene.registerScoped(DebugWorldTargetKey, target);
       this.root.addChild(target);
       this.prepareFrame();
     }
@@ -77,7 +77,7 @@ export class WorldDebugApiImpl implements WorldDebugApi {
   }
 
   releaseScene(scene: Scene): void {
-    const target = scene._resolveScoped(DebugWorldTargetKey);
+    const target = scene.tryResolveScoped(DebugWorldTargetKey);
     if (!target) return;
     this.pool.releaseTarget(target);
     target.destroy();

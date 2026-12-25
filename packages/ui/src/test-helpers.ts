@@ -265,7 +265,7 @@ export function createUITestContext(): UITestContext {
   const scene = new _TestScene("test-scene");
   scene._setContext(ctx);
   const tree = provider.createForScene(scene);
-  scene._registerScoped(SceneRenderTreeKey, tree);
+  scene.registerScoped(SceneRenderTreeKey, tree);
 
   return {
     context: ctx,

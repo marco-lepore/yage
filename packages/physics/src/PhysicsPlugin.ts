@@ -60,7 +60,7 @@ export class PhysicsPlugin implements Plugin {
     this.unregisterHooks = hookRegistry.register({
       beforeEnter: (scene) => {
         const world = manager.getOrCreateWorld(scene);
-        scene._registerScoped(PhysicsWorldKey, world);
+        scene.registerScoped(PhysicsWorldKey, world);
       },
       afterExit: (scene) => {
         manager.destroyWorld(scene);

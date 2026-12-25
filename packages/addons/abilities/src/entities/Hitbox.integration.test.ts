@@ -65,7 +65,7 @@ function spawnSwing(
 function setup() {
   const { scene } = createMockScene();
   const world = new PhysicsWorld();
-  scene._registerScoped(PhysicsWorldKey, world);
+  scene.registerScoped(PhysicsWorldKey, world);
   const source = scene.spawn("attacker");
   const delivery = createHitDelivery({ source, data: { damage: 5 } });
   const step = (): void => {

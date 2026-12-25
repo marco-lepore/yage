@@ -533,7 +533,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
     this._unregisterHooks = hookRegistry.register({
       beforeEnter: (scene) => {
         const tree = this._provider.createForScene(scene);
-        scene._registerScoped(SceneRenderTreeKey, tree);
+        scene.registerScoped(SceneRenderTreeKey, tree);
       },
       afterExit: (scene) => {
         this._provider.destroyForScene(scene);

@@ -239,7 +239,7 @@ function createTestContext() {
     },
   });
   scene._setContext(ctx);
-  scene._registerScoped(SceneRenderTreeKey, tree);
+  scene.registerScoped(SceneRenderTreeKey, tree);
 
   return { ctx, scene, layerManager, root };
 }

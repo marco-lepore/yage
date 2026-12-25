@@ -91,8 +91,8 @@ export class UIPlugin implements Plugin {
         scene.registerScoped(UIFocusStackKey, new UIFocusStack());
       },
       afterExit: (scene) => {
-        scene._resolveScoped(FloatingOverlayKey)?.destroy();
-        scene._resolveScoped(UIFocusStackKey)?.destroy();
+        scene.tryResolveScoped(FloatingOverlayKey)?.destroy();
+        scene.tryResolveScoped(UIFocusStackKey)?.destroy();
       },
     });
   }

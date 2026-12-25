@@ -69,7 +69,7 @@ function createRenderedHost() {
       throw new Error("createTexture is not used by this test");
     },
   };
-  setup.scene._registerScoped(SceneRenderTreeKey, tree);
+  setup.scene.registerScoped(SceneRenderTreeKey, tree);
   return setup;
 }
 

@@ -86,7 +86,7 @@ export async function createPhysicsTestContext(
   hookRegistry.register({
     beforeEnter: (s) => {
       const world = manager.getOrCreateWorld(s);
-      s._registerScoped(PhysicsWorldKey, world);
+      s.registerScoped(PhysicsWorldKey, world);
     },
     afterExit: (s) => {
       manager.destroyWorld(s);
