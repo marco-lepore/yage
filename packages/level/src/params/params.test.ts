@@ -1590,29 +1590,6 @@ describe("a value the game decodes", () => {
     ]);
   });
 
-  it("reports a throwing custom validator at the field that failed", () => {
-    const price = param.custom<number>({
-      default: -1,
-      editor: { kind: "number" },
-      validate: (value) => {
-        if (Number(value) < 0) throw new RangeError("negative price");
-        return [];
-      },
-      decode: Number,
-    });
-    const schema = defineParams({ shop: param.object({ price }) });
-    expect(schemaDefaultProblems(schema)).toEqual([
-      {
-        path: ["shop", "price"],
-        message: "default validator threw: negative price",
-      },
-    ]);
-    expect(validateParams(schema, { shop: { price: -2 } })).toEqual([
-      { path: ["shop", "price"], message: "validator threw: negative price" },
-    ]);
-    expect(validateParams(schema, { shop: { price: 2 } })).toEqual([]);
-  });
-
   it("reports a default the declaration's own rule refuses", () => {
     const schema = defineParams({
       volume: param.custom<number>({

@@ -5,7 +5,6 @@ import type {
   JsonValue,
   LevelTransform,
 } from "../document/types.js";
-import { describeError } from "../internal/describe.js";
 import {
   createBuiltInParamKind,
   frozenFields,
@@ -920,11 +919,7 @@ function customParam<T>(
       const refused = hintProblems(value, hint, optional);
       if (refused.length > 0) return own(refused);
       if (value === null && optional) return [];
-      try {
-        return own(check?.(value) ?? []);
-      } catch (error) {
-        return own([`validator threw: ${describeError(error)}`]);
-      }
+      return own(check?.(value) ?? []);
     },
     decode: (value, context) =>
       value === null && optional ? undefined : options.decode(value, context),
