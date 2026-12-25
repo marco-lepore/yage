@@ -34,7 +34,12 @@ import {
   assertFiniteNumber,
   assertRequiredFinite,
 } from "./validate.js";
-import { colliderPart, colliderParts } from "./colliderParts.js";
+import {
+  colliderPart,
+  colliderParts,
+  copyColliderConfig,
+  copyColliderShape,
+} from "./colliderParts.js";
 import { scaleColliderPart } from "./colliderScale.js";
 
 /**
@@ -43,7 +48,7 @@ import { scaleColliderPart } from "./colliderScale.js";
  * Component ordering: Transform → RigidBodyComponent → ColliderComponent.
  */
 export class ColliderComponent extends Component {
-  /** Collider configuration (shape, sensor, etc.). */
+  /** This component's copy of the collider settings. Use its setters to make changes. */
   readonly config: ColliderConfig;
 
   /** @internal Ordered Rapier collider handles, set during onAdd. */
@@ -126,7 +131,7 @@ export class ColliderComponent extends Component {
         }
       }
     }
-    this.config = config;
+    this.config = copyColliderConfig(config);
     if (config.oneWay) {
       this._oneWayLanded = new Set();
       this._oneWayFilter = createOneWayFilter(this);
@@ -538,8 +543,8 @@ export class ColliderComponent extends Component {
    * its mass from the new shape at creation anyway.
    *
    * A bad shape, index, offset coordinate, or scaled result throws before
-   * anything is stored. Supplied offset coordinates are copied, so later
-   * caller mutation cannot change the selected part.
+   * anything is stored. The shape and offset are copied, so later caller
+   * mutation cannot change the selected part.
    */
   setShape(
     shape: ColliderShape,
@@ -567,9 +572,9 @@ export class ColliderComponent extends Component {
     const currentPart = this._part(index);
     const candidatePart: ColliderPartConfig = {
       ...currentPart,
-      shape,
-      ...(offset === undefined ? {} : { offset: { x: offset.x, y: offset.y } }),
+      shape: copyColliderShape(shape),
     };
+    if (offset) candidatePart.offset = { x: offset.x, y: offset.y };
     const effectivePart = this._buildEffectivePart(
       candidatePart,
       this._scaleX,
@@ -578,10 +583,8 @@ export class ColliderComponent extends Component {
     );
 
     // Shape-dependent diagnostics read the selected authored part.
-    currentPart.shape = shape;
-    if (offset !== undefined) {
-      currentPart.offset = { x: offset.x, y: offset.y };
-    }
+    currentPart.shape = candidatePart.shape;
+    if (candidatePart.offset) currentPart.offset = candidatePart.offset;
     this._effectiveParts[index] = effectivePart;
     if (this._colliderHandles.length === 0) return;
     this.physicsWorld.setColliderShape(

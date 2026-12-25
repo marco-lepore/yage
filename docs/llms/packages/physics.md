@@ -106,6 +106,8 @@ describe("Crate", () => {
 
 Every `ColliderComponent` needs a sibling `RigidBodyComponent`, including a `sensor: true` one. For a trigger you move through its `Transform` (a bobbing pickup), use a `kinematic` body. Omitting the body throws when the collider is added, not at construction.
 
+`RigidBodyComponent` and `ColliderComponent` copy their settings at construction. You can reuse a preset across entities or freeze it. Use the component's setters to change a live body or collider.
+
 ## RigidBodyComponent
 
 ```ts yage-context="entity"
@@ -468,7 +470,7 @@ keeps the current offset, and `{ x: 0, y: 0 }` resets the part to the body
 origin. The body attachment and every `onCollision`/`onTrigger` subscription
 survive. Callable before `entity.add()`; the shape and offset apply at collider
 creation. A bad shape, index, offset coordinate, or scaled result throws before
-anything is stored. The component copies a supplied offset object.
+anything is stored. The component copies the shape and any supplied offset.
 
 The body keeps its mass. A collider is a collision proxy, not a measure of matter, so a crouching character takes the same `applyImpulse` knockback as a standing one. Pass `{ recomputeMass: true }` when the shape change means genuinely more or less matter and mass should come back from density × the new shape.
 
@@ -667,7 +669,7 @@ const sensors: QuerySensorMode = "exclude";
 // (engine-scope) only for cross-scene enumeration.
 const world = this.use(PhysicsWorldKey);
 
-// Gravity
+// Gravity in px/s². A non-finite argument throws and leaves gravity unchanged.
 world.setGravity(0, -980);
 
 // Raycast direction can be any non-zero vector (normalized internally,

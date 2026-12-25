@@ -38,7 +38,7 @@ function rapierBodyType(type: BodyType): RAPIER.RigidBodyType {
 export class RigidBodyComponent extends Component {
   /** Body type (dynamic, static, kinematic). `setType` changes it. */
   get type(): BodyType {
-    return this._type;
+    return this.config.type;
   }
 
   /** If false, physics will not write rotation back to Transform. */
@@ -76,7 +76,6 @@ export class RigidBodyComponent extends Component {
   _lastWrittenPositionY = 0;
   /** @internal Rotation physics last wrote to the Transform. */
   _lastWrittenRotation = 0;
-  private _type: BodyType;
   private readonly config: RigidBodyConfig;
   private readonly transform = this.sibling(Transform);
   private physicsWorld!: PhysicsWorld;
@@ -90,8 +89,7 @@ export class RigidBodyComponent extends Component {
     assertFiniteNumber(context, "angularDamping", config.angularDamping, 0);
     // Negative gravity scale is a legal "float up".
     assertFiniteNumber(context, "gravityScale", config.gravityScale);
-    this.config = config;
-    this._type = config.type;
+    this.config = { ...config };
     this.syncRotation = config.syncRotation ?? true;
   }
 
@@ -151,7 +149,7 @@ export class RigidBodyComponent extends Component {
   onDisable(): void {
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
-    if (this._type !== "kinematic") {
+    if (this.config.type !== "kinematic") {
       this.transform.getWorldPositionInto(this.positionScratch);
       this._lastWrittenPositionX = this.positionScratch.x;
       this._lastWrittenPositionY = this.positionScratch.y;
@@ -534,9 +532,8 @@ export class RigidBodyComponent extends Component {
    * `entity.add()`; the body is created as the new type.
    */
   setType(type: BodyType): void {
-    if (type === this._type) return;
+    if (type === this.config.type) return;
     this.config.type = type;
-    this._type = type;
     if (this._bodyHandle === -1) return;
     const body = this.physicsWorld.getBody(this._bodyHandle);
     if (!body) return;
@@ -669,7 +666,8 @@ export class RigidBodyComponent extends Component {
     this._prevPositionY = pos.y;
     this._currPositionX = pos.x;
     this._currPositionY = pos.y;
-    if (this._type === "static") this.transform.setWorldPosition(pos.x, pos.y);
+    if (this.config.type === "static")
+      this.transform.setWorldPosition(pos.x, pos.y);
     // Without this, the step after a kinematic teleport would drive the body
     // back toward the stale pre-teleport target.
     this._kinematicTargetPositionX = pos.x;
@@ -696,7 +694,7 @@ export class RigidBodyComponent extends Component {
     this.physicsWorld._markQueriesStale(this._bodyHandle);
     this._prevRotation = radians;
     this._currRotation = radians;
-    if (this._type === "static" && this.syncRotation) {
+    if (this.config.type === "static" && this.syncRotation) {
       this.transform.worldRotation = radians;
     }
     this._kinematicTargetRotation = radians;
