@@ -1745,7 +1745,7 @@ const restEpoch = createCounter();
 const day = createValue<number>({ default: 1 });
 const journal = createList<{ at: number; text: string }>();
 
-// Keyed list — pass `keyBy` to look items up by a domain field in O(1).
+// With `keyBy`, findId takes O(1) on average. getByKey and upsert can take O(n).
 // Keys are unique: at most one item per key. add/update/upsert throw if the
 // result would share a key with another item; upsert requires keyBy(item) === key.
 const inventory = createList<{ itemId: string; quantity: number }>({

@@ -1460,10 +1460,10 @@ advance is never gated (a player can always press forward), and a channel that o
 
 ### Voice-over with `createVoiceChannel`
 
-Voice-over is a gating channel the addon provides. It owns **no audio** — you
-hand it a `play` function wired over [`@yagejs/audio`](/packages/audio/) (or any
-player). It starts the clip for a line's `voice` id and gates auto-advance until the
-clip ends:
+Pass `createVoiceChannel` a `play` function that uses
+[`@yagejs/audio`](/guides/audio/) or another audio player. The channel plays
+the clip named by each line's `voice` id and delays auto-advance until the
+clip ends.
 
 ```ts yage-group="channels" yage-file="voice.ts" yage-context="scene,entity"
 import { AudioManagerKey } from "@yagejs/audio";

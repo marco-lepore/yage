@@ -32,7 +32,6 @@ implementing three contracts: `Reactive` (subscribe), `Serializable<T>`
 ```typescript yage-group="save" yage-file="persistence/stores.ts"
 // game/persistence/stores.ts
 import { createStore } from "@yagejs/core";
-import { save } from "./save.js";
 
 export interface Potion { name: string; quality: number }
 
@@ -47,16 +46,33 @@ export const game = createStore((s) => ({
     default: () => ({ volume: 0.8, lang: "en" }),
   }),
 }));
+```
 
-// Idiomatic per-shape ops on each leaf:
+This example saves a reward in one document. At startup, restore the store
+before subscribing. Apply the changes when the player earns the reward.
+The `save` instance is defined in [Creating the Save instance](#creating-the-save-instance).
+
+```typescript yage-group="save" yage-file="session.ts"
+import { save } from "./persistence/save.js";
+import { game } from "./persistence/stores.js";
+
+await save.restore("game", game);
+const stop = save.autoPersist("game", game);
+
+// The player earns a reward.
 game.gold.increment(10);
 game.inventory.set("moonleaf", 3);
 game.recipes.add("brew-1");
-const potionId = game.shelf.add({ name: "Cure", quality: 7 });
+game.shelf.add({ name: "Cure", quality: 7 });
 
-// Save the whole tree as one document — id at the save call site:
-save.autoPersist("game", game);
+// At the end of the session, wait for the write before unsubscribing.
+await save.flush();
+stop();
 ```
+
+Subscribing with `autoPersist` schedules a write on the next change.
+`flush()` waits for scheduled writes. To save the current state immediately,
+call `await save.persist("game", game)` after restoring.
 
 Leaf builder methods on `s`:
 
@@ -65,7 +81,7 @@ Leaf builder methods on `s`:
 - `s.record<T>({ default, codec? })` — object with shallow merge.
 - `s.map<K, V>({ default? })` — key→value.
 - `s.set<K>({ default? })` — keys.
-- `s.list<T>({ default?, keyBy? })` — ordered list with stable monotonic ids. Pass `keyBy: (item) => string | number` to enable O(1) lookup by a domain key via `findId` / `getByKey` / `upsert`.
+- `s.list<T>({ default?, keyBy? })` — ordered list with stable monotonic ids. Pass `keyBy: (item) => string | number` to enable `findId`, `getByKey`, and `upsert`.
 
 The compound bundles every leaf so they serialise/restore atomically as one
 document. Reserved leaf keys — `subscribe`, `serialize`, `hydrate`, `reset`
@@ -180,8 +196,10 @@ inventory.getByKey("sword"); // -> { itemId: "sword", quantity: 2 }
 inventory.getByKey("axe");   // -> undefined
 ```
 
-The index is derived, not stored — saves load unchanged and the index rebuilds
-on `hydrate`.
+`findId(key)` uses the index to find an id in constant time on average.
+`getByKey(key)` then searches the list for that id. `upsert(key, item)` copies
+the list and rebuilds the index. Both can take linear time. The index also
+rebuilds on `hydrate`, so the saved format stays the same.
 
 Keys are unique: a keyed list holds at most one item per derived key. `add`,
 `update`, and `upsert` throw if the operation would leave two live items sharing
