@@ -2,6 +2,7 @@ import type { Entity } from "./Entity.js";
 import type { Scene, SetupParams, SetupParamTuple } from "./Scene.js";
 import { ErrorBoundaryKey } from "./EngineContext.js";
 import { ProcessComponent } from "./ProcessComponent.js";
+import type { LeaseProcesses } from "./ProcessComponent.js";
 import { devWarn, isDev } from "./internal/dev.js";
 
 /**
@@ -108,11 +109,10 @@ export type AcquireResult<
  * `maxSize` is set. `forceAcquire` always returns a member, reclaiming the
  * lowest-priority live one when a capped pool is saturated.
  *
- * Release cancels scheduled actions, keeps inert state: it cancels the
- * member's `ProcessComponent` (a pending `Process.delay` would otherwise fire
- * unprompted on a later lease), but position, health, animation frame and
- * everything else held while dormant is still there on the next `acquire` —
- * `onAcquire` is where a member returns to a known state.
+ * Release cancels processes and slots on the member and all descendants
+ * that share its lease. A nested pool member and its children keep their own
+ * lease. Position, health and animation frame persist across leases, so
+ * reset them in `onAcquire`.
  */
 export class EntityPool<
   T extends PoolableEntity,
@@ -285,13 +285,13 @@ export class EntityPool<
       );
       return;
     }
-    this.endLease(member);
+    const work = this.endLease(member);
     try {
       this.callRelease(member);
     } finally {
       // A throwing hook still parks the member rather than leaving it stuck
       // mid-release.
-      this.stow(member);
+      this.stow(member, work);
     }
   }
 
@@ -490,9 +490,12 @@ export class EntityPool<
    * longer leased and not yet available, and nothing can hand it out while
    * its hook runs.
    */
-  private endLease(member: T): void {
+  private endLease(member: T): LeaseProcesses | undefined {
+    // Capture before onRelease or onDisable can transfer a child.
+    const work = this.captureProcesses(member);
     member._endLife();
     this.setStatus(member, "releasing");
+    return work;
   }
 
   /**
@@ -500,7 +503,7 @@ export class EntityPool<
    * and cancel anything still scheduled. Shared by `stow` and by `reclaim`,
    * which hands its victim straight back instead of filing it.
    */
-  private finishRelease(member: T): void {
+  private finishRelease(member: T, work: LeaseProcesses | undefined): void {
     member.setActive(false);
     // Both of these run after every release hook — `onRelease` above and the
     // `onDisable` that `setActive` just fired. Either can attach a parent or
@@ -516,8 +519,7 @@ export class EntityPool<
     // overwrites, but a pending `Process.delay` is an action that fires
     // unprompted on the pool's own clock — left alone, it would retire a
     // fresh lease mid-flight.
-    const processes = member.tryGet(ProcessComponent);
-    processes?.cancel();
+    this.cancelOwnedProcesses(member, work);
 
     // The steps above are ordered so a release hook cannot undo them. What
     // they cannot cover is game code running inside `cancel()` itself: a
@@ -525,7 +527,6 @@ export class EntityPool<
     // Report what it broke rather than cleaning up again — re-running the
     // close-out has no fixed point against arbitrary re-entry, and a member
     // handed out in this state fails far from the hook that caused it.
-    // Guarded as a block so `count` is never walked in a production build.
     if (isDev()) {
       if (member.parent && !this.reported.parent) {
         this.reported.parent = true;
@@ -544,23 +545,79 @@ export class EntityPool<
             `is acquired again.`,
         );
       }
-      if (processes && processes.count > 0 && !this.reported.scheduled) {
-        this.reported.scheduled = true;
-        devWarn(
-          `EntityPool<${this.Class.name}>: a process-slot cleanup left work scheduled ` +
-            `on "${member.name}" while it was being released. That work cannot run ` +
-            `while the member is parked, and would tick against the next lease.`,
-        );
+    }
+  }
+
+  private captureProcesses(
+    member: T,
+    work?: LeaseProcesses,
+  ): LeaseProcesses | undefined {
+    // Leaf members are common and need no snapshot.
+    if (!work && !member.children.size) return;
+    const lease: LeaseProcesses = work ?? {
+      owner: member,
+      entities: new Set<Entity>(),
+    };
+    this.captureSubtree(member, lease);
+    return lease;
+  }
+
+  private captureSubtree(entity: Entity, lease: LeaseProcesses): void {
+    lease.entities.add(entity);
+    // The member itself cannot be handed out again until release finishes.
+    if (entity !== lease.owner)
+      entity.tryGet(ProcessComponent)?._captureRuns(lease);
+    for (const child of entity.children) {
+      if (!child.isPooled) this.captureSubtree(child, lease);
+    }
+  }
+
+  private cancelOwnedProcesses(
+    member: T,
+    work: LeaseProcesses | undefined,
+  ): void {
+    // Include children and work just added by the release hooks. Keep the
+    // earlier runs too, even on children that have since been reparented.
+    const lease = this.captureProcesses(member, work);
+    if (!lease) {
+      const processes = member.tryGet(ProcessComponent);
+      processes?.cancel();
+      if (isDev() && processes) this.warnIfScheduled(processes);
+      return;
+    }
+
+    // A child's cleanup can queue a delay on its parent or vice versa.
+    // Finish every cleanup before draining one-offs on either clock.
+    for (const entity of lease.entities) {
+      entity.tryGet(ProcessComponent)?._cancelSlots(undefined, lease);
+    }
+    for (const entity of lease.entities) {
+      entity.tryGet(ProcessComponent)?._cancelProcesses(undefined, lease);
+    }
+    if (isDev()) {
+      for (const entity of lease.entities) {
+        const pc = entity.tryGet(ProcessComponent);
+        if (pc && entity._leaseOwner === member) this.warnIfScheduled(pc);
       }
     }
   }
 
+  private warnIfScheduled(processes: ProcessComponent): void {
+    if (this.reported.scheduled || processes.count === 0) return;
+    this.reported.scheduled = true;
+    devWarn(
+      `EntityPool<${this.Class.name}>: a process-slot cleanup left work scheduled ` +
+        `on "${processes.entity.name}" while it was being released. That work cannot run ` +
+        `while the member is parked, and would tick against the next lease.`,
+    );
+  }
+
   /** Put a member to sleep and back into the pool's keeping. */
-  private stow(member: T): void {
+  private stow(member: T, work: LeaseProcesses | undefined): void {
     try {
       // Closed out before it is filed, so an `onDisable` that acquires cannot
       // be handed the very member being released, half disabled.
-      this.finishRelease(member);
+      this.finishRelease(member, work);
     } finally {
       // Filed even if a hook threw: the member is out of its lease either
       // way, and losing track of it would cost a capped pool the slot.
@@ -587,21 +644,19 @@ export class EntityPool<
       }
     }
     if (victim) {
-      this.endLease(victim);
+      const work = this.endLease(victim);
       try {
         this.callRelease(victim);
-        // The old life ends here, so components disable and a rigid body
-        // drops its velocity before the next `onAcquire` poses it. Same
-        // close-out as the ordinary release path: a reclaimed member must not
-        // carry a stale parent or a scheduled process into the next lease.
-        this.finishRelease(victim);
       } catch (error) {
-        // The caller never receives the member. File it rather than leave it
-        // stuck part-way through its release — on a capped pool that would
-        // cost the slot for good. `stow` re-runs the deactivation, which is a
-        // no-op when that is what threw: `setActive` writes the flag before
-        // running the hooks, so the second call returns early.
-        this.stow(victim);
+        this.stow(victim, work);
+        throw error;
+      }
+      try {
+        this.finishRelease(victim, work);
+      } catch (error) {
+        // Keep the slot even when a cleanup throws. Re-running finishRelease
+        // here would dispatch the hooks that the exception interrupted.
+        this.setStatus(victim, "free");
         throw error;
       }
       // Straight back to the caller: a reclaimed member skips the free list.

@@ -50,6 +50,8 @@ export class ProcessSlot {
   private _elapsed = 0;
   private _completed = true;
   private _paused = false;
+  /** @internal A restart creates new work, even with the same config. */
+  _runId = 0;
   /**
    * Runs slot callbacks the engine invokes outside a tick — `cleanup` from
    * `cancel()` and `restart()` — through the owning component's error
@@ -111,6 +113,7 @@ export class ProcessSlot {
     if (overrides?.duration !== undefined) {
       assertDuration("ProcessSlot.start", overrides.duration);
     }
+    this._runId++;
     this._elapsed = 0;
     this._completed = false;
     this._paused = false;
