@@ -109,6 +109,7 @@ export class Engine {
    */
   private lifecycle: "idle" | "running" | "failed" | "destroyed" = "idle";
   private readonly debug: boolean;
+  private debugApi?: object;
 
   /**
    * Settles when {@link start} finishes, and is what an out-of-page driver
@@ -352,13 +353,14 @@ export class Engine {
       // one and disappears when that plugin is destroyed.
       if (this.debug && typeof globalThis !== "undefined") {
         const context = this.context;
-        (globalThis as Record<string, unknown>)["__yage__"] = {
+        this.debugApi = {
           get inspector() {
             return context.tryResolve(InspectorKey);
           },
           logger: this.logger,
           ready: this.readyPromise,
         };
+        (globalThis as Record<string, unknown>)["__yage__"] = this.debugApi;
       }
 
       const sorted = this.topologicalSort();
@@ -485,11 +487,10 @@ export class Engine {
     // settled after a completed start, where a promise ignores this.
     this.failReady(new Error("Engine.destroy() ran before start() finished."));
 
-    // Clean up debug API
+    // A newer engine may have taken over the debug API.
     if (
-      this.debug &&
-      typeof globalThis !== "undefined" &&
-      "__yage__" in globalThis
+      this.debugApi &&
+      (globalThis as Record<string, unknown>)["__yage__"] === this.debugApi
     ) {
       delete (globalThis as Record<string, unknown>)["__yage__"];
     }
