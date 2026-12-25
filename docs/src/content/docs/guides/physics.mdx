@@ -856,9 +856,9 @@ if (hit) {
 `filterGroups` is the packed layer pair described under
 [Filtering a world query](#filtering-a-world-query).
 
-A common use case is ground detection for platformers. A coin's trigger zone
-underfoot is not ground, and the default sensor mode keeps it out of the
-answer:
+For a platformer, cast down from the player's centre and exclude the
+player's own colliders. Otherwise the ray can hit the player at distance
+zero. The default sensor mode skips triggers such as coins underfoot.
 
 ```typescript
 import { Component, Transform } from "@yagejs/core";
@@ -873,6 +873,7 @@ class GroundCheck extends Component {
       this.transform.worldPosition,
       { x: 0, y: 1 },
       playerHeight / 2 + 2,
+      { excludeEntity: this.entity },
     ) !== null;
   }
 }

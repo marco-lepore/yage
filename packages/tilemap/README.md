@@ -5,26 +5,20 @@ Tile-based map loading and rendering for the [YAGE](https://yage.dev) 2D game en
 ## Install
 
 ```bash
-npm install @yagejs/tilemap
+npm install @yagejs/core @yagejs/renderer @yagejs/tilemap
 ```
 
 Supports [Tiled](https://www.mapeditor.org/) map format out of the box. Bundles `@pixi/tilemap` for efficient rendering.
 
 ## Usage
 
+Serve the map at `level1.json` with its tilesets and images at the paths
+the map specifies.
+
 ```ts
-import { Engine } from "@yagejs/core";
+import { Engine, Scene, Transform } from "@yagejs/core";
+import { RendererPlugin } from "@yagejs/renderer";
 import { TilemapPlugin, TilemapComponent, tiledMap } from "@yagejs/tilemap";
-
-const engine = new Engine();
-engine.use(new TilemapPlugin());
-```
-
-Load and render a Tiled map:
-
-```ts
-import { Scene, Transform } from "@yagejs/core";
-import { TilemapComponent, tiledMap } from "@yagejs/tilemap";
 
 const Level1 = tiledMap("level1.json");
 
@@ -38,6 +32,14 @@ class LevelScene extends Scene {
     map.add(new TilemapComponent({ source: Level1 }));
   }
 }
+
+const engine = new Engine();
+engine.use(
+  new RendererPlugin({ width: 800, height: 600, container: document.body }),
+);
+engine.use(new TilemapPlugin());
+await engine.start();
+await engine.scenes.push(new LevelScene());
 ```
 
 > **Tileset format:** export tilesets as **JSON** (`.tsj` or `.json`).

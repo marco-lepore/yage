@@ -5,34 +5,41 @@ In-game UI layout and widgets for the [YAGE](https://yage.dev) 2D game engine.
 ## Install
 
 ```bash
-npm install @yagejs/ui
+npm install @yagejs/core @yagejs/renderer @yagejs/ui
 ```
 
 Built on [Yoga](https://yogalayout.dev/) for Flexbox layout and [@pixi/ui](https://pixijs.io/ui/) for widgets.
 
 ## Usage
 
+Mount a score display at the top of the screen.
+
 ```ts
-import { Engine } from "@yagejs/core";
-import { UIPlugin } from "@yagejs/ui";
+import { Engine, Scene } from "@yagejs/core";
+import { RendererPlugin } from "@yagejs/renderer";
+import { UIPlugin, UISurface, Anchor } from "@yagejs/ui";
+
+class GameScene extends Scene {
+  readonly name = "game";
+  onEnter() {
+    const hud = this.spawn("hud").add(
+      new UISurface({
+        anchor: Anchor.TopCenter,
+        direction: "row",
+        gap: 16,
+      }),
+    );
+    hud.text("Score: 0", { fontSize: 32, fill: 0xffffff });
+  }
+}
 
 const engine = new Engine();
-engine.use(new UIPlugin());
-```
-
-Build panels, text, buttons, and images with Flexbox:
-
-```ts yage-context="entity"
-import { UISurface, Anchor } from "@yagejs/ui";
-
-const hud = entity.add(
-  new UISurface({
-    anchor: Anchor.TopCenter,
-    direction: "row",
-    gap: 16,
-  }),
+engine.use(
+  new RendererPlugin({ width: 800, height: 600, container: document.body }),
 );
-hud.text("Score: 0", { fontSize: 32, fill: 0xffffff });
+engine.use(new UIPlugin());
+await engine.start();
+await engine.scenes.push(new GameScene());
 ```
 
 ## What's in the box

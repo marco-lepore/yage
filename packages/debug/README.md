@@ -5,18 +5,30 @@ FPS counter, entity inspector, and dev overlays for the [YAGE](https://yage.dev)
 ## Install
 
 ```bash
-npm install @yagejs/debug
+npm install @yagejs/core @yagejs/renderer @yagejs/debug
 ```
 
 ## Usage
 
-```ts
+Start the overlay in a browser development build. Press the backquote key
+to toggle it.
+
+```ts yage-group="debug"
 import { Engine } from "@yagejs/core";
+import { RendererPlugin } from "@yagejs/renderer";
 import { DebugPlugin } from "@yagejs/debug";
 
 const engine = new Engine({ debug: true });
-engine.use(new DebugPlugin());
+engine.use(
+  new RendererPlugin({ width: 800, height: 600, container: document.body }),
+);
+engine.use(new DebugPlugin({ startEnabled: true }));
+await engine.start();
 ```
+
+For Inspector queries without the overlay, register `InspectorPlugin` from
+`@yagejs/core` in place of `DebugPlugin`. The Inspector alone can run without
+a renderer.
 
 ## What's in the box
 
@@ -29,7 +41,7 @@ engine.use(new DebugPlugin());
 
 `@yagejs/debug/api` exposes hooks for other packages to register debug contributors:
 
-```ts yage-context="engine"
+```ts yage-group="debug"
 import { DebugRegistryKey } from "@yagejs/debug/api";
 
 const registry = engine.context.resolve(DebugRegistryKey);

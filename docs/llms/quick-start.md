@@ -10,7 +10,20 @@ npm run dev
 
 Pick `recommended` for a playable platformer seed (physics, input, animations, enemies, collectibles) or `minimal` for an empty scene with just core + renderer + save.
 
-Both templates set the engine up in `src/boot.ts` and call it from `src/main.web.ts`, the browser entry. `boot` takes `hostPlugins` and a `saveAdapter` and registers `SavePlugin` with it. `main.web.ts` passes `localStorageAdapter({ namespace })`, and create-yage writes the project's name into that namespace once. Renaming the project later does not change the namespace. Changing the namespace after the first release leaves players' saves behind. `--features electron,capacitor` adds the desktop and mobile packages; `npx yage-pack init` then writes the entry and project files for those targets (`/llms/tools/pack.md`).
+Both templates set the engine up in `src/boot.ts` and call it from `src/main.web.ts`, the browser entry. `boot` takes `hostPlugins` and a `saveAdapter` and registers `SavePlugin` with it. `main.web.ts` passes `localStorageAdapter({ namespace })`, and create-yage writes the project's name into that namespace once. Renaming the project later does not change the namespace. Changing the namespace after the first release leaves players' saves behind.
+
+Mobile builds require Node.js 22.12.0 or later. Electron requires 22.13.0 or
+later. Include the host packages when creating the game.
+Run `yage-pack init` from the project directory after installing dependencies.
+Choose a stable app ID and pass one `--target` per platform.
+
+```bash
+npm create yage@latest my-game -- --features electron,capacitor
+cd my-game
+npx yage-pack init --target electron --target ios --target android --app-id com.example.mygame
+```
+
+See [Packaging](/llms/tools/pack.md) for the next steps.
 
 Both templates' `index.html` is set up for phones: `viewport-fit=cover`, and a `#game` container sized `100dvh` (with a `100vh` fallback) and padded by `env(safe-area-inset-*)`. `recommended` also has a Fullscreen button (`src/fullscreen.ts`; hidden where `renderer.fullscreenSupport` is `"unsupported"`, such as iPhone and an installed app that already opens fullscreen) and `apple-mobile-web-app-status-bar-style: black-translucent`. Details: `packages/renderer.md` → Mobile readiness.
 
@@ -86,12 +99,21 @@ import { RendererPlugin } from "@yagejs/renderer";
 
 const engine = new Engine();
 engine.use(
-  new RendererPlugin({ width: 800, height: 600, backgroundColor: 0x1a1a2e }),
+  new RendererPlugin({
+    width: 800,
+    height: 600,
+    backgroundColor: 0x1a1a2e,
+    container: document.body,
+  }),
 );
 await engine.start();
 ```
 
 ## Engine Setup
+
+The next two files use a sized `#game` container and a sprite at
+`public/hero.png`. For physics, configure Vite to load WebAssembly as
+shown in the [installation guide](https://yage.dev/getting-started/installation/#vite-setup).
 
 ```ts yage-group="game" yage-file="main.ts"
 import { Engine } from "@yagejs/core";
@@ -100,7 +122,7 @@ import { InputPlugin } from "@yagejs/input";
 import { PhysicsPlugin } from "@yagejs/physics";
 import { GameScene } from "./scene.js";
 
-const engine = new Engine({ debug: true, fixedTimestep: 1 / 60 });
+const engine = new Engine({ fixedTimestep: 1 / 60 });
 engine.use(
   new RendererPlugin({
     width: 800,
@@ -120,14 +142,14 @@ engine.use(
 engine.use(new PhysicsPlugin({ gravity: { x: 0, y: 980 } }));
 
 await engine.start();
-engine.scenes.push(new GameScene());
+await engine.scenes.push(new GameScene());
 ```
 
 ## Scene, Entity, Component
 
 Every scene is a `Scene` subclass. An entity type is an `Entity` subclass whose `setup(params)` adds its components. Game logic lives in components.
 
-```ts yage-group="game" yage-file="scene.ts" yage-context="engine"
+```ts yage-group="game" yage-file="scene.ts"
 import { Component, Entity, Scene, Transform, Vec2 } from "@yagejs/core";
 import { CameraEntity, SpriteComponent, texture } from "@yagejs/renderer";
 import { InputManagerKey } from "@yagejs/input";
@@ -164,8 +186,6 @@ export class GameScene extends Scene {
     this.spawn(CameraEntity, { follow: player });
   }
 }
-
-engine.scenes.push(new GameScene());
 ```
 
 - `this.spawn(Class, params)` types `params` from `setup()`. The entity's debug name is its class name.
@@ -181,11 +201,15 @@ The Inspector is an introspection API for the browser console while iterating, a
 
 ```ts yage-context="browser"
 import { Engine } from "@yagejs/core";
+import { RendererPlugin } from "@yagejs/renderer";
 import { DebugPlugin } from "@yagejs/debug";
 import { InputPlugin } from "@yagejs/input";
 
 const engine = new Engine({ debug: true });
-engine.use(new DebugPlugin()); // installs the Inspector; inspector.time (freeze/step) needs it
+engine.use(
+  new RendererPlugin({ width: 800, height: 600, container: document.body }),
+);
+engine.use(new DebugPlugin()); // installs the Inspector and enables frame stepping
 engine.use(new InputPlugin({ actions: {} })); // inspector.input needs InputPlugin
 await engine.start();
 
