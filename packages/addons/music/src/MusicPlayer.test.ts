@@ -366,6 +366,33 @@ it("pauses at the same beat and cancels booked voices before resuming", () => {
   audio.tick(5.1, 5.2);
   expect(audio.notes.at(-1)?.options.at).toBeCloseTo(5.133333333);
 });
+it("holds the current harmony and song while paused across a booked transition", () => {
+  const p = new MusicPlayer(audio.asManager());
+  p.play(
+    {
+      ...song,
+      harmony: [
+        { beat: 0, key: 0, chord: [60] },
+        { beat: 1, key: 2, chord: [62] },
+      ],
+    },
+    { at: 0 },
+  );
+  audio.currentTime = 0.2;
+  const transition = p.transition({ ...song, id: "next" });
+  p.pause();
+  audio.tick(transition + 1);
+
+  expect(p.keyAt()).toBe(0);
+  expect(p.harmonyAt()).toEqual([60]);
+  expect(p.getDiagnostics()).toMatchObject({ state: "paused", song: "waltz" });
+  expect(p.keyAt(0.6)).toBe(2);
+  expect(p.harmonyAt(0.6)).toEqual([62]);
+
+  p.resume();
+  expect(p.keyAt()).toBe(0);
+  expect(p.getDiagnostics().song).toBe("waltz");
+});
 it("releases all channels and the scheduler when disposed", () => {
   const p = new MusicPlayer(audio.asManager());
   p.play(song, { at: 0 });
