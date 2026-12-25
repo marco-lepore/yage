@@ -53,6 +53,7 @@ page does on phones.
 └── src/
     ├── boot.ts                    # Engine, plugins, initial scene — every target calls it
     ├── main.web.ts                # the browser entry; yage-pack init adds one per target
+    ├── vite-env.d.ts              # Vite's types for import.meta.env
     ├── assets.ts                  # texture and sound handles, frame sizes
     ├── events.ts                  # game events (PlayerHit, CoinCollected)
     ├── fullscreen.ts              # the Fullscreen button in index.html
@@ -163,8 +164,8 @@ Follow these rules for every entity, component, and scene you add.
 - **Randomness comes from the scene.** `this.use(RandomKey)` returns the
   scene's `RandomService`, with `float()`, `range(min, max)`,
   `int(min, max)`, `pick(array)`, and `shuffle(array)`. Do not use
-  `Math.random`. `window.__yage__.inspector.setSeed(1)` seeds every scene's
-  generator, so a test run is reproducible.
+  `Math.random`. Under `npm run dev`, `window.__yage__.inspector.setSeed(1)`
+  seeds every scene's generator, so a test run is reproducible.
 - **Change a visual through its component.** Move an entity with its
   `Transform` (`setPosition`, `setScale`). Set `visible`, `alpha` and `tint`
   on the visual component (`sprite.alpha = 0.5`), and change text with
@@ -256,9 +257,8 @@ desktop or mobile entry. A component reaches the saves with
 
 ## Runtime inspector
 
-`boot.ts` starts the engine with `debug: true`, which publishes
-`window.__yage__`, and installs `DebugPlugin`, which puts the inspector on it.
-In the browser console:
+Under `npm run dev`, `boot.ts` enables debug mode and installs `DebugPlugin`.
+Production builds leave both off. In the development browser console, try
 
 ```js
 window.__yage__.inspector.snapshot();

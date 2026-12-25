@@ -204,6 +204,21 @@ describe("templates registry", () => {
     60_000,
   );
 
+  it("compiles the minimal starter with its optional plugins uncommented", () => {
+    const dir = join(templatesRoot, "minimal");
+    const path = "src/boot.ts";
+    const boot = readFileSync(join(dir, path), "utf8");
+    // Include multiline calls, without uncommenting prose or shell commands.
+    const enabled = boot.replace(
+      /^ *\/\/ (?:import \{|(?:if \(debug\) )?engine\.use\()[^;]*;/gm,
+      (statement) => statement.replace(/^( *)\/\/ /gm, "$1"),
+    );
+    for (const name of ["Physics", "Input", "Audio", "Debug"]) {
+      expect(enabled).toContain(`\nimport { ${name}Plugin }`);
+    }
+    expect(typeErrors(dir, new Map([[path, enabled]]))).toBe("");
+  }, 60_000);
+
   it("installs the service worker in the browser build only", () => {
     const vite = readFileSync(
       join(templatesRoot, "recommended", "vite.config.ts"),
