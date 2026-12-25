@@ -110,6 +110,23 @@ describe("Entity", () => {
       expect(pos.entity).toBe(e);
     });
 
+    it("refuses an attached instance before changing either entity", () => {
+      const { scene, context } = createMockScene();
+      const first = scene.spawn("first");
+      const second = scene.spawn("second");
+      const component = first.add(new PositionComponent());
+      const added = vi.fn();
+      context.resolve(EventBusKey).on("component:added", added);
+
+      expect(() => second.add(component)).toThrow(
+        /PositionComponent.*first.*second/,
+      );
+      expect(component.entity).toBe(first);
+      expect(first.get(PositionComponent)).toBe(component);
+      expect(second.has(PositionComponent)).toBe(false);
+      expect(added).not.toHaveBeenCalled();
+    });
+
     it("throws on duplicate component type", () => {
       const e = new Entity("test");
       e.add(new PositionComponent());
@@ -1291,7 +1308,7 @@ describe("Entity activeness", () => {
   });
 
   it("does not propagate a stale deactivation to children after an onDisable reactivates the entity", () => {
-    const { scene } = createMockScene();
+    const { scene, context } = createMockScene();
     const parent = scene.spawn("parent");
     const child = parent.spawnChild("child");
     let armed = false;
@@ -1300,7 +1317,9 @@ describe("Entity activeness", () => {
         if (armed) this.entity.setActive(true);
       }
     }
-    parent.add(new ReentrantComponent());
+    const queries = context.resolve(QueryCacheKey) as QueryCache;
+    const live = queries.register([ReentrantComponent]);
+    const component = parent.add(new ReentrantComponent());
 
     armed = true;
     parent.setActive(false);
@@ -1310,6 +1329,27 @@ describe("Entity activeness", () => {
     // not overwrite that with the stale `false` it started with.
     expect(parent.isActive).toBe(true);
     expect(child.isActive).toBe(true);
+    expect(component.effectiveEnabled).toBe(true);
+    expect(live.first).toBe(parent);
+    expect(queries.queryOnce([ReentrantComponent]).first).toBe(parent);
+  });
+
+  it("stops a stale sibling cascade when a child reactivates its parent", () => {
+    const { scene } = createMockScene();
+    const parent = scene.spawn("parent");
+    const first = parent.spawnChild("first");
+    const second = parent.spawnChild("second");
+    class WakeParent extends Component {
+      override onDisable(): void {
+        parent.setActive(true);
+      }
+    }
+    first.add(new WakeParent());
+    parent.setActive(false);
+
+    expect(parent.isActive).toBe(true);
+    expect(first.isActive).toBe(true);
+    expect(second.isActive).toBe(true);
   });
 
   it("re-parenting under a dormant parent puts the subtree to sleep", () => {

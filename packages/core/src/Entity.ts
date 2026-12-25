@@ -703,6 +703,11 @@ export class Entity {
           `Components are terminal — create a new instance instead.`,
       );
     }
+    if (component.entity) {
+      throw new Error(
+        `Component ${cls.name} already belongs to entity "${component.entity.name}" and cannot be added to "${this.name}". Create a new instance.`,
+      );
+    }
     component.entity = this;
     this.components.set(cls, component);
     for (const ancestor of classChain(cls)) {
@@ -711,6 +716,7 @@ export class Entity {
       else this.byClass.set(ancestor, [component]);
     }
     this._invalidateUpdateOrder(component);
+    if (component instanceof Transform) component._markDirty(true);
     // `onAdd` is where a component validates its dependencies, so this is a
     // throw site the game hits often while it is being written. Attribute it
     // to the component, the way `onEnable` and `update` are attributed.
@@ -778,6 +784,7 @@ export class Entity {
     comp._markTornDown();
     this.components.delete(cls);
     this._unindex(comp, cls);
+    if (comp instanceof Transform) comp._markDirty(true);
     this._updateOrder = null;
     this.callbacks?.onComponentRemoved(this, cls);
   }
@@ -998,20 +1005,19 @@ export class Entity {
     if (next && this._destroyed) return;
     this._activeInHierarchy = next;
 
-    if (next) {
-      this.callbacks?.onEntityActivated(this);
-      for (const comp of this.components.values()) comp._refreshEnabled();
-    } else {
-      for (const comp of this.components.values()) comp._refreshEnabled();
-      this.callbacks?.onEntityDeactivated(this);
-    }
+    if (next) this.callbacks?.onEntityActivated(this);
+    for (const comp of this.components.values()) comp._refreshEnabled();
 
-    // A hook just above may have called `setActive` on this same entity —
-    // a reentrant call already propagated the current value to every child.
+    // A reentrant setActive already updated the queries and descendants.
+    // Do not publish the stale transition over it.
     if (this._activeInHierarchy !== next) return;
+    if (!next) this.callbacks?.onEntityDeactivated(this);
 
     if (this._children) {
-      for (const child of this._children) child._applyActive(next);
+      for (const child of this._children) {
+        child._applyActive(next);
+        if (this._activeInHierarchy !== next) return;
+      }
     }
   }
 

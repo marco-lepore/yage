@@ -329,11 +329,13 @@ export class Transform extends Component {
   }
 
   /**
-   * Mark this transform and all descendant transforms as dirty.
+   * Mark this transform and all descendant transforms as dirty. Adding or
+   * removing a transform changes the parent a child resolves, even if this
+   * transform has never been read and is still dirty.
    * @internal
    */
-  _markDirty(): void {
-    if (this._dirty) return;
+  _markDirty(membershipChanged = false): void {
+    if (this._dirty && !membershipChanged) return;
     this._dirty = true;
     for (const child of this.entity?.children ?? []) {
       child.tryGet(Transform)?._markDirty();
