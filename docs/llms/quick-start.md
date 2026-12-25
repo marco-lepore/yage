@@ -12,7 +12,8 @@ Pick `recommended` for a playable platformer seed (physics, input, animations, e
 
 Both templates set the engine up in `src/boot.ts` and call it from `src/main.web.ts`, the browser entry. `boot` takes `hostPlugins` and a `saveAdapter` and registers `SavePlugin` with it. `main.web.ts` passes `localStorageAdapter({ namespace })`, and create-yage writes the project's name into that namespace once. Renaming the project later does not change the namespace. Changing the namespace after the first release leaves players' saves behind.
 
-For desktop and mobile, include the host packages when creating the game.
+Mobile builds require Node.js 22.12.0 or later. Electron requires 22.13.0 or
+later. Include the host packages when creating the game.
 Run `yage-pack init` from the project directory after installing dependencies.
 Choose a stable app ID and pass one `--target` per platform.
 
@@ -22,7 +23,7 @@ cd my-game
 npx yage-pack init --target electron --target ios --target android --app-id com.example.mygame
 ```
 
-See [Packaging](tools/pack.md) for the next steps.
+See [Packaging](/llms/tools/pack.md) for the next steps.
 
 Both templates' `index.html` is set up for phones: `viewport-fit=cover`, and a `#game` container sized `100dvh` (with a `100vh` fallback) and padded by `env(safe-area-inset-*)`. `recommended` also has a Fullscreen button (`src/fullscreen.ts`; hidden where `renderer.fullscreenSupport` is `"unsupported"`, such as iPhone and an installed app that already opens fullscreen) and `apple-mobile-web-app-status-bar-style: black-translucent`. Details: `packages/renderer.md` → Mobile readiness.
 

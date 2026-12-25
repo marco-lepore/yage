@@ -17,12 +17,15 @@ talks to the app through Capacitor's official plugins.
 
 ## Install
 
+Mobile builds require Node.js 22.12.0 or later.
+
 ```sh
-npm install @yagejs/host-capacitor
-npm install @capacitor/core @capacitor/app @capacitor/filesystem @capacitor/screen-orientation
+npm install @yagejs/host-capacitor @yagejs/save
+npm install @capacitor/core @capacitor/app @capacitor/filesystem @capacitor/screen-orientation @capacitor/ios @capacitor/android
+npm install -D @capacitor/cli @yagejs-tools/pack
 ```
 
-The four `@capacitor/*` packages belong to the app's own `dependencies`:
+Keep the Capacitor runtime, plugins and platforms in the app's own `dependencies`.
 `npx cap sync` installs the native half of the plugins the app itself names,
 and a plugin that arrives only as another package's dependency has no native
 half. A missing plugin stops the start with a message naming the package to
@@ -43,6 +46,10 @@ plugin and save adapter unconditionally, so a build that reaches a page
 outside an app stops with an authored error rather than running as a browser
 game.
 
+The `create-yage` templates size `#game` to the viewport. In a manual setup,
+add `<div id="game"></div>` to `index.html` and give it a size in CSS.
+The renderer fits the canvas to that element.
+
 ```ts yage-group="targets" yage-file="boot.ts"
 import { Engine } from "@yagejs/core";
 import type { Plugin } from "@yagejs/core";
@@ -56,9 +63,12 @@ export interface BootOptions {
 }
 
 export async function boot(options: BootOptions): Promise<Engine> {
+  const container = document.getElementById("game");
+  if (!container) throw new Error("boot: missing #game in index.html");
+
   const engine = new Engine();
   for (const plugin of options.hostPlugins) engine.use(plugin);
-  engine.use(new RendererPlugin({ width: 640, height: 360 }));
+  engine.use(new RendererPlugin({ width: 640, height: 360, container }));
   engine.use(
     new SavePlugin({ save: createSave({ adapter: options.saveAdapter }) }),
   );
@@ -233,7 +243,7 @@ throws at the call.
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ios.contentInset`                  | `"never"`, so the page owns its safe areas                                                                                                                                |
 | `App.disableBackButtonHandler`      | unset, so Back reaches the game                                                                                                                                           |
-| The four plugin packages            | in the app's `dependencies`, then `npx cap sync`                                                                                                                          |
+| Runtime, plugins and platforms      | in the app's `dependencies`, then `npx cap sync`                                                                                                                          |
 | `ios/App/App/PrivacyInfo.xcprivacy` | declares `NSPrivacyAccessedAPICategoryFileTimestamp` with reason `C617.1`, which `@capacitor/filesystem` requires; `npx yage-pack check --target ios --release` checks it |
 
 A `capacitor.config.ts` that exports `capacitorConfig()` from
@@ -259,13 +269,29 @@ that reads `renderer.fullscreenSupport` never reaches.
 
 ## Building the native projects
 
-The Capacitor CLI generates and synchronizes them:
+Once `src/boot.ts` exports `boot`, run the following from the game directory.
+Replace `com.example.mygame` with the app ID you will keep across releases.
+`yage-pack init` writes the mobile entry, Capacitor config and npm scripts.
+It keeps files that already exist.
 
 ```sh
+npx yage-pack init --target ios --target android --app-id com.example.mygame
+```
+
+The `create-yage` templates already map Vite's `capacitor` mode to
+`src/main.capacitor.ts` and `dist-capacitor/`. For a manual setup, configure
+[one build per target](/llms/tools/pack.md) first.
+Build the page, add each native project once, then sync the app.
+
+```sh
+npm run build:capacitor
 npx cap add ios --packagemanager SPM
 npx cap add android
-npx cap sync
+npm run sync:capacitor
 ```
+
+After changes, `npm run sync:capacitor` rebuilds the page and syncs the
+native projects.
 
 Every plugin this package uses ships a `Package.swift`, so an iOS project
 needs no other dependency manager.

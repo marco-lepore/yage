@@ -36,8 +36,10 @@ also passes `boot` the save adapter for its build. `src/main.web.ts` keeps
 saves in the browser's storage under a namespace set to the project's name,
 so games served from one site keep their saves apart. Renaming the project
 later does not change the namespace. Changing the namespace after the first
-release leaves every player's saves behind. Add the packages for the desktop
-and mobile targets with
+release leaves every player's saves behind.
+
+Mobile builds require Node.js 22.12.0 or later. Electron requires 22.13.0 or
+later. Add the packages for the desktop and mobile targets with
 `npm create yage@latest my-game -- --features electron,capacitor`, and see
 [Packaging for desktop and mobile](/tooling/packaging/).
 
