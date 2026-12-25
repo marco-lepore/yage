@@ -266,7 +266,7 @@ describe("Hotbar", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
-  it("ends a slot's earlier hold before the slot's next activation runs", () => {
+  it("releases each hold on its own binding before replacement or on input release", () => {
     const log: string[] = [];
     const binding = (name: string) => ({
       label: name,
@@ -274,7 +274,9 @@ describe("Hotbar", () => {
         log.push(`activate ${name}`);
         return { ok: true as const };
       },
-      release: () => log.push(`release ${name}`),
+      release() {
+        log.push(`release ${this.label}`);
+      },
     });
     const model = new Hotbar({
       bindings: { a: binding("a"), b: binding("b") },
