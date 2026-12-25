@@ -431,24 +431,95 @@ describe("writeBuildRecord", () => {
     });
   });
 
-  it("refuses an output that is not a record, and leaves it alone", async () => {
-    const root = game();
-    const out = path.join(root, "keep.json");
-    writeFileSync(out, '{"important":true}\n');
-    await expect(
-      writeBuildRecord({
+  it.each([
+    '{"important":true}\n',
+    '{"schema":1,"target":"android","settingForGame":42}\n',
+    '{"schema":1,"target":"android","app":{"appId":"com.example.mygame"}}\n',
+    "{incomplete json",
+  ])(
+    "leaves an unrelated output byte-for-byte unchanged (%s)",
+    async (body) => {
+      const root = game();
+      const out = path.join(root, "keep.json");
+      writeFileSync(out, body);
+      await expect(
+        writeBuildRecord({
+          root,
+          target: "android",
+          profile: "release",
+          artifacts: [],
+          run: noGit,
+          out,
+        }),
+      ).rejects.toThrow(
+        `record: ${out} exists and is not a build record. Choose another --out.`,
+      );
+      expect(readFileSync(out)).toEqual(Buffer.from(body));
+    },
+  );
+
+  it("checks nested fields before replacing a previous record", async () => {
+    const root = game({ "game.apk": "package" });
+    const out = path.join(root, "record.json");
+    const options = {
+      root,
+      target: "android" as const,
+      profile: "release" as const,
+      artifacts: [path.join(root, "game.apk")],
+      run: noGit,
+      out,
+    };
+    const { record } = await writeBuildRecord(options);
+    await writeBuildRecord(options);
+
+    for (const change of [
+      { schema: 2 },
+      { settingForGame: 42 },
+      { target: "other" },
+      { profile: "production" },
+      { app: { ...record.app, build: 12 } },
+      { source: { ...record.source, dirty: [true] } },
+      { packages: { dependency: 42 } },
+      { dependencies: [] },
+      { hostBridgeProtocol: "1" },
+      { toolchain: { ...record.toolchain, osVersion: undefined } },
+      { web: { ...record.web, files: [{ path: "partial" }] } },
+      { web: { ...record.web, digest: "partial" } },
+      { artifacts: [{ ...record.artifacts[0], kind: "game" }] },
+      { artifacts: [{ ...record.artifacts[0], signed: true }] },
+    ]) {
+      const body = JSON.stringify({ ...record, ...change }, null, 2);
+      writeFileSync(out, body);
+      await expect(writeBuildRecord(options)).rejects.toThrow(
+        "exists and is not a build record",
+      );
+      expect(readFileSync(out)).toEqual(Buffer.from(body));
+    }
+  });
+
+  it.each([false, true])(
+    "keeps a file changed while collecting metadata (previous record %s)",
+    async (exists) => {
+      const root = game();
+      const out = path.join(root, "output.json");
+      const options = {
         root,
-        target: "electron",
-        profile: "release",
+        target: "android" as const,
+        profile: "release" as const,
         artifacts: [],
         run: noGit,
         out,
-      }),
-    ).rejects.toThrow(
-      `record: ${out} exists and is not a build record. Choose another --out.`,
-    );
-    expect(readFileSync(out, "utf8")).toBe('{"important":true}\n');
-  });
+      };
+      if (exists) await writeBuildRecord(options);
+      const body = '{"settingForGame":42}\n';
+      const pending = writeBuildRecord(options);
+      writeFileSync(out, body);
+      await expect(pending).rejects.toThrow(
+        "changed while collecting build metadata",
+      );
+      expect(readFileSync(out)).toEqual(Buffer.from(body));
+    },
+  );
 
   it("refuses an output that is not JSON", async () => {
     const root = game();

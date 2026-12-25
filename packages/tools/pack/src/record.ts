@@ -19,19 +19,23 @@ import {
   WEB_DIRS,
 } from "./project.js";
 import { run as defaultRun, javaBinary, type RunResult } from "./run.js";
-import type { Target } from "./types.js";
+import { TARGETS, type Target } from "./types.js";
+
+const ARTIFACT_KINDS = [
+  "electron-app",
+  "electron-zip",
+  "electron-maker-file",
+  "ios-simulator-app",
+  "ios-app",
+  "ios-archive",
+  "ios-ipa",
+  "android-apk",
+  "android-aab",
+] as const;
+const SIGNATURES = ["signed", "ad-hoc", "unsigned", "unknown"] as const;
 
 /** What a build produced, by the shape the target's tools give it. */
-export type ArtifactKind =
-  | "electron-app"
-  | "electron-zip"
-  | "electron-maker-file"
-  | "ios-simulator-app"
-  | "ios-app"
-  | "ios-archive"
-  | "ios-ipa"
-  | "android-apk"
-  | "android-aab";
+export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
 /** One file or bundle a build produced. */
 export interface BuildArtifact {
@@ -40,7 +44,7 @@ export interface BuildArtifact {
   readonly isDirectory: boolean;
   readonly bytes: number;
   readonly sha256: string;
-  readonly signed: "signed" | "ad-hoc" | "unsigned" | "unknown";
+  readonly signed: (typeof SIGNATURES)[number];
 }
 
 /** Everything that went into one build, written beside its artifacts. */
@@ -151,27 +155,37 @@ export async function writeBuildRecord(
   if (!file.endsWith(".json")) {
     throw new Error(`record: --out must end in .json, got ${options.out}.`);
   }
+  let previous: string | undefined;
   if (existsSync(file)) {
     let existing: unknown;
     try {
-      existing = JSON.parse(readFileSync(file, "utf8"));
+      previous = readFileSync(file, "utf8");
+      existing = JSON.parse(previous);
     } catch {
       existing = undefined;
     }
-    const shaped =
-      typeof existing === "object" &&
-      existing !== null &&
-      (existing as { schema?: unknown }).schema === 1 &&
-      typeof (existing as { target?: unknown }).target === "string";
-    if (!shaped) {
+    if (!isBuildRecord(existing)) {
       throw new Error(
         `record: ${file} exists and is not a build record. Choose another --out.`,
       );
     }
   }
   const record = await buildRecord(options);
+  // Hashing artifacts yields to other writers. Only replace the same record
+  // we validated above, and create a new output exclusively.
+  const changed =
+    previous === undefined
+      ? existsSync(file)
+      : readFileSync(file, "utf8") !== previous;
+  if (changed) {
+    throw new Error(
+      `record: ${file} changed while collecting build metadata. Choose another --out.`,
+    );
+  }
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
+  writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`, {
+    flag: previous === undefined ? "wx" : "w",
+  });
   return { record, file };
 }
 
@@ -390,3 +404,83 @@ function firstLine(result: RunResult): string | null {
   const text = `${result.stdout}${result.stderr}`.trim();
   return text.length === 0 ? null : (text.split("\n")[0] as string).trim();
 }
+
+type FieldCheck = (value: unknown) => boolean;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Refuse missing and extra fields. Adding a field to a record type also
+ * requires its check here before the writer can replace such a record. */
+function fieldsOf<T extends object>(
+  checks: Record<keyof T, FieldCheck>,
+): FieldCheck {
+  const size = Object.keys(checks).length;
+  return (value) => {
+    if (!isObject(value) || Object.keys(value).length !== size) return false;
+    for (const key in checks) {
+      if (!Object.hasOwn(value, key) || !checks[key](value[key])) return false;
+    }
+    return true;
+  };
+}
+
+function arrayOf(check: FieldCheck): FieldCheck {
+  return (value) => Array.isArray(value) && value.every(check);
+}
+
+const isText: FieldCheck = (value) => typeof value === "string";
+const nullableText: FieldCheck = (value) => value === null || isText(value);
+const versions: FieldCheck = (value) =>
+  isObject(value) && Object.values(value).every(isText);
+const digest: FieldCheck = (value) =>
+  typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+const fileFields = {
+  path: isText,
+  bytes: (value) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
+  sha256: digest,
+} satisfies Record<keyof HashedFile, FieldCheck>;
+
+const isBuildRecord = fieldsOf<BuildRecord>({
+  schema: (value) => value === 1,
+  createdAt: isText,
+  target: (value) => TARGETS.some((target) => target === value),
+  profile: (value) => value === "development" || value === "release",
+  app: fieldsOf<BuildRecord["app"]>({
+    appId: isText,
+    name: isText,
+    version: isText,
+    build: nullableText,
+  }),
+  source: fieldsOf<BuildRecord["source"]>({
+    commit: nullableText,
+    dirty: (value) =>
+      value === null || (Array.isArray(value) && value.every(isText)),
+  }),
+  packages: versions,
+  dependencies: versions,
+  hostBridgeProtocol: (value) => value === null || Number.isFinite(value),
+  toolchain: fieldsOf<BuildRecord["toolchain"]>({
+    node: isText,
+    os: isText,
+    osVersion: isText,
+    arch: isText,
+    xcode: nullableText,
+    java: nullableText,
+  }),
+  web: fieldsOf<BuildRecord["web"]>({
+    dir: isText,
+    files: arrayOf(fieldsOf<HashedFile>(fileFields)),
+    digest,
+  }),
+  artifacts: arrayOf(
+    fieldsOf<BuildArtifact>({
+      ...fileFields,
+      kind: (value) => ARTIFACT_KINDS.some((kind) => kind === value),
+      isDirectory: (value) => typeof value === "boolean",
+      signed: (value) => SIGNATURES.some((signature) => signature === value),
+    }),
+  ),
+});
