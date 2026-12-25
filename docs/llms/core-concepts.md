@@ -237,11 +237,14 @@ All four operations are queued. For each push or replacement, the manager
 awaits plugin `beforeEnter` hooks and then the incoming scene's preload.
 Use a fresh instance for a scene already on the stack.
 
-A failed preload rejects the operation and leaves the stack unchanged.
+If an asset loader fails, the operation rejects and the stack stays unchanged.
 You can retry with the same instance. If the engine shuts down during
 preparation, the new scene never enters. In either case, plugins that
 started `beforeEnter` receive `afterExit` to release their resources. The
 incoming scene receives neither `onEnter` nor `onExit`.
+
+A throw from `beforeEnter` or `onProgress` stops entry immediately. The
+operation rejects and no further hooks run, including `afterExit`.
 
 Scene hooks, every one `Scene` declares: `onProgress(ratio)` (asset preload progress, 0→1), `onEnter`, `onExit`, `onPause` (scene became effectively paused — covered by a pushed `pauseBelow` scene, manual `paused = true`, or the manager's `autoPause` while the host is inactive), `onResume` (scene became effectively unpaused). `LoadingScene` adds one more, `onLoadError(error)`, for a preload that fails.
 

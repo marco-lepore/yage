@@ -527,6 +527,57 @@ describe("SceneManager", () => {
       expect(next.enterCalled).toBe(true);
     });
 
+    it.each(["cached", "initial", "loaded"] as const)(
+      "stops without releasing scopes when %s progress throws",
+      async (stage) => {
+        const { manager, hooks, assets } = setupEntry();
+        assets.registerLoader("fake", { load: async () => "ready" });
+        if (stage === "cached") await assets.loadAll([asset]);
+        const next = new Level("next");
+        const release = vi.fn();
+        hooks.register({
+          beforeEnter: (s) => s.registerScoped(resource, "live"),
+          afterExit: release,
+        });
+        const error = new Error("progress failed");
+        next.onProgress.mockImplementation((ratio: number) => {
+          if (ratio === (stage === "initial" ? 0 : 1)) throw error;
+        });
+
+        await expect(manager.push(next)).rejects.toBe(error);
+        expect(release).not.toHaveBeenCalled();
+        expect(next.tryResolveScoped(resource)).toBe("live");
+        expect(next.enterCalled).toBe(false);
+        expect(manager.all).toEqual([]);
+      },
+    );
+
+    it("keeps a prefetched progress failure terminal when an entry joins it", async () => {
+      const { manager, hooks, assets } = setupEntry();
+      const gate = Promise.withResolvers<string>();
+      assets.registerLoader("fake", { load: () => gate.promise });
+      const next = new Level("next");
+      const release = vi.fn();
+      const prepared = Promise.withResolvers<undefined>();
+      hooks.register({
+        beforeEnter: () => prepared.resolve(undefined),
+        afterExit: release,
+      });
+      const error = new Error("listener failed");
+      const prefetch = manager.preload(next, (ratio) => {
+        if (ratio === 1) throw error;
+      });
+      const pending = manager.push(next);
+      await prepared.promise;
+      gate.resolve("done");
+      await Promise.all([
+        expect(prefetch).rejects.toBe(error),
+        expect(pending).rejects.toBe(error),
+      ]);
+      expect(release).not.toHaveBeenCalled();
+      expect(next.enterCalled).toBe(false);
+    });
+
     it("ignores late progress from a sibling after its manifest failed", async () => {
       const { manager, assets } = setupEntry();
       const gate = Promise.withResolvers<string>();

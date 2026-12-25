@@ -47,6 +47,8 @@ interface PreloadRun {
   listeners: Array<(ratio: number) => void>;
   /** Last ratio reported, so a caller joining mid-load starts from it. */
   ratio: number;
+  /** A throwing listener ends any entry that claimed this prefetch. */
+  progressFailed: boolean;
 }
 
 /** Stack-based scene manager with push/pop/replace semantics. */
@@ -345,8 +347,9 @@ export class SceneManager {
       run: Promise.resolve(),
       listeners: onProgress ? [onProgress] : [],
       ratio: 0,
+      progressFailed: false,
     };
-    entry.run = this._loadSceneAssets(scene, (ratio) => {
+    entry.run = this._loadSceneAssets(scene, entry, (ratio) => {
       entry.ratio = ratio;
       for (const listener of entry.listeners) {
         this._invokeCallback(() => listener(ratio), callerInfo);
@@ -509,10 +512,7 @@ export class SceneManager {
         // Keep the outgoing scene intact until the incoming scene is ready.
         await this._preloadScene(scene);
       } catch (error) {
-        // A throwing beforeEnter ends the hook sequence. A failed asset
-        // load, in contrast, must release the scopes prepared for it.
-        if (preparation.awaitingHooks) this._preparing.delete(scene);
-        else this._discardPreparation(scene);
+        this._preparing.delete(scene);
         throw error;
       }
 
@@ -593,15 +593,22 @@ export class SceneManager {
     const prefetch = this._preloads.get(scene);
     if (prefetch) {
       this._preloads.delete(scene);
-      await prefetch.run;
-      return;
     }
-    await this._loadSceneAssets(scene);
+    const progress = prefetch ?? { progressFailed: false };
+    try {
+      await (prefetch?.run ?? this._loadSceneAssets(scene, progress));
+    } catch (error) {
+      // Only loader failures release prepared scopes. A game callback
+      // throwing ends the sequence, including on a claimed prefetch.
+      if (!progress.progressFailed) this._discardPreparation(scene);
+      throw error;
+    }
   }
 
   /** Load the manifest. `onProgress` runs unwrapped: `preload` attributes it. */
   private async _loadSceneAssets(
     scene: Scene,
+    progress: Pick<PreloadRun, "progressFailed">,
     onProgress?: (ratio: number) => void,
   ): Promise<void> {
     if (!scene.preload?.length || !this.assetManager) return;
@@ -610,9 +617,16 @@ export class SceneManager {
     try {
       await this.assetManager.loadAll(scene.preload, (ratio) => {
         if (!loading || this._destroyed) return;
-        const hook = scene.onProgress;
-        if (hook) this._invokeCallback(() => hook.call(scene, ratio), hookInfo);
-        if (!this._destroyed) onProgress?.(ratio);
+        try {
+          const hook = scene.onProgress;
+          if (hook)
+            this._invokeCallback(() => hook.call(scene, ratio), hookInfo);
+          if (!this._destroyed) onProgress?.(ratio);
+        } catch (error) {
+          loading = false;
+          progress.progressFailed = true;
+          throw error;
+        }
       });
     } finally {
       // Sibling loaders can settle after a rejected manifest. Their progress

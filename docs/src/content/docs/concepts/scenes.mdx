@@ -183,14 +183,17 @@ Every push and every replace preloads the scene it is entering before
 is skipped for a scene with nothing to preload. No step of this flow is
 per-frame.
 
-If preload fails, the push or replacement rejects and the current scene
-stays in place. Retry with the same incoming scene instance. If a scene is
-already on the stack, use a fresh instance for another entry.
+If an asset loader fails, the push or replacement rejects and the current
+scene stays in place. Retry with the same incoming scene instance. If a scene
+is already on the stack, use a fresh instance for another entry.
 
 Destroying the engine during preparation prevents the new scene from
-entering. On shutdown or a failed preload, the incoming scene receives
+entering. On shutdown or a loader failure, the incoming scene receives
 neither `onEnter` nor `onExit`. A plugin that started `beforeEnter` receives
 `afterExit` so it can release its scene resources.
+
+A throw from `beforeEnter` or `onProgress` stops entry immediately. The
+operation rejects and no further hooks run, including `afterExit`.
 
 `onPause` and `onResume` fire on **every** effective pause transition, not
 just stack changes: setting `scene.paused = true` from game code, the

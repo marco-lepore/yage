@@ -19,9 +19,10 @@ export interface SceneHooks {
   /**
    * Runs after `onExit` + `_destroyAllEntities` and before the scene's
    * scoped-service map is cleared. Fires on `pop`, `replace`, `clear`, and
-   * `_unmountDetached`. If preload fails or shutdown interrupts entry, plugins
-   * whose `beforeEnter` started also receive this hook to release their
-   * scoped resources. The scene itself receives no `onExit` in that case.
+   * `_unmountDetached`. If an asset loader fails or shutdown interrupts entry,
+   * plugins whose `beforeEnter` started also receive this hook to release
+   * their scoped resources. The scene receives no `onExit` in that case.
+   * A throwing `beforeEnter` or progress hook stops the sequence immediately.
    */
   afterExit?(scene: Scene): void;
 }
