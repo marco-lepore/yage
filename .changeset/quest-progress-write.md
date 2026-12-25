@@ -2,4 +2,4 @@
 "@yagejs-addons/quests": patch
 ---
 
-Reject `NaN` in `advance` and `setProgress` on active quests before progress or events change. Later updates can still complete the objective.
+On active quests, `advance` and `setProgress` now reject `NaN`, `Infinity` and `-Infinity` before changing progress or emitting events. Both methods still ignore inactive quests.

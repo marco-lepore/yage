@@ -74,12 +74,10 @@ it; reactions to its events live in components, not in `onEnter` closures.
   `"already-active"`, `"already-completed"` (also covers a `failed` quest —
   terminal states share this reason), `"unknown-quest"` (id absent from the
   catalog — never throws; a boundary check).
-- `advance(quest, objective, amount = 1): void` — active-only. Clamps to the
-  target; **silent no-op** (no event) if the quest isn't `active`, or if
-  `amount <= 0`. Progress never decreases via `advance`.
-- `setProgress(quest, objective, count): void` — active-only. Sets the count
-  absolutely, `clamp(count, 0, target)` — CAN decrease. Silent no-op if
-  inactive.
+- `advance(quest, objective, amount = 1): void` — active-only. Increases
+  progress up to the target. Ignores finite amounts at or below zero.
+- `setProgress(quest, objective, count): void` — active-only. Sets progress
+  to `clamp(count, 0, target)` and can decrease it.
 - `complete(quest, objective): void` — active-only; drives straight to the
   target. No-op if already done or inactive.
 - `completeQuest(quest): void` — completes only when the quest is active and
@@ -91,6 +89,10 @@ it; reactions to its events live in components, not in `onEnter` closures.
   terminal. `failed` is terminal (there is no re-open or retry) — a failed
   quest never reaches `completed`, so any quest that `requires` it stays
   `locked` permanently.
+
+On active quests, `advance` and `setProgress` throw for non-finite inputs
+(`NaN`, `Infinity`, `-Infinity`) before changing state or emitting events.
+Both methods silently ignore inactive quests, even with invalid inputs.
 
 Unknown **objective** id (unreachable through the typed API) throws. Unknown
 **quest** id behaves exactly like "not active" everywhere except `start`

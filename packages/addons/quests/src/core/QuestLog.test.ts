@@ -135,25 +135,45 @@ describe("start", () => {
 });
 
 describe("advance / setProgress / complete", () => {
-  it.each(["advance", "setProgress"] as const)(
-    "%s rejects NaN before changing progress or notifying subscribers",
-    (method) => {
+  it.each([NaN, Infinity, -Infinity])(
+    "rejects %s before changing progress or notifying subscribers",
+    (value) => {
       const log = herbLog();
       log.start("gatherHerbs");
+      log.complete("gatherHerbs", "turnIn");
       log.advance("gatherHerbs", "herb", 2);
       const before = log.snapshot();
       const changed = vi.fn();
       log.on("changed", changed);
       log.on("objectiveProgressChanged", changed);
-      expect(() => log[method]("gatherHerbs", "herb", NaN)).toThrow(
-        /herb.*NaN/,
+      log.on("objectiveCompleted", changed);
+      log.on("questCompleted", changed);
+
+      expect(() => log.advance("gatherHerbs", "herb", value)).toThrow(
+        `QuestLog.advance: amount for "gatherHerbs.herb" must be finite, got ${value}`,
+      );
+      expect(() => log.setProgress("gatherHerbs", "herb", value)).toThrow(
+        `QuestLog.setProgress: count for "gatherHerbs.herb" must be finite, got ${value}`,
       );
       expect(changed).not.toHaveBeenCalled();
       expect(log.snapshot()).toEqual(before);
       log.advance("gatherHerbs", "herb", 3);
-      expect(log.progress("gatherHerbs", "herb")).toBe(5);
+      expect(log.isCompleted("gatherHerbs")).toBe(true);
     },
   );
+
+  it("clamps finite advances to the target even when their sum overflows", () => {
+    const log = new QuestLog(
+      defineQuests({
+        q: { title: "Q", objectives: { step: { count: Number.MAX_VALUE } } },
+      }),
+    );
+    log.start("q");
+    log.setProgress("q", "step", Number.MAX_VALUE / 2);
+    log.advance("q", "step", Number.MAX_VALUE);
+    expect(log.progress("q", "step")).toBe(Number.MAX_VALUE);
+    expect(log.isCompleted("q")).toBe(true);
+  });
 
   it("advance bumps and clamps to target, emitting objectiveProgressChanged", () => {
     const log = herbLog();
@@ -220,6 +240,8 @@ describe("advance / setProgress / complete", () => {
 
     log.advance("gatherHerbs", "herb");
     log.setProgress("gatherHerbs", "herb", 3);
+    log.advance("gatherHerbs", "herb", Infinity);
+    log.setProgress("gatherHerbs", "herb", NaN);
     log.complete("gatherHerbs", "turnIn");
 
     expect(advanced).not.toHaveBeenCalled();

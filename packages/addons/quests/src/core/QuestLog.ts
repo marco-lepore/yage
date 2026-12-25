@@ -77,11 +77,10 @@ export class QuestLog<
   }
 
   /**
-   * Bump `objective`'s progress by `amount` (default 1), clamped to its
-   * target. No-op (no event) unless `quest` is currently `active`, and
-   * `amount <= 0` is always a no-op — progress never decreases via `advance`;
-   * use {@link setProgress} for that. Throws if `objective` isn't declared
-   * under `quest` (unreachable through the typed API — a programming error).
+   * Increase progress by `amount` (default 1), up to the objective's target.
+   * Ignores inactive quests. On an active quest, throws if `amount` is
+   * non-finite and ignores finite amounts at or below zero. Use
+   * {@link setProgress} to decrease progress. An unknown objective throws.
    */
   advance<Q extends QuestId<TDefs>>(
     quest: Q,
@@ -90,6 +89,11 @@ export class QuestLog<
   ): void {
     const state = this.states.get(quest);
     if (!state || state.phase !== "active") return;
+    if (!Number.isFinite(amount)) {
+      throw new Error(
+        `QuestLog.advance: amount for "${quest}.${objective}" must be finite, got ${amount}`,
+      );
+    }
     if (amount <= 0) return;
     const def = this.objectiveDef(quest, objective);
     const current = state.objectives.get(objective) ?? 0;
@@ -97,10 +101,10 @@ export class QuestLog<
   }
 
   /**
-   * Set `objective`'s progress to `count` absolutely, clamped to `[0,
-   * target]` — unlike {@link advance}, this can decrease it. No-op unless
-   * `quest` is `active`. Same event chain as `advance` when the value rises
-   * to (or reaches) the target.
+   * Set progress to `count`, clamped to `[0, target]`. This can decrease
+   * progress. Ignores inactive quests. On an active quest, throws if
+   * `count` is non-finite. Reaching the target triggers the same events
+   * as {@link advance}.
    */
   setProgress<Q extends QuestId<TDefs>>(
     quest: Q,
@@ -109,6 +113,11 @@ export class QuestLog<
   ): void {
     const state = this.states.get(quest);
     if (!state || state.phase !== "active") return;
+    if (!Number.isFinite(count)) {
+      throw new Error(
+        `QuestLog.setProgress: count for "${quest}.${objective}" must be finite, got ${count}`,
+      );
+    }
     const def = this.objectiveDef(quest, objective);
     this.applyProgress(quest, state, objective, def, count);
   }
@@ -390,11 +399,6 @@ export class QuestLog<
     value: number,
   ): void {
     const nextProgress = Math.max(0, Math.min(def.count, value));
-    if (!Number.isFinite(nextProgress)) {
-      throw new Error(
-        `QuestLog.applyProgress: progress for "${quest}.${objective}" must be finite, got ${value}`,
-      );
-    }
     const current = state.objectives.get(objective) ?? 0;
     if (nextProgress === current) return;
     state.objectives.set(objective, nextProgress);
