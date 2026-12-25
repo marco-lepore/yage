@@ -24,6 +24,7 @@ interface MaterialProbe {
   emission(): void;
   alpha(alpha: number): void;
   mask(): void;
+  textureMask(inverse: boolean): void;
   filter(): void;
   layerFilter(): void;
   sceneFilter(): void;
@@ -354,6 +355,33 @@ for (const backend of ["webgl", "webgpu"]) {
 }
 
 for (const backend of ["webgl", "webgpu"]) {
+  test(`texture masks use opacity regardless of color on ${backend}`, async ({
+    page,
+  }) => {
+    await openMaterials(page, backend);
+    const result = await page.evaluate(() => {
+      const inspector = window.__yage__!.inspector;
+      const probe = inspector.getExtension<MaterialProbe>("materials")!;
+      const sample = () => probe.pixel(48, 48)[0]!;
+      const before = sample();
+      // The fixture's gray texture is opaque but only half red.
+      probe.textureMask(false);
+      inspector.time.step();
+      const clipped = sample();
+      probe.textureMask(true);
+      inspector.time.step();
+      return { backend: probe.backend(), before, clipped, inverse: sample() };
+    });
+    test.skip(
+      !process.env.CI && backend === "webgpu" && result.backend !== backend,
+      "WebGPU adapter unavailable",
+    );
+    expect(result.backend).toBe(backend);
+    expect(result.before).toBeGreaterThan(60);
+    expect(result.clipped).toBe(result.before);
+    expect(result.inverse).toBeLessThan(3);
+  });
+
   for (const effect of ["filter", "layerFilter", "sceneFilter"] as const) {
     test(`${effect} and masks retain surface coordinates on ${backend}`, async ({
       page,

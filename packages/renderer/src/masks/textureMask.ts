@@ -54,6 +54,7 @@ export function textureMask(
     if (options.height !== undefined) sprite.height = options.height;
     return {
       node: sprite,
+      channel: "alpha",
       owned: true,
       attachToTarget: true,
       inverse: false,

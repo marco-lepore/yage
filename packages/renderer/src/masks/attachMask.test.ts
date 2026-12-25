@@ -104,7 +104,7 @@ vi.mock("../assets.js", () => ({
   resolveTextureInput: (key: string) => `resolved:${key}`,
 }));
 
-import { attachMask } from "./attachMask.js";
+import { attachMask, createMask } from "./attachMask.js";
 import { rectMask } from "./rectMask.js";
 import { textureMask } from "./textureMask.js";
 import { graphicsMask } from "./graphicsMask.js";
@@ -203,6 +203,34 @@ describe("attachMask + rectMask", () => {
 });
 
 describe("textureMask", () => {
+  it("uses alpha on attach, inverse changes and resume without changing a later mask's default", () => {
+    const target = new mocks.MockContainer();
+    const apply = vi.spyOn(target, "setMask");
+    const handle = createMask(
+      target as never,
+      textureMask("vignette"),
+      undefined,
+      true,
+    );
+    handle.setInverse(true);
+    handle.suspend();
+    handle.setInverse(false);
+    handle.resume();
+    handle.remove();
+    attachMask(target as never, () => ({
+      node: new mocks.MockSprite() as never,
+      owned: true,
+      attachToTarget: true,
+      inverse: false,
+    }));
+    expect(apply.mock.calls.map(([options]) => options)).toMatchObject([
+      { channel: "alpha", inverse: false },
+      { channel: "alpha", inverse: true },
+      { channel: "alpha", inverse: false },
+      { channel: "red", inverse: false },
+    ]);
+  });
+
   it("parents a sprite of the texture under the target and owns it", () => {
     const target = new mocks.MockContainer();
     const handle = attachMask(
