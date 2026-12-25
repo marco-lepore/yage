@@ -93,13 +93,7 @@ export class QuestLog<
     if (amount <= 0) return;
     const def = this.objectiveDef(quest, objective);
     const current = state.objectives.get(objective) ?? 0;
-    this.applyProgress(
-      quest,
-      state,
-      objective,
-      def,
-      Math.min(def.count, current + amount),
-    );
+    this.applyProgress(quest, state, objective, def, current + amount);
   }
 
   /**
@@ -116,8 +110,7 @@ export class QuestLog<
     const state = this.states.get(quest);
     if (!state || state.phase !== "active") return;
     const def = this.objectiveDef(quest, objective);
-    const clamped = Math.max(0, Math.min(def.count, count));
-    this.applyProgress(quest, state, objective, def, clamped);
+    this.applyProgress(quest, state, objective, def, count);
   }
 
   /** Drive `objective` straight to its target. No-op if `quest` isn't
@@ -394,8 +387,14 @@ export class QuestLog<
     state: QuestRuntimeState,
     objective: string,
     def: ObjectiveDef,
-    nextProgress: number,
+    value: number,
   ): void {
+    const nextProgress = Math.max(0, Math.min(def.count, value));
+    if (!Number.isFinite(nextProgress)) {
+      throw new Error(
+        `QuestLog.applyProgress: progress for "${quest}.${objective}" must be finite, got ${value}`,
+      );
+    }
     const current = state.objectives.get(objective) ?? 0;
     if (nextProgress === current) return;
     state.objectives.set(objective, nextProgress);
@@ -407,8 +406,7 @@ export class QuestLog<
       count: def.count,
       done,
     });
-    const crossedToTarget = current < def.count && nextProgress >= def.count;
-    if (crossedToTarget) {
+    if (done && current < def.count) {
       this.emitter.emit("objectiveCompleted", {
         questId: quest,
         objectiveId: objective,

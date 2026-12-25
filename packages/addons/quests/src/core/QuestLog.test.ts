@@ -135,6 +135,26 @@ describe("start", () => {
 });
 
 describe("advance / setProgress / complete", () => {
+  it.each(["advance", "setProgress"] as const)(
+    "%s rejects NaN before changing progress or notifying subscribers",
+    (method) => {
+      const log = herbLog();
+      log.start("gatherHerbs");
+      log.advance("gatherHerbs", "herb", 2);
+      const before = log.snapshot();
+      const changed = vi.fn();
+      log.on("changed", changed);
+      log.on("objectiveProgressChanged", changed);
+      expect(() => log[method]("gatherHerbs", "herb", NaN)).toThrow(
+        /herb.*NaN/,
+      );
+      expect(changed).not.toHaveBeenCalled();
+      expect(log.snapshot()).toEqual(before);
+      log.advance("gatherHerbs", "herb", 3);
+      expect(log.progress("gatherHerbs", "herb")).toBe(5);
+    },
+  );
+
   it("advance bumps and clamps to target, emitting objectiveProgressChanged", () => {
     const log = herbLog();
     log.start("gatherHerbs");
