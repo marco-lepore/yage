@@ -19,9 +19,18 @@ export interface SceneHooks {
   /**
    * Runs after `onExit` + `_destroyAllEntities` and before the scene's
    * scoped-service map is cleared. Fires on `pop`, `replace`, `clear`, and
-   * `_unmountDetached`.
+   * `_unmountDetached`. If preload fails or shutdown interrupts entry, plugins
+   * whose `beforeEnter` started also receive this hook to release their
+   * scoped resources. The scene itself receives no `onExit` in that case.
    */
   afterExit?(scene: Scene): void;
+}
+
+/** @internal Plugin scopes being prepared for a scene that has not entered yet. */
+export interface ScenePreparation {
+  started: SceneHooks[];
+  awaitingHooks: boolean;
+  cancelled: boolean;
 }
 
 /**
@@ -55,10 +64,16 @@ export class SceneHookRegistry {
    * through the error boundary and rethrown, stopping later hooks —
    * propagation to the caller (`SceneManager`) is unchanged.
    */
-  async runBeforeEnter(scene: Scene): Promise<void> {
+  async runBeforeEnter(
+    scene: Scene,
+    preparation?: ScenePreparation,
+  ): Promise<void> {
     for (const h of this.hooks) {
+      if (preparation?.cancelled) return;
+      if (!h.beforeEnter) continue;
+      preparation?.started.push(h);
       try {
-        await h.beforeEnter?.(scene);
+        await h.beforeEnter(scene);
       } catch (err) {
         this.errorBoundary?.reportLifecycleError(err, {
           kind: "Scene beforeEnter hook",
@@ -77,8 +92,8 @@ export class SceneHookRegistry {
    * that signature; its rejection is reported the same way, after the
    * remaining hooks have already run.
    */
-  runAfterExit(scene: Scene): void {
-    for (const h of this.hooks) {
+  runAfterExit(scene: Scene, hooks: readonly SceneHooks[] = this.hooks): void {
+    for (const h of hooks) {
       const info = { kind: "Scene afterExit hook", scene: scene.name };
       try {
         const result = h.afterExit?.(scene) as unknown;

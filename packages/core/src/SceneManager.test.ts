@@ -1,7 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
+import { AssetHandle } from "./AssetHandle.js";
+import { AssetManager } from "./AssetManager.js";
 import { SceneManager } from "./SceneManager.js";
 import { Scene } from "./Scene.js";
 import {
+  AssetManagerKey,
   EngineContext,
   QueryCacheKey,
   EventBusKey,
@@ -403,6 +406,231 @@ describe("SceneManager", () => {
       await manager.push(pauseMenu);
       // Both game and hud should have received onPause
       expect(game.pauseCalled).toBe(true);
+    });
+  });
+
+  describe("interrupted scene entry", () => {
+    const asset = new AssetHandle<string>("fake", "stage");
+    const resource = new ServiceKey<string>("stage resource", {
+      scope: "scene",
+    });
+
+    class Level extends GameScene {
+      override readonly preload = [asset];
+      onProgress = vi.fn();
+    }
+
+    function setupEntry() {
+      const { manager, ctx, hooks } = setupWithHooks();
+      const assets = new AssetManager();
+      ctx.register(AssetManagerKey, assets);
+      manager._setContext(ctx);
+      const bus = ctx.resolve(EventBusKey);
+      const announced = vi.fn();
+      bus.on("scene:pushed", announced);
+      bus.on("scene:replaced", announced);
+      bus.on("scene:transition:started", announced);
+      return { manager, hooks, assets, announced };
+    }
+
+    it.each(["push", "replace", "transition", "detached"] as const)(
+      "abandons %s while a manifest is loading and releases its references",
+      async (kind) => {
+        const { manager, hooks, assets, announced } = setupEntry();
+        const gate = Promise.withResolvers<string>();
+        const started = Promise.withResolvers<undefined>();
+        const shared = new AssetHandle<string>("shared", "player");
+        assets.registerLoader("shared", { load: async (path) => path });
+        await assets.loadAll([shared]);
+        assets.registerLoader("fake", {
+          load: () => {
+            started.resolve(undefined);
+            return gate.promise;
+          },
+        });
+        const scene = new (class extends Level {
+          override readonly preload = [
+            asset,
+            shared,
+            new AssetHandle<string>("shared", "player"),
+          ];
+        })("incoming");
+        const release = vi.fn();
+        hooks.register({
+          beforeEnter: (s) => s.registerScoped(resource, "allocated"),
+          afterExit: (s) => release(s.tryResolveScoped(resource)),
+        });
+        const pending =
+          kind === "detached"
+            ? manager._mountDetached(scene)
+            : kind === "transition"
+              ? manager.replace(scene, {
+                  transition: { duration: 1, tick: vi.fn() },
+                })
+              : manager[kind](scene);
+        await started.promise;
+        expect(scene.tryResolveScoped(resource)).toBe("allocated");
+        manager._destroy();
+        expect(scene.tryResolveScoped(resource)).toBeUndefined();
+        expect(release).toHaveBeenCalledExactlyOnceWith("allocated");
+        gate.resolve("loaded");
+        await pending;
+        expect(manager.all).toEqual([]);
+        expect(scene.enterCalled).toBe(false);
+        expect(scene.exitCalled).toBe(false);
+        expect(scene.onProgress).toHaveBeenCalledExactlyOnceWith(0);
+        expect(announced).not.toHaveBeenCalled();
+        expect(release).toHaveBeenCalledOnce();
+        expect(assets.has(asset)).toBe(false);
+        expect(assets.has(shared)).toBe(true);
+        assets.unload(shared);
+        expect(assets.has(shared)).toBe(false);
+      },
+    );
+
+    it("releases the prepared scope on a failed preload and lets the same scene retry", async () => {
+      const { manager, hooks, assets, announced } = setupEntry();
+      const old = new GameScene("old");
+      await manager.push(old);
+      announced.mockClear();
+      const next = new Level("next");
+      const load = vi
+        .fn(async () => "done")
+        .mockRejectedValueOnce(new Error("network"));
+      assets.registerLoader("fake", { load });
+      const attached = new Set<Scene>();
+      hooks.register({
+        beforeEnter: (s) => {
+          if (attached.has(s)) throw new Error("already prepared");
+          attached.add(s);
+          s.registerScoped(resource, "live");
+        },
+        afterExit: (s) => {
+          attached.delete(s);
+        },
+      });
+      const exitOnly = vi.fn();
+      hooks.register({ afterExit: exitOnly });
+      await expect(manager.replace(next)).rejects.toThrow("network");
+      expect(attached.size).toBe(0);
+      expect(next.tryResolveScoped(resource)).toBeUndefined();
+      expect(manager.active).toBe(old);
+      expect(old.exitCalled).toBe(false);
+      expect(next.enterCalled).toBe(false);
+      expect(next.exitCalled).toBe(false);
+      expect(exitOnly).not.toHaveBeenCalled();
+      expect(announced).not.toHaveBeenCalled();
+      await manager.replace(next);
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(manager.active).toBe(next);
+      expect(old.exitCalled).toBe(true);
+      expect(next.enterCalled).toBe(true);
+    });
+
+    it("ignores late progress from a sibling after its manifest failed", async () => {
+      const { manager, assets } = setupEntry();
+      const gate = Promise.withResolvers<string>();
+      const slow = new AssetHandle<string>("fake", "slow");
+      assets.registerLoader("fake", {
+        load: (path) =>
+          path === slow.path
+            ? gate.promise
+            : Promise.reject(new Error("network")),
+      });
+      const next = new (class extends Level {
+        override readonly preload = [asset, slow];
+      })("next");
+      await expect(manager.push(next)).rejects.toThrow("network");
+      expect(next.onProgress).toHaveBeenCalledExactlyOnceWith(0);
+      gate.resolve("done");
+      await assets.loadAll([slow]);
+      expect(next.onProgress).toHaveBeenCalledOnce();
+    });
+
+    it("stops starting hooks and loading when destroyed during an async beforeEnter", async () => {
+      const { manager, hooks, assets } = setupEntry();
+      const gate = Promise.withResolvers<undefined>();
+      const started = Promise.withResolvers<undefined>();
+      const next = new Level("level");
+      const later = vi.fn();
+      const release = vi.fn();
+      hooks.register({
+        beforeEnter: async (s) => {
+          started.resolve(undefined);
+          await gate.promise;
+          s.registerScoped(resource, "late");
+        },
+        afterExit: (s) => release(s.tryResolveScoped(resource)),
+      });
+      hooks.register({ beforeEnter: later, afterExit: later });
+      const load = vi.fn(async () => "unexpected");
+      assets.registerLoader("fake", { load });
+      const pending = manager.push(next);
+      await started.promise;
+      manager._destroy();
+      gate.resolve(undefined);
+      await pending;
+      expect(later).not.toHaveBeenCalled();
+      expect(load).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledExactlyOnceWith("late");
+      expect(next.tryResolveScoped(resource)).toBeUndefined();
+      expect(next.enterCalled).toBe(false);
+    });
+
+    it("abandons replacement if the outgoing scene shuts down the engine", async () => {
+      const { manager, assets, announced } = setupEntry();
+      const old = new GameScene("old");
+      old.onExit = () => manager._destroy();
+      await manager.push(old);
+      announced.mockClear();
+      assets.registerLoader("fake", { load: async () => "value" });
+      const next = new Level("next");
+      await manager.replace(next);
+      expect(next.enterCalled).toBe(false);
+      expect(manager.all).toEqual([]);
+      expect(assets.has(asset)).toBe(false);
+      expect(announced).not.toHaveBeenCalled();
+    });
+
+    it("rejects a second entry without releasing a live scene's scope", async () => {
+      const { manager, hooks } = setupEntry();
+      const scene = new GameScene("live");
+      const release = vi.fn();
+      hooks.register({
+        beforeEnter: (s) => s.registerScoped(resource, "live"),
+        afterExit: release,
+      });
+      await manager.push(scene);
+      await expect(manager.push(scene)).rejects.toThrow(/live.*already/);
+      expect(manager.all).toEqual([scene]);
+      expect(scene.tryResolveScoped(resource)).toBe("live");
+      expect(release).not.toHaveBeenCalled();
+    });
+
+    it("stops a throwing setup hook without invoking further hooks", async () => {
+      const { manager, hooks } = setupEntry();
+      const later = vi.fn();
+      hooks.register({
+        beforeEnter: () => {
+          throw new Error("setup error");
+        },
+        afterExit: later,
+      });
+      hooks.register({ beforeEnter: later });
+      await expect(manager.push(new GameScene("bad"))).rejects.toThrow(
+        "setup error",
+      );
+      expect(later).not.toHaveBeenCalled();
+    });
+
+    it("does not announce a scene that shut down the engine in onEnter", async () => {
+      const { manager, announced } = setupEntry();
+      const scene = new GameScene("level");
+      scene.onEnter = () => manager._destroy();
+      await manager.push(scene);
+      expect(manager.all).toEqual([]);
+      expect(scene.exitCalled).toBe(true);
+      expect(announced).not.toHaveBeenCalled();
     });
   });
 
