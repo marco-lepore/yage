@@ -35,6 +35,8 @@ const FILE_NAME = /^k-([a-z2-7]*)\.(sav|new)$/;
 const FRAME_HEADER = /^yage-save 1 (\d+) ([0-9a-f]{8})\n/;
 
 const encoder = new TextEncoder();
+// A leading U+FEFF is part of the key.
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** The index of the first UTF-16 code unit that has no partner, or `-1`. */
 function loneSurrogateIndex(value: string): number {
@@ -235,7 +237,7 @@ export function fileAdapter(options: FileAdapterOptions): SaveAdapter {
         if (bytes === null) continue;
         let key: string;
         try {
-          key = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+          key = decoder.decode(bytes);
         } catch {
           continue;
         }

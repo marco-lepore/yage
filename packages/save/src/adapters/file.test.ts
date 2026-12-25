@@ -225,7 +225,15 @@ describe("fileAdapter", () => {
   it("names files from the key and keeps distinct keys apart", async () => {
     const store = memoryFileStore();
     const adapter = fileAdapter({ store });
-    const keys = ["Run/s/a", "run/s/a", "a%b", "a:b", "ok 🎮", ""];
+    const keys = [
+      "Run/s/a",
+      "run/s/a",
+      "\uFEFFrun/s/a",
+      "a%b",
+      "a:b",
+      "ok 🎮",
+      "",
+    ];
     for (const key of keys) await adapter.write(key, OLD);
 
     expect(store.files.size).toBe(keys.length);
@@ -233,6 +241,7 @@ describe("fileAdapter", () => {
       expect(name).toMatch(/^k-[a-z2-7]*\.sav$/);
     }
     expect((await adapter.list("")).sort()).toEqual([...keys].sort());
+    expect(await adapter.list("\uFEFFrun/")).toEqual(["\uFEFFrun/s/a"]);
     for (const key of keys) expect(await adapter.read(key)).toBe(OLD);
   });
 
