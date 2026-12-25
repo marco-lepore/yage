@@ -32,6 +32,7 @@ import {
   type StackComparator,
 } from "./comparators.js";
 import type { InventorySource } from "./InventorySource.js";
+import { assertQuantity, isQuantity } from "./quantity.js";
 import type {
   ActionResult,
   AddResult,
@@ -124,7 +125,7 @@ export class Inventory<
     this.capacity = opts.capacity;
     this.autoCompact = opts.autoCompact ?? false;
     this.defaultMaxStack = opts.defaultMaxStack ?? 1;
-    assertPositiveInt(
+    assertQuantity(
       this.defaultMaxStack,
       "Inventory.constructor: defaultMaxStack",
     );
@@ -226,7 +227,7 @@ export class Inventory<
 
   /** First stack of `itemId` matching the optional predicate, paired with its
    *  slot — the located handle {@link remove} / {@link transfer} accept. The
-   *  ref is a positional snapshot, valid until the next mutation. */
+   *  slot is a snapshot, but the handle follows the stack through compaction. */
   find<K extends TId>(
     itemId: K,
     where?: StackPredicate<K, TData>,
@@ -277,7 +278,7 @@ export class Inventory<
     opts: { readonly data?: TData[K] } = {},
   ): AddResult {
     this.assertWritable("add");
-    assertPositiveInt(quantity, "quantity");
+    assertQuantity(quantity, "Inventory.add: quantity");
     const def = this.catalog.get(itemId);
 
     if (this.acceptsFn && !this.acceptsFn(def)) {
@@ -459,8 +460,8 @@ export class Inventory<
     where?: StackPredicate<TId, TData>,
   ): RemoveResult<TId, TData> {
     this.assertWritable("remove");
+    assertQuantity(quantity, "Inventory.remove: quantity");
     if (typeof target !== "string") return this.removeRef(target);
-    assertPositiveInt(quantity, "quantity");
     const itemId = target;
     const pred = where as StackPredicate<TId> | undefined;
     const stacks: ItemStack<TId>[] = [];
@@ -516,9 +517,10 @@ export class Inventory<
   /** Remove `quantity` units (default: the whole stack) from one slot. */
   removeAt(slot: number, quantity?: number): RemoveResult<TId, TData> {
     this.assertWritable("removeAt");
+    if (quantity !== undefined)
+      assertQuantity(quantity, "Inventory.removeAt: quantity");
     const s = this._slots[slot];
     if (!s) return { removed: 0, stacks: [] };
-    if (quantity !== undefined) assertPositiveInt(quantity, "quantity");
     const take = Math.min(quantity ?? s.quantity, s.quantity);
     this._slots[slot] =
       take === s.quantity ? null : { ...s, quantity: s.quantity - take };
@@ -548,7 +550,7 @@ export class Inventory<
     }
     if (stack) {
       this.catalog.get(stack.itemId); // throws on an unknown id
-      assertPositiveInt(stack.quantity, "stack.quantity");
+      assertQuantity(stack.quantity, "Inventory.setSlot: stack.quantity");
     }
     this.growTo(slot);
     this._slots[slot] = stack;
@@ -623,7 +625,7 @@ export class Inventory<
    */
   split(from: number, quantity: number, to?: number): SplitResult {
     this.assertWritable("split");
-    assertPositiveInt(quantity, "quantity");
+    assertQuantity(quantity, "Inventory.split: quantity");
     const src = this._slots[from];
     if (!src) return { ok: false, reason: "empty" };
     if (
@@ -771,6 +773,7 @@ export class Inventory<
     where?: StackPredicate<TId, TData>,
   ): TransferResult {
     this.assertWritable("transfer");
+    assertQuantity(quantity, "Inventory.transfer: quantity");
     if (target === (this as Inventory<TId, TData>))
       return { transferred: 0, rejected: 0 };
     if (typeof itemIdOrRef !== "string") {
@@ -779,7 +782,6 @@ export class Inventory<
         ? { transferred: 0, rejected: 0 }
         : this.transferSlot(target, slot);
     }
-    assertPositiveInt(quantity, "quantity");
     const itemId = itemIdOrRef;
     let remaining = quantity;
     let transferred = 0;
@@ -837,10 +839,11 @@ export class Inventory<
     quantity?: number,
   ): TransferResult {
     this.assertWritable("transferSlot");
+    if (quantity !== undefined)
+      assertQuantity(quantity, "Inventory.transferSlot: quantity");
     const s = this._slots[slot];
     if (!s || target === (this as Inventory<TId, TData>))
       return { transferred: 0, rejected: 0 };
-    if (quantity !== undefined) assertPositiveInt(quantity, "quantity");
     const ask = Math.min(quantity ?? s.quantity, s.quantity);
     const res = target.add(
       s.itemId,
@@ -947,9 +950,7 @@ export class Inventory<
     this.assertWritable("restore");
     const dropped: ItemStackSnapshot[] = [];
     const contentValid = (entry: ItemStackSnapshot): boolean =>
-      this.catalog.has(entry.itemId) &&
-      Number.isInteger(entry.quantity) &&
-      entry.quantity >= 1;
+      this.catalog.has(entry.itemId) && isQuantity(entry.quantity);
     const copy = (entry: ItemStackSnapshot): ItemStack<TId> => ({
       itemId: entry.itemId as TId,
       quantity: entry.quantity,
@@ -1044,11 +1045,5 @@ export class Inventory<
     this.emitter.emit("changed", {
       slots: [...new Set(slots)].sort((a, b) => a - b),
     });
-  }
-}
-
-function assertPositiveInt(value: number, name: string): void {
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${name} must be a positive integer (got ${value})`);
   }
 }

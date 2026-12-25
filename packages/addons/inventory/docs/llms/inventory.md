@@ -195,7 +195,7 @@ untrusted strings; `orderOf(id)` = authoring order (the default sort key).
 
 `ItemDefInput` fields: `name` (required), `description?`, `icon?` (texture key,
 presenter hint), `color?` (fallback tile tint), `category?`, `tags?`,
-`maxStack?` (integer ≥ 1; default = the inventory's `defaultMaxStack`, which
+`maxStack?` (positive safe integer, defaults to `defaultMaxStack`, which
 defaults to **1** — unstackable unless declared), `stacking?`
 (`"multi"` default | `"single"`), `actions?` (ids that apply to this item),
 `data?` (opaque per-item metadata — weight, base value), `instance?`
@@ -370,8 +370,8 @@ outcome, not a throw). `add`/`remove`/`transfer` return count objects
 return an `Outcome` (`{ ok, reason? }` — always truthy, so a caller reads
 `.ok` rather than the return value itself; `move` also carries `effect`).
 Invalid arguments and writes during consuming actions throw. Use positive
-integers for quantities and `defaultMaxStack`. `setSlot` throws on an invalid
-slot index.
+safe integers for quantities and `defaultMaxStack`. `setSlot` throws on an
+invalid slot index.
 
 Reject reasons: `add`/`transfer` return `"filtered"` (`accepts` predicate),
 `"capacity"` (no slot), `"stack-cap"` (single-stacking total), or `"constraint"`
@@ -771,8 +771,8 @@ await save.persist("game", gameState);
 await save.restore("game", gameState);
 ```
 
-`restore` drops entries the catalog no longer declares or with bad quantities
-(returned in `{ dropped }`); it never resurrects unknown ids. If capacity shrank
+`restore` returns entries with unknown ids or invalid quantities in `{ dropped }`.
+This includes quantities above `Number.MAX_SAFE_INTEGER` in old saves. If capacity shrank
 since the snapshot, entries past the new capacity re-flow into the earliest free
 slots and are dropped only when no slot is left — so shrinking a bag never loses
 items that still fit. Valid entries transplant verbatim (no `maxStack`/`accepts`

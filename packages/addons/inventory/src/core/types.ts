@@ -63,7 +63,7 @@ export interface ItemDefInput {
    *  comparators, section filters (`accepts`), and action availability. */
   readonly category?: string;
   readonly tags?: readonly string[];
-  /** Units per stack (integer ≥ 1). Omitted: the inventory's `defaultMaxStack`
+  /** Units per stack (positive safe integer). Defaults to `defaultMaxStack`
    *  (1 — unstackable unless declared). Under `"single"` stacking this is the
    *  item's TOTAL cap in the inventory. */
   readonly maxStack?: number;

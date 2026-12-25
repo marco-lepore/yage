@@ -12,6 +12,12 @@ describe("defineItems", () => {
     expect(catalog.orderOf("sword")).toBe(1);
   });
 
+  it("rejects an unsafe stack limit at definition time", () => {
+    expect(() =>
+      defineItems({ x: { name: "X", maxStack: Number.MAX_SAFE_INTEGER + 1 } }),
+    ).toThrow(/x.*maxStack/);
+  });
+
   it("freezes defs", () => {
     const catalog = defineItems({ potion: { name: "Potion" } });
     expect(Object.isFrozen(catalog.get("potion"))).toBe(true);

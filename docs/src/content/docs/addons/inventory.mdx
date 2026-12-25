@@ -288,7 +288,8 @@ const catalog = defineItems({
 
 <Aside type="note">
 The default `maxStack` is **1** — items don't stack unless their def says so.
-Set the inventory's `defaultMaxStack` to a positive integer to change the baseline.
+Set `defaultMaxStack` to change the baseline. Use whole numbers from 1 to
+`Number.MAX_SAFE_INTEGER` for quantities and stack limits.
 </Aside>
 
 Stacks can carry a per-stack `data` payload (durability, rolled stats). Data
@@ -775,9 +776,9 @@ The quick start's `Backpack` component then holds that inventory
 (`readonly items = playerItems;`) instead of creating its own, and the rest of
 the setup stays the same.
 
-`restore` drops entries the current catalog doesn't declare or with invalid
-quantities (returned in `{ dropped }`) instead of resurrecting unknown ids after
-a content update. If the bag's capacity shrank since the snapshot, entries past
+`restore` returns entries with unknown item ids or invalid quantities in
+`{ dropped }`. This includes older saves with stack quantities above
+`Number.MAX_SAFE_INTEGER`. If the bag's capacity shrank since the snapshot, entries past
 the new capacity re-flow into the earliest free slots and are dropped only when
 no slot is left — so shrinking a bag never loses items that still fit.
 

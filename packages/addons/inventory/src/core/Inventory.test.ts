@@ -69,7 +69,7 @@ describe("add — multi stacking", () => {
     expect(inv.slots[0]).toEqual({ itemId: "sword", quantity: 7 });
   });
 
-  it.each([0, -1, 0.5, NaN, Infinity])(
+  it.each([0, -1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
     "rejects defaultMaxStack = %s at construction",
     (defaultMaxStack) => {
       expect(() => make({ defaultMaxStack })).toThrow(
@@ -223,6 +223,26 @@ describe("add — acceptance policy", () => {
     const open: InventoryConstraint<Id> = { maxAcceptable: () => Infinity };
     const inv = make({ capacity: 4, constraints: [open] });
     expect(inv.add("potion", 5)).toMatchObject({ added: 5, rejected: 0 });
+  });
+
+  it("rejects unsafe quantities before a stack can change", () => {
+    const inv = make({ capacity: 2 });
+    const target = make({ capacity: 2 });
+    inv.add("potion", 2);
+    const before = inv.snapshot();
+    const quantity = Number.MAX_VALUE;
+    for (const write of [
+      () => inv.add("sword", quantity),
+      () => inv.remove("potion", quantity),
+      () => inv.removeAt(0, quantity),
+      () => inv.setSlot(0, { itemId: "potion", quantity }),
+      () => inv.split(0, quantity),
+      () => inv.transfer(target, "potion", quantity),
+      () => inv.transferSlot(target, 0, quantity),
+    ])
+      expect(write).toThrow(/quantity.*positive integer/);
+    expect(inv.snapshot()).toEqual(before);
+    expect(target.used).toBe(0);
   });
 
   it("throws on a non-positive quantity", () => {
@@ -894,6 +914,14 @@ describe("snapshot / restore", () => {
     const snap = inv.snapshot();
     inv.add("potion", 1);
     expect(snap.slots[0]?.quantity).toBe(2);
+  });
+
+  it("returns unsafe legacy quantities in dropped and keeps the safe boundary", () => {
+    const inv = make({ capacity: 2 });
+    const valid = { itemId: "potion", quantity: Number.MAX_SAFE_INTEGER };
+    const unsafe = { itemId: "potion", quantity: Number.MAX_SAFE_INTEGER + 1 };
+    expect(inv.restore({ slots: [valid, unsafe] }).dropped).toEqual([unsafe]);
+    expect(inv.slots).toEqual([valid, null]);
   });
 
   it("drops unknown ids and invalid quantities", () => {
