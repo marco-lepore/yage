@@ -11,7 +11,10 @@ import {
   type PointerInfo,
 } from "@yagejs/input";
 import type { VirtualButton } from "./core/button.js";
-import { VirtualControlsModel } from "./core/model.js";
+import {
+  VirtualControlsModel,
+  type VirtualControlReleaseReason,
+} from "./core/model.js";
 import type { VirtualStick } from "./core/stick.js";
 import type {
   StickDigitalState,
@@ -97,7 +100,12 @@ export class VirtualControls extends Component {
 
   private readonly opts: VirtualControlsOptions;
   private input: InputManager | null = null;
-  private actionSource: InputActionSource | null = null;
+  // An interruption cancels only this control's holds, even if another
+  // finger is driving the same action.
+  private readonly sources = new Map<
+    VirtualStick | VirtualButton,
+    InputActionSource
+  >();
   private adapter: RendererAdapter | null = null;
   private views: ControlView[] = [];
   private warnedActions = new Set<string>();
@@ -113,30 +121,29 @@ export class VirtualControls extends Component {
         this.entity.emit(VirtualStickEngageEvent, { id: s.id });
       },
       onStickMove: (s) => this.mirrorStick(s),
-      onStickRelease: (s) => {
-        this.mirrorStick(s);
+      onStickRelease: (s, reason) => {
+        this.mirrorStick(s, reason);
         this.entity.emit(VirtualStickReleaseEvent, { id: s.id });
       },
       onButtonPress: (b) => {
-        this.mirrorButton(b);
+        this.setHeld(b, b.action, true);
         this.entity.emit(VirtualButtonPressEvent, {
           id: b.id,
           action: b.action,
         });
       },
-      onButtonRelease: (b) => {
-        this.mirrorButton(b);
+      onButtonRelease: (b, reason) => {
+        if (reason === "cancel") this.sources.get(b)?.releaseAll();
+        else this.setHeld(b, b.action, false);
         this.entity.emit(VirtualButtonReleaseEvent, {
           id: b.id,
           action: b.action,
         });
       },
-      // Gates slide-in (pressOnEnter) claims the same way handleDown gates
-      // fresh presses — releases of already-claimed pointers stay ungated.
-      canClaim: (pointerId) =>
+      canClaim: (pointerId, rolling) =>
         this._visible &&
         this.effectiveEnabled &&
-        !(this.input?.isPointerConsumed(pointerId) ?? false),
+        (rolling || !this.input?.isPointerConsumed(pointerId)),
     });
   }
 
@@ -198,7 +205,9 @@ export class VirtualControls extends Component {
   override onAdd(): void {
     const input = this.use(InputManagerKey);
     this.input = input;
-    this.actionSource = input.createActionSource();
+    for (const control of [...this.model.sticks, ...this.model.buttons]) {
+      this.sources.set(control, input.createActionSource());
+    }
     this.adapter = this.context.tryResolve(RendererAdapterKey) ?? null;
     // Eager pass so a typo warns at mount, not at first touch. Mirroring
     // re-checks live (checkAction), so a later setActionMap can add or
@@ -232,7 +241,7 @@ export class VirtualControls extends Component {
     this.addCleanup(input.onPointerDown((p) => this.handleDown(p)));
     this.addCleanup(input.onPointerMove((p) => this.handleMove(p)));
     this.addCleanup(input.onPointerUp((p) => this.handleUp(p)));
-    this.addCleanup(() => this.actionSource?.releaseAll());
+    this.addCleanup(input.onReset(() => this.model.releaseAll()));
   }
 
   override update(dt: number): void {
@@ -253,7 +262,6 @@ export class VirtualControls extends Component {
    */
   override onDisable(): void {
     this.model.releaseAll();
-    this.actionSource?.releaseAll();
     this.applyViewVisibility();
   }
 
@@ -270,7 +278,7 @@ export class VirtualControls extends Component {
     for (const v of this.views) v.dispose();
     this.views.length = 0;
     this.opts.presenter?.dispose();
-    this.actionSource = null;
+    this.sources.clear();
     this.input = null;
   }
 
@@ -285,10 +293,10 @@ export class VirtualControls extends Component {
 
   private handleMove(p: PointerInfo): void {
     if (this.model.pointerMove(p.id, p.screenPos.x, p.screenPos.y)) {
-      // A pressOnEnter button caught a slide-in mid-cycle. The press edge of
-      // this pointer already reached gameplay (it was legitimate when it
-      // landed); consuming now keeps the rest of the gesture out.
-      this.input?.consumePointer(p.id);
+      // A roll from another button is already consumed by this overlay.
+      if (this.input && !this.input.isPointerConsumed(p.id)) {
+        this.input.consumePointer(p.id);
+      }
     }
   }
 
@@ -298,7 +306,7 @@ export class VirtualControls extends Component {
     // button, so >1 means others are still held — keep the control engaged.
     // pointercancel arrives as button -1 and always ends the gesture.
     if (p.button >= 0 && p.buttons.size > 1) return;
-    this.model.pointerUp(p.id);
+    this.model.pointerUp(p.id, p.button < 0 ? "cancel" : "player");
   }
 
   /**
@@ -308,7 +316,10 @@ export class VirtualControls extends Component {
    * transitions, so a synthetic hold some other system put on the same
    * action is never force-released by a mere stick wiggle.
    */
-  private mirrorStick(s: VirtualStick): void {
+  private mirrorStick(
+    s: VirtualStick,
+    reason: VirtualControlReleaseReason = "player",
+  ): void {
     const input = this.input;
     if (!input) return;
     const axes = s.config.axes;
@@ -316,19 +327,20 @@ export class VirtualControls extends Component {
       input.fireGamepadAxis(`${axes}X`, s.rawValue.x);
       input.fireGamepadAxis(`${axes}Y`, s.rawValue.y);
     }
+    if (reason === "cancel") {
+      this.lastDigital.delete(s);
+      this.sources.get(s)?.releaseAll();
+      return;
+    }
     const actions = s.config.actions;
     const d = s.digital;
     const last = this.lastDigital.get(s);
-    if (d.left !== (last?.left ?? false)) this.setHeld(actions.left, d.left);
+    if (d.left !== (last?.left ?? false)) this.setHeld(s, actions.left, d.left);
     if (d.right !== (last?.right ?? false))
-      this.setHeld(actions.right, d.right);
-    if (d.up !== (last?.up ?? false)) this.setHeld(actions.up, d.up);
-    if (d.down !== (last?.down ?? false)) this.setHeld(actions.down, d.down);
+      this.setHeld(s, actions.right, d.right);
+    if (d.up !== (last?.up ?? false)) this.setHeld(s, actions.up, d.up);
+    if (d.down !== (last?.down ?? false)) this.setHeld(s, actions.down, d.down);
     this.lastDigital.set(s, d);
-  }
-
-  private mirrorButton(b: VirtualButton): void {
-    this.setHeld(b.action, b.pressed);
   }
 
   /**
@@ -337,10 +349,14 @@ export class VirtualControls extends Component {
    * injection throws on unknown names. Unknown → warn once and skip; the
    * binding starts working the moment the action exists.
    */
-  private setHeld(action: string | undefined, held: boolean): void {
+  private setHeld(
+    control: VirtualStick | VirtualButton,
+    action: string | undefined,
+    held: boolean,
+  ): void {
     if (!action) return;
     if (held && !this.checkAction(action)) return;
-    this.actionSource?.setHeld(action, held);
+    this.sources.get(control)?.setHeld(action, held);
   }
 
   private checkAction(name: string): boolean {

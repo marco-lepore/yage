@@ -1,7 +1,10 @@
 export { VirtualStick } from "./stick.js";
 export { VirtualButton } from "./button.js";
 export { VirtualControlsModel } from "./model.js";
-export type { VirtualControlsModelCallbacks } from "./model.js";
+export type {
+  VirtualControlsModelCallbacks,
+  VirtualControlReleaseReason,
+} from "./model.js";
 export type {
   ButtonLayout,
   ClusterCorner,

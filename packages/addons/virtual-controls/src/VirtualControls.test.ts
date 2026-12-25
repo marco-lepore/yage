@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
   createMockEntity,
   RendererAdapterKey,
@@ -43,9 +43,8 @@ function setup(options?: Partial<VirtualControlsOptions>) {
 }
 
 /**
- * Drive the DOM event path: enqueue (listeners fire, claims + consumption
- * happen) then drain at the simulated next EarlyUpdate (action edges apply,
- * consumed pointers excluded).
+ * Enqueue browser edges and drain at the simulated next EarlyUpdate.
+ * A pointer listener can claim a touch before its action edges apply.
  */
 function touchDown(input: InputManager, id: number, x: number, y: number) {
   input._enqueuePointerDown({
@@ -244,7 +243,160 @@ describe("VirtualControls — action mirroring", () => {
   });
 });
 
+describe("VirtualControls — interrupted gestures", () => {
+  it.each([
+    "cancel",
+    "blur",
+    "hide",
+    "disable",
+    "hide button",
+    "disable button",
+    "relayout",
+  ])("%s ends a button hold without a player release", (cause) => {
+    const { input, controls } = setup();
+    const button = controls.button("a");
+    assert(button);
+    const { center } = button.layout;
+    touchDown(input, 7, center.x, center.y);
+    input._clearFrameState();
+
+    switch (cause) {
+      case "cancel":
+        input._enqueuePointerCancel(7);
+        input._drainInputQueue();
+        break;
+      case "blur":
+        input._releaseAllPhysicalState();
+        break;
+      case "hide":
+        controls.setVisible(false);
+        break;
+      case "disable":
+        controls.enabled = false;
+        break;
+      case "hide button":
+        controls.setButtonVisible("a", false);
+        break;
+      case "disable button":
+        controls.setButtonEnabled("a", false);
+        break;
+      case "relayout":
+        controls.model.setViewport({ ...VIEWPORT, width: 1400 });
+        break;
+    }
+
+    expect(button.pointerId).toBeNull();
+    expect(input.isPressed("jump")).toBe(false);
+    expect(input.isJustReleased("jump")).toBe(true);
+    expect(input.isJustReleasedByPlayer("jump")).toBe(false);
+  });
+
+  it("cancels a deflected stick without releasing a second finger's action", () => {
+    const { input, controls } = setup();
+    const button = controls.button("a");
+    assert(button);
+    touchDown(input, 7, button.layout.center.x, button.layout.center.y);
+    touchDown(input, 8, 150, 400);
+    touchMove(input, 8, 250, 400);
+    expect(input.isPressed("right")).toBe(true);
+    input._clearFrameState();
+
+    input._enqueuePointerCancel(8);
+    input._drainInputQueue();
+    expect(input.getStick("left").x).toBe(0);
+    expect(input.isJustReleased("right")).toBe(true);
+    expect(input.isJustReleasedByPlayer("right")).toBe(false);
+    expect(input.isPressed("jump")).toBe(true);
+    touchUp(input, 7, button.layout.center.x, button.layout.center.y);
+    expect(input.isJustReleasedByPlayer("jump")).toBe(true);
+  });
+
+  it("keeps a second control holding the same action when the first is cancelled", () => {
+    const { input, controls } = setup({
+      buttons: [
+        { id: "a", action: "jump" },
+        { id: "b", action: "jump" },
+      ],
+    });
+    const a = controls.button("a");
+    const b = controls.button("b");
+    assert(a && b);
+    touchDown(input, 7, a.layout.center.x, a.layout.center.y);
+    touchDown(input, 8, b.layout.center.x, b.layout.center.y);
+    input._clearFrameState();
+
+    controls.setButtonVisible("a", false);
+    expect(input.isPressed("jump")).toBe(true);
+    expect(input.isJustReleasedByPlayer("jump")).toBe(false);
+    touchUp(input, 8, b.layout.center.x, b.layout.center.y);
+    expect(input.isPressed("jump")).toBe(false);
+    expect(input.isJustReleasedByPlayer("jump")).toBe(true);
+  });
+
+  it("clearAll drops button and stick ownership before another finger lands", () => {
+    const { input, controls } = setup();
+    const button = controls.button("a");
+    assert(button);
+    const { center } = button.layout;
+    touchDown(input, 7, center.x, center.y);
+    touchDown(input, 8, 150, 400);
+    touchMove(input, 8, 250, 400);
+    input.clearAll();
+
+    expect(button.pointerId).toBeNull();
+    expect(controls.stick()?.active).toBe(false);
+    expect(input.isJustReleased("jump")).toBe(false);
+    expect(input.isJustReleased("right")).toBe(false);
+    touchUp(input, 7, center.x, center.y);
+    touchDown(input, 9, center.x, center.y);
+    expect(button.pointerId).toBe(9);
+    expect(input.isJustPressed("jump")).toBe(true);
+    expect(input.isJustPressed("fire")).toBe(false);
+    touchDown(input, 10, 150, 400);
+    touchMove(input, 10, 250, 400);
+    expect(input.isJustPressed("right")).toBe(true);
+  });
+});
+
 describe("VirtualControls — pointer consumption", () => {
+  it.each(["directly", "across a gap"])(
+    "rolls a claimed thumb onto a second button %s",
+    (path) => {
+      const { input, controls } = setup({
+        buttons: [
+          { id: "a", action: "jump" },
+          { id: "b", action: "right", pressOnEnter: true },
+        ],
+      });
+      const a = controls.button("a");
+      const b = controls.button("b");
+      assert(a && b);
+      touchDown(input, 7, a.layout.center.x, a.layout.center.y);
+      if (path === "across a gap") touchMove(input, 7, 600, 50);
+      touchMove(input, 7, b.layout.center.x, b.layout.center.y);
+
+      expect(input.isJustReleasedByPlayer("jump")).toBe(true);
+      expect(input.isJustPressed("right")).toBe(true);
+      expect(input.isPointerConsumed(7)).toBe(true);
+      expect(input.isJustPressed("fire")).toBe(false);
+      touchUp(input, 7, b.layout.center.x, b.layout.center.y);
+      expect(input.isJustReleasedByPlayer("right")).toBe(true);
+    },
+  );
+
+  it("leaves a stray touch alone when another listener consumed it", () => {
+    const { input, controls } = setup({
+      buttons: [{ id: "a", action: "jump", pressOnEnter: true }],
+    });
+    const button = controls.button("a");
+    assert(button);
+    input.onPointerDown((p) => input.consumePointer(p.id));
+    touchDown(input, 7, 700, 30);
+    touchMove(input, 7, button.layout.center.x, button.layout.center.y);
+    expect(button.pressed).toBe(false);
+    expect(input.isJustPressed("jump")).toBe(false);
+  });
+
   it("consumes claimed pointers so no MouseLeft action edge leaks", () => {
     const { input, controls } = setup();
     const { center } = controls.button("a")!.layout;

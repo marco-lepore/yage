@@ -152,12 +152,21 @@ surfaces are skipped (`hitTestUI` wins over control zones). Scene pause does
 not gate device state; hide or disable the controls when a pause screen should
 stop new claims.
 
-Mirroring (all idempotent, per pointer event):
+A finger can slide from a button with `releaseOnLeave` to another with
+`pressOnEnter` in one move or across a gap. A pointer claimed by a different
+control set or UI stays with that owner.
 
-- Button ↔ an addon-owned `InputActionSource` — press/release edges,
-  `isPressed`, `getHoldDuration`, `onAction(Released)` all behave like a
-  physical key. Another device can hold the same action independently.
-- Stick → 4 digital actions through the same source when deflection crosses
+For charge mechanics use `isJustReleasedByPlayer(action)`. Lifting a finger
+or sliding it off the button counts. A cancelled touch, focus loss or a
+hidden or disabled control ends the hold without a player release.
+`input.clearAll()` also clears pointer ownership for the next touch.
+
+Each button and stick owns its own `InputActionSource`, so a second control
+or device holding the same action keeps it held.
+
+- Button presses drive `isPressed`, `getHoldDuration`, `onAction` and
+  `onActionReleased` like a physical key.
+- Stick → 4 digital actions when deflection crosses
   `threshold` (0.5, releases at 0.75× — hysteresis); reads back through
   `getVector`/`getAxis`.
 - Stick → `fireGamepadAxis(leftX/leftY …)` (raw, PRE-deadZone), so
@@ -253,6 +262,12 @@ class ButtonHaptics extends Component {
 Destroying the host entity resets all mirrored input state but emits NO
 release events (entity events no-op mid-destroy) — don't rely on balanced
 engage/release pairs across a destroy.
+
+On a standalone `VirtualControlsModel`, use `pointerUp(id)` for a lift and
+`pointerUp(id, "cancel")` for an interruption. The model callbacks
+`onButtonRelease` and `onStickRelease` receive a `VirtualControlReleaseReason`
+(`"player"` or `"cancel"`) as their second argument. `canClaim(id, rolling)`
+receives `true` for `rolling` if this model has already claimed the finger.
 
 ## Custom presenters
 

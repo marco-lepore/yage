@@ -181,20 +181,26 @@ methods throw if the id is not in the configured button set.
 
 ## Touches never leak into gameplay
 
-A classic virtual-joystick bug: the thumb that drives the stick *also* counts
-as a click, firing tap-to-move or `MouseLeft`-bound actions underneath. The
-addon closes this at the input-system level: every pointer a control claims
-is [consumed](/guides/input/) before that frame's action edges apply, so a
-claimed touch never reaches gameplay actions — while unclaimed touches pass
-through untouched. Touches that land on `@yagejs/ui` surfaces are left alone
-entirely (explicit UI wins over the stick's engagement zone).
+A finger that lands on a control is [consumed](/guides/input/) before the
+game sees a `MouseLeft` press. A touch that starts on empty space can still
+trigger a gameplay action. A touch claimed by a UI surface stays with the UI.
+
+To roll a thumb from one button to another, leave `releaseOnLeave` enabled
+on the first and set `pressOnEnter: true` on the second. One move can release
+the first and press the second. The controls keep the touch claimed even
+while the thumb crosses a gap.
 
 ## Real action semantics
 
-The overlay owns an `InputActionSource` for its sustained actions. Buttons
-behave like held keys: press/release edges, `onAction` / `onActionReleased`
-listeners, group enable/disable, and `getHoldDuration` for charge mechanics all
-work. Another device can hold the same action without the overlay releasing it.
+Each button and stick holds actions independently. If two buttons hold
+`"jump"`, releasing one leaves `input.isPressed("jump")` true. Press and
+release listeners, action groups and hold durations work as they do for keys.
+
+For an action that commits on release, such as a charged shot, use
+`input.isJustReleasedByPlayer("fire")`. A finger lifting or sliding off the
+button counts. A cancelled gesture, lost focus, or hiding or disabling a
+control ends the hold without firing the shot. Calling `input.clearAll()`
+also frees the controls for the next touch.
 
 The stick mirrors three ways at once:
 
@@ -257,6 +263,12 @@ by id: `controls.button("a")?.layout` or `controls.stick("left")?.layout`.
 `controls.model.buttons` and `controls.model.sticks` are readonly arrays of the
 `VirtualButton` / `VirtualStick` instances, each carrying its own `.id` and
 `.layout` — there is no id-keyed layout lookup object.
+
+If you drive a `VirtualControlsModel` directly, call `pointerUp(id)` for a
+lift and `pointerUp(id, "cancel")` for an interruption. The model passes
+`"player"` or `"cancel"` as the second argument to `onButtonRelease` and
+`onStickRelease`. The second argument to `canClaim(id, rolling)` is true
+when the same finger previously held another button on this overlay.
 
 ## Custom presenters
 
