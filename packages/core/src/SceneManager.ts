@@ -42,6 +42,7 @@ interface TransitionRun {
 
 /** A scene's `preload` manifest load started by {@link SceneManager.preload}. */
 interface PreloadRun {
+  generation: number | undefined;
   run: Promise<void>;
   /** Every caller's `onProgress`; the one load reports to all of them. */
   listeners: Array<(ratio: number) => void>;
@@ -331,7 +332,7 @@ export class SceneManager {
     };
     // An earlier call's references, running or resolved, are still unclaimed
     // and cover this one; loading again would leave a set nothing releases.
-    const joined = this._preloads.get(scene);
+    const joined = this._prefetchFor(scene);
     if (joined) {
       if (onProgress) {
         this._invokeCallback(() => onProgress(joined.ratio), callerInfo);
@@ -340,6 +341,7 @@ export class SceneManager {
       return joined.run;
     }
     const entry: PreloadRun = {
+      generation: this.assetManager?._generation,
       run: Promise.resolve(),
       listeners: onProgress ? [onProgress] : [],
       ratio: 0,
@@ -356,7 +358,7 @@ export class SceneManager {
         entry.ratio = 1;
       },
       (err: unknown) => {
-        this._preloads.delete(scene);
+        if (this._preloads.get(scene) === entry) this._preloads.delete(scene);
         throw err;
       },
     );
@@ -544,12 +546,20 @@ export class SceneManager {
     });
   }
 
+  private _prefetchFor(scene: Scene): PreloadRun | undefined {
+    const entry = this._preloads.get(scene);
+    // A cached handle after clear() may belong to a different owner.
+    return entry?.generation === this.assetManager?._generation
+      ? entry
+      : undefined;
+  }
+
   private async _preloadScene(scene: Scene): Promise<void> {
     // A prefetch, running or done, already counted this manifest; loading
     // again would leave two reference sets for one owner to release. It is
     // claimed before the await so a `preload` arriving from here on starts a
     // set of its own instead of joining one this scene now owns.
-    const prefetch = this._preloads.get(scene);
+    const prefetch = this._prefetchFor(scene);
     if (prefetch) {
       this._preloads.delete(scene);
       await prefetch.run;
