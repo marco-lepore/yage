@@ -33,6 +33,27 @@ export interface FeedbackOptions {
   shortcuts?: boolean | FeedbackShortcuts;
   context?: () => Json;
 }
+
+/** Vite injects a relative path even when a phone opens the game over LAN.
+ * Let the transport validate the resolved URL before enabling local feedback. */
+function discoverClient(): FeedbackClient | undefined {
+  const configured =
+    typeof document === "undefined"
+      ? undefined
+      : document.querySelector<HTMLMetaElement>(
+          'meta[name="yage-feedback-server"]',
+        )?.content;
+  if (!configured) return new FeedbackClient();
+  try {
+    return new FeedbackClient(new URL(configured, location.href).href);
+  } catch {
+    console.warn(
+      "FeedbackPlugin: the discovered server is unavailable on this page. Feedback is disabled. Use a loopback HTTP address or configure an HTTPS server.",
+    );
+    return undefined;
+  }
+}
+
 /** Composes the runtime adapter, session, transport, and DOM interface. */
 export class FeedbackPlugin implements Plugin {
   readonly name = "feedback";
@@ -41,7 +62,7 @@ export class FeedbackPlugin implements Plugin {
   private context: EngineContext | undefined;
   private panel: FeedbackPanel | undefined;
   private prompt: KeyPrompt | undefined;
-  private readonly client: FeedbackClient;
+  private readonly client: FeedbackClient | undefined;
   private readonly shortcuts: ResolvedFeedbackShortcuts;
   private readonly keys: KeyStore | undefined;
   constructor(private readonly options: FeedbackOptions) {
@@ -50,17 +71,13 @@ export class FeedbackPlugin implements Plugin {
       throw new Error(
         "FeedbackPlugin: hosted requires server, the hosted API URL such as https://feedback.example.com/.",
       );
-    const configured =
-      typeof document === "undefined"
-        ? undefined
-        : document.querySelector<HTMLMetaElement>(
-            'meta[name="yage-feedback-server"]',
-          )?.content;
-    this.client = new FeedbackClient(
-      options.server ??
-        (configured ? new URL(configured, location.href).href : undefined),
-      { key: () => this.keys?.get() },
-    );
+    if (options.server === undefined) {
+      if (options.enabled) this.client = discoverClient();
+      return;
+    }
+    this.client = new FeedbackClient(options.server, {
+      key: () => this.keys?.get(),
+    });
     if (options.hosted)
       this.keys = keyStoreFor(
         this.client.server,
@@ -75,22 +92,23 @@ export class FeedbackPlugin implements Plugin {
     this.context = context;
   }
   onStart(): void {
-    if (!this.options.enabled || !this.context) return;
+    const client = this.client;
+    if (!this.options.enabled || !this.context || !client) return;
     const host = new RuntimeFeedbackHost(this.context, this.options.context);
     const keys = this.keys;
     this.panel = new FeedbackPanel(
-      new FeedbackSession(host, this.client),
+      new FeedbackSession(host, client),
       this.shortcuts,
       keys
         ? () =>
-            `${this.client.galleryUrl}#${KEY_FRAGMENT}=${encodeURIComponent(keys.get() ?? "")}`
-        : this.client.galleryUrl,
+            `${client.galleryUrl}#${KEY_FRAGMENT}=${encodeURIComponent(keys.get() ?? "")}`
+        : client.galleryUrl,
       keys ? { changeKey: () => this.promptKey() } : undefined,
     );
   }
   /** Opens comment mode, as the launcher does. Does nothing when disabled. */
   open(): void {
-    if (this.started()) this.panel?.open();
+    if (this.startedClient()) this.panel?.open();
   }
   /**
    * Hosted mode: shows the access-key prompt, for example from the game's own
@@ -98,9 +116,10 @@ export class FeedbackPlugin implements Plugin {
    */
   promptKey(): void {
     const keys = this.requireKeys("promptKey");
-    if (!this.started() || this.prompt) return;
+    const client = this.startedClient();
+    if (!client || this.prompt) return;
     this.prompt = openKeyPrompt(
-      this.client.server,
+      client.server,
       keys,
       {
         closed: () => {
@@ -128,12 +147,12 @@ export class FeedbackPlugin implements Plugin {
       );
     return this.keys;
   }
-  private started(): boolean {
-    if (!this.options.enabled) return false;
+  private startedClient(): FeedbackClient | undefined {
+    if (!this.options.enabled || !this.client) return undefined;
     if (!this.panel)
       throw new Error(
         "FeedbackPlugin: call open() or promptKey() after engine.start().",
       );
-    return true;
+    return this.client;
   }
 }
