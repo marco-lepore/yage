@@ -696,6 +696,13 @@ const shot = await lab.capture("camera");
 `captureView: "camera"` when a drive's `capture(label)` calls need the virtual
 viewport. `DriveResult` includes `warnings` beside `captures`.
 
+`lab.drive(fn)` lets you try a function on the scene as it stands. If a
+rebuild fails, the scene may be stale or only partly set up. Even if the
+scenario and controls stayed the same, or only `onMounted` threw,
+`lab.drive(fn)` rejects without calling `fn` until a rebuild succeeds.
+After fixing the error, use `lab.drive(fn, { rebuild: true })` to rebuild
+and run `fn` in one call. If the rebuild fails again, the call rejects.
+
 Wait on `ready` rather than on the property existing: the API is published
 before the engine starts, so a page whose boot failed still has one. `ready`
 rejects with whatever stopped it.
