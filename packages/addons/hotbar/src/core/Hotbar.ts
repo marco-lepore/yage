@@ -192,8 +192,8 @@ export class Hotbar<TId extends string = string> {
         // Only the guard is reset; no callbacks or gameplay steps run here.
         this.activating.delete(slot);
       }
-      if (result.ok && binding.release)
-        this.held.set(slot, { id, release: binding.release });
+      const release = result.ok ? binding.release?.bind(binding) : undefined;
+      if (release) this.held.set(slot, { id, release });
     }
     this.last = { slot, bindingId: id, result };
     this.emit({ type: "activation", activation: this.last });
