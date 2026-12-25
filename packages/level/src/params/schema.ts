@@ -66,6 +66,9 @@ export function schemaDefaultProblems(
           `can author is ${String(MAX_PARAM_DEPTH)}`,
       });
     }
+    // Object defaults already include their members. An array's default
+    // need not contain the value used to insert a new item.
+    const defaults = [{ kind, path: [name], label: "default" }];
     let builtIn = true;
     for (const node of nodes) {
       const path = [name, ...node.path];
@@ -73,6 +76,13 @@ export function schemaDefaultProblems(
         errors.push({ path, message: "kind did not come from param.*" });
         builtIn = false;
         continue;
+      }
+      if (node.kind.item !== undefined) {
+        defaults.push({
+          kind: node.kind.item,
+          path: [...path, "0"],
+          label: "item default",
+        });
       }
       if (node.kind.frames !== undefined) {
         for (const message of frameProblems(node.kind.frames)) {
@@ -107,14 +117,13 @@ export function schemaDefaultProblems(
     // a default calls each member kind's own `validate`, so a lookalike is
     // reported above rather than run.
     if (!builtIn) continue;
-    // One call for the whole field: a value with members runs each member's
-    // own kind over the matching part of the default and says which member
-    // the problem is in.
-    for (const problem of kind.validate(kind.defaultValue)) {
-      errors.push({
-        path: [name, ...problem.path],
-        message: `default ${problem.message}`,
-      });
+    for (const { kind: field, path, label } of defaults) {
+      for (const problem of field.validate(field.defaultValue)) {
+        errors.push({
+          path: [...path, ...problem.path],
+          message: `${label} ${problem.message}`,
+        });
+      }
     }
   }
   return errors;
