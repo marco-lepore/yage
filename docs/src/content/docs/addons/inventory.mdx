@@ -288,7 +288,8 @@ const catalog = defineItems({
 
 <Aside type="note">
 The default `maxStack` is **1** — items don't stack unless their def says so.
-Set the inventory's `defaultMaxStack` to change the baseline.
+Set `defaultMaxStack` to change the baseline. Use whole numbers from 1 to
+`Number.MAX_SAFE_INTEGER` for quantities and stack limits.
 </Aside>
 
 Stacks can carry a per-stack `data` payload (durability, rolled stats). Data
@@ -339,10 +340,9 @@ for (const ref of inventory.findAll("herb", (d) => d.quality < 50)) {
 }
 ```
 
-A handle (`LocatedStack { slot, stack }`) is a positional snapshot: valid until
-the next mutation. The model resolves it by identity, so a stale ref (its stack
-removed or shifted by a compaction) is a safe no-op, never a wrong removal.
-`transfer(target, ref)` moves one located stack the same way.
+A handle (`LocatedStack { slot, stack }`) records the original slot.
+`remove(ref)` and `transfer(target, ref)` follow that stack if compaction
+moves it. If the stack was removed or replaced, both operations do nothing.
 
 ### Typed per-stack data
 
@@ -386,7 +386,10 @@ def needs an explicit cast, as in `catalog.get(id).data as ItemMeta` (the
 `move(from, to)` implements the familiar slot interaction in one call: onto an
 empty slot it moves, onto the same dataless item it merges up to `maxStack`
 (leftover stays behind), onto anything else it swaps. `split(from, qty, to?)`
-carves a stack apart.
+carves a stack apart. It returns `"indivisible"` for items with
+`stacking: "single"` or when no units would remain in the original slot.
+Use a nonnegative integer as the destination. An invalid index or a slot
+outside the bag's capacity gives `"out-of-range"` for both gestures.
 
 Both are pass/fail gestures, so both return an `Outcome`
 (`{ ok: boolean, reason? }`) instead of a bare boolean — an object is always
@@ -413,7 +416,8 @@ else console.log(result.effect); // "moved"
 partial stacks of the same item into full ones, and orders by a comparator —
 `byCatalogOrder` (your `defineItems` declaration order) by default, with
 `byName` / `byCategory` / `byQuantity` shipped and custom comparators taking a
-`SortEntry { stack, def, order }`.
+`SortEntry { stack, def, order }`. If a saved stack exceeds the current
+`maxStack`, sorting keeps it intact so it still fits in one slot.
 
 ## Rules in: filters and constraints
 
@@ -482,13 +486,15 @@ const catalog = defineItems({
 });
 ```
 
-Confirming a slot opens the action menu with exactly the actions that resolve
-for that stack; committing one emits `InventoryActionEvent` and — when the
-action declares `consumes: true` — removes one unit afterwards, which covers
-the use-a-consumable case with no handler mutation at all. The event's
-`consumes` flag tells your handler the model is doing that removal, so a
-handler never removes the unit twice. `closes: true` additionally closes the
-panel (menus that return to gameplay).
+Confirming a slot opens the menu of available actions. Choosing one emits
+`InventoryActionEvent`. Set `closes: true` to close the panel after the action.
+
+With `consumes: true`, your handler sees the original stack. Apply the
+effect there, such as healing the player. The inventory removes one unit
+after the handlers return. Changing that inventory or invoking another
+action on it during the event throws, so wait until `invokeAction` returns
+to sort or move items. For actions that manage their own inventory changes,
+omit `consumes` and make those changes in the handler.
 
 One note on typing: engine-bus payloads carry `string` item ids (event tokens
 can't be generic). `catalog.has(e.itemId)` is a type predicate that narrows
@@ -770,9 +776,9 @@ The quick start's `Backpack` component then holds that inventory
 (`readonly items = playerItems;`) instead of creating its own, and the rest of
 the setup stays the same.
 
-`restore` drops entries the current catalog doesn't declare or with invalid
-quantities (returned in `{ dropped }`) instead of resurrecting unknown ids after
-a content update. If the bag's capacity shrank since the snapshot, entries past
+`restore` returns entries with unknown item ids or invalid quantities in
+`{ dropped }`. This includes older saves with stack quantities above
+`Number.MAX_SAFE_INTEGER`. If the bag's capacity shrank since the snapshot, entries past
 the new capacity re-flow into the earliest free slots and are dropped only when
 no slot is left — so shrinking a bag never loses items that still fit.
 

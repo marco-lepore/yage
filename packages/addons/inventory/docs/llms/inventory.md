@@ -195,7 +195,7 @@ untrusted strings; `orderOf(id)` = authoring order (the default sort key).
 
 `ItemDefInput` fields: `name` (required), `description?`, `icon?` (texture key,
 presenter hint), `color?` (fallback tile tint), `category?`, `tags?`,
-`maxStack?` (integer ≥ 1; default = the inventory's `defaultMaxStack`, which
+`maxStack?` (positive safe integer, defaults to `defaultMaxStack`, which
 defaults to **1** — unstackable unless declared), `stacking?`
 (`"multi"` default | `"single"`), `actions?` (ids that apply to this item),
 `data?` (opaque per-item metadata — weight, base value), `instance?`
@@ -281,8 +281,9 @@ const keys = new Inventory({
   (`(data, stack) => boolean`): `count(id, (d) => d.quality > 80)`,
   `has(id, (d) => d.opens === "boss-lair")`, `remove(id, qty, where)`. Or grab a
   handle — `find(id, where?)` / `findAll(id, where?)` return a `LocatedStack`
-  `{ slot, stack }` you pass to `remove(ref)` / `transfer(target, ref)`; a stale
-  ref (its stack removed or shifted) is a safe no-op.
+  `{ slot, stack }` you pass to `remove(ref)` / `transfer(target, ref)`. The
+  handle follows a stack moved by compaction. Removing or replacing that stack
+  makes the handle a safe no-op.
 
 ## Operations (all emit model events)
 
@@ -368,8 +369,9 @@ outcome, not a throw). `add`/`remove`/`transfer` return count objects
 (`{ added, rejected, reason? }` and similar); `move`/`split`/`invokeAction`
 return an `Outcome` (`{ ok, reason? }` — always truthy, so a caller reads
 `.ok` rather than the return value itself; `move` also carries `effect`).
-Only the `setSlot` escape hatch and invalid arguments (non-positive
-quantities) THROW.
+Invalid arguments and writes during consuming actions throw. Use positive
+safe integers for quantities and `defaultMaxStack`. `setSlot` throws on an
+invalid slot index.
 
 Reject reasons: `add`/`transfer` return `"filtered"` (`accepts` predicate),
 `"capacity"` (no slot), `"stack-cap"` (single-stacking total), or `"constraint"`
@@ -377,9 +379,9 @@ Reject reasons: `add`/`transfer` return `"filtered"` (`accepts` predicate),
 `id`, so a weight toast and a quest-gate toast can differ); from `add`/`transfer`
 these fire the `rejected` model event. `move`/`split`/`invokeAction` return
 `"empty"` (source/slot holds nothing), `"same-slot"` (source and target are
-the same), `"out-of-range"` (target outside `capacity`), `"occupied"`
-(`split` target already holds a stack), `"indivisible"` (`split` quantity
-would take the whole stack or more), or `"no-action"` (`invokeAction` id
+the same), `"out-of-range"` (invalid target index), `"occupied"`
+(`split` target already holds a stack), `"indivisible"` (`split` would divide
+a `"single"` stack or leave no units behind), or `"no-action"` (`invokeAction` id
 isn't currently offered for that slot); `split` also returns `"capacity"` when
 an auto target finds no empty slot. These gesture returns fire no model event.
 All ten reasons share one `RejectReason` union; each method only ever emits its
@@ -387,7 +389,8 @@ own subset.
 
 Sorting: `sort()` defaults to `byCatalogOrder` and `consolidate: true`
 (re-packs partial dataless multi-stacks into full ones — the Sort-button
-tidy-up). Comparators see `SortEntry { stack, def, order }`; built-ins:
+tidy-up). Stacks above the current limit from `restore` or `setSlot` stay
+intact. Comparators see `SortEntry { stack, def, order }`; built-ins:
 `byCatalogOrder`, `byName`, `byCategory`, `byQuantity`.
 
 ## Constraints — extensible limits beyond slots
@@ -445,9 +448,13 @@ Model (`inventory.on(...)`): `changed { slots }` (every mutation, the
 re-render signal) · `itemAdded { itemId, quantity, slots }` ·
 `itemRemoved { itemId, quantity }` ·
 `rejected { itemId, quantity, reason, constraintId? }` ·
-`action { actionId, slot, itemId, quantity, consumes }` — `consumes: true`
-means the model removes one unit itself right after the event; branch on it
-instead of removing in the handler, or you consume two.
+`action { actionId, slot, itemId, quantity, consumes }`.
+
+With `consumes: true`, listeners see the original stack. The model removes
+one unit when the listeners return. Changing that inventory or invoking
+another action on it during the event throws. Sort or make other changes
+after `invokeAction` returns. An action without `consumes` may change the
+inventory in its handler.
 
 Engine (entity → scene, via the controller — fire with the panel closed too):
 `InventoryItemAddedEvent`, `InventoryItemRemovedEvent`, `InventoryRejectedEvent`
@@ -764,8 +771,8 @@ await save.persist("game", gameState);
 await save.restore("game", gameState);
 ```
 
-`restore` drops entries the catalog no longer declares or with bad quantities
-(returned in `{ dropped }`); it never resurrects unknown ids. If capacity shrank
+`restore` returns entries with unknown ids or invalid quantities in `{ dropped }`.
+This includes quantities above `Number.MAX_SAFE_INTEGER` in old saves. If capacity shrank
 since the snapshot, entries past the new capacity re-flow into the earliest free
 slots and are dropped only when no slot is left — so shrinking a bag never loses
 items that still fit. Valid entries transplant verbatim (no `maxStack`/`accepts`
@@ -796,7 +803,8 @@ re-check), same trust level as `setSlot`.
   disabled `interact` action — a group toggle reads a single global state, so it
   can't separate the two consumers.
 - `consumes: true` removes the unit itself — the action event's `consumes`
-  flag says so; don't also remove in the handler.
+  flag says so. Read the inventory in that handler and defer changes until
+  the action has finished.
 - Anonymous `remove()`/`transfer()` drain fungible stacks first, then data
   stacks; what leaves rides out in `RemoveResult.stacks` (data intact) rather
   than being destroyed. To target a specific instance, pass a data predicate

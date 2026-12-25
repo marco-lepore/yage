@@ -63,7 +63,7 @@ export interface ItemDefInput {
    *  comparators, section filters (`accepts`), and action availability. */
   readonly category?: string;
   readonly tags?: readonly string[];
-  /** Units per stack (integer ≥ 1). Omitted: the inventory's `defaultMaxStack`
+  /** Units per stack (positive safe integer). Defaults to `defaultMaxStack`
    *  (1 — unstackable unless declared). Under `"single"` stacking this is the
    *  item's TOTAL cap in the inventory. */
   readonly maxStack?: number;
@@ -121,9 +121,9 @@ export interface ItemStack<
  *  - `"constraint"` — an {@link InventoryConstraint} clipped the quantity.
  *  - `"empty"` — the source slot holds nothing.
  *  - `"same-slot"` — source and target are the same slot.
- *  - `"out-of-range"` — the target slot is outside `capacity`.
+ *  - `"out-of-range"` — the target is not a valid slot index.
  *  - `"occupied"` — the target slot already holds a stack.
- *  - `"indivisible"` — `split` was asked to take the whole stack or more.
+ *  - `"indivisible"` — `split` would divide a single-stack item or leave no units behind.
  *  - `"no-action"` — the action id isn't currently offered for that slot. */
 export type RejectReason =
   | "filtered"
@@ -194,11 +194,10 @@ export interface TransferResult {
   readonly reason?: RejectReason;
 }
 
-/** A stack paired with the slot it occupies — returned by {@link Inventory.find}
- *  / {@link Inventory.findAll} and accepted by {@link Inventory.remove} /
- *  {@link Inventory.transfer}. A positional snapshot: valid until the next
- *  mutation, exactly like a slot index (the model resolves it by identity, so a
- *  stale ref is a safe no-op rather than a wrong removal). */
+/** A stack and the slot where {@link Inventory.find} or {@link Inventory.findAll}
+ *  found it. {@link Inventory.remove} and {@link Inventory.transfer} follow the
+ *  stack through compaction. If the stack was removed or replaced, both
+ *  operations do nothing. */
 export interface LocatedStack<
   TId extends string = string,
   TData extends InstanceDataMap<TId> = LooseDataMap<TId>,
@@ -320,8 +319,8 @@ export interface ItemActionDef<
   /** Per-stack availability (a gate on top of `ItemDef.actions`). Omitted:
    *  always available. */
   available?(ctx: ItemActionContext<TId, TData>): boolean;
-  /** Remove one unit from the stack after the action event. Don't ALSO remove
-   *  it in your handler — that would consume two. */
+  /** Remove one unit after the action event. This inventory is read-only
+   *  while a consuming action's listeners run. */
   readonly consumes?: boolean;
   /** Hint for UI sessions: close the inventory after invoking (e.g. "Use" on
    *  a consumable in menus that return to gameplay). The model ignores it. */
@@ -374,9 +373,8 @@ export interface InventoryEvents<TId extends string = string> {
     readonly itemId: TId;
     /** Stack quantity at invocation time (before any `consumes` removal). */
     readonly quantity: number;
-    /** True when the action declares `consumes` — the model removes one unit
-     *  itself right after this event. Branch on it instead of removing in the
-     *  handler, or you consume two. */
+    /** If true, handlers can read this inventory but cannot change it.
+     *  The model removes one unit after the handlers return. */
     readonly consumes: boolean;
   };
 }

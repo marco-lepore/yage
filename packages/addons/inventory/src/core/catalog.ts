@@ -5,6 +5,7 @@
  * `inv.add("potino")` is a compile error, not a runtime surprise.
  */
 
+import { assertQuantity } from "./quantity.js";
 import type {
   InstanceDataMap,
   InstanceToken,
@@ -111,7 +112,7 @@ export class ItemCatalog<
  * });
  * ```
  *
- * Validates each def (non-empty name, integer `maxStack ≥ 1`) and freezes it.
+ * Validates each def (non-empty name, positive safe integer `maxStack`) and freezes it.
  * The returned catalog's id type is the literal key union, which flows through
  * `Inventory<TId>` so item ids are checked at compile time.
  */
@@ -122,13 +123,8 @@ export function defineItems<const TDefs extends Record<string, ItemDefInput>>(
   const out = new Map<TId, ItemDef<TId>>();
   for (const [id, input] of Object.entries(defs) as [TId, ItemDefInput][]) {
     if (!input.name) throw new Error(`item "${id}": name is required`);
-    if (input.maxStack !== undefined) {
-      if (!Number.isInteger(input.maxStack) || input.maxStack < 1) {
-        throw new Error(
-          `item "${id}": maxStack must be an integer ≥ 1 (got ${input.maxStack})`,
-        );
-      }
-    }
+    if (input.maxStack !== undefined)
+      assertQuantity(input.maxStack, `defineItems: item "${id}" maxStack`);
     out.set(id, Object.freeze({ ...input, id }));
   }
   return new ItemCatalog<TId, DataMapOf<TDefs>>(out);
