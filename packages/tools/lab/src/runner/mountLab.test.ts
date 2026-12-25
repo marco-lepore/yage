@@ -662,6 +662,43 @@ describe("drive", () => {
     expect(text).toContain("Rebuild");
     expect(text).toContain("setup boom");
     expect(text).not.toContain("Drive");
+
+    // The scenario and controls are unchanged, but the outgoing scene is stale.
+    const drive = vi.fn();
+    await expect(api.drive(drive)).rejects.toThrow(/rebuild.*failed/);
+    expect(drive).not.toHaveBeenCalled();
+    shouldFail = false;
+    expect((await api.drive(drive, { rebuild: true })).ok).toBe(true);
+    expect(drive).toHaveBeenCalledOnce();
+  });
+
+  it("refuses to drive a scene whose onMounted threw until a rebuild succeeds", async () => {
+    let mounts = 0;
+    const modules = {
+      "/src/glitch.scenario.ts": {
+        default: defineScenario({
+          setup() {},
+          onMounted() {
+            if (++mounts === 2) throw new Error("mount boom");
+          },
+        }),
+      },
+    };
+    const { started } = boot(
+      "?scenario=glitch",
+      ["renderer"],
+      undefined,
+      modules,
+    );
+    const api = await started;
+    await expect(api.show("glitch")).rejects.toThrow("mount boom");
+
+    const drive = vi.fn();
+    await expect(api.drive(drive)).rejects.toThrow(/rebuild.*failed/);
+    expect(drive).not.toHaveBeenCalled();
+    await api.show("glitch");
+    expect((await api.drive(drive)).ok).toBe(true);
+    expect(drive).toHaveBeenCalledOnce();
   });
 
   it("refuses to drive when a queued rebuild failed, leaving the scene behind the panel", async () => {

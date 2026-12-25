@@ -738,24 +738,19 @@ applies only to an ad-hoc `drive()` — a scenario's own `drive`, run through
 `run()` or `yage-lab test`, gets none; the test runner (or the panel) owns
 that timeout instead.
 
-Unlike `run()`, `drive()` does **not** rebuild the scene first — it drives the
-scene as it stands, mutations from an earlier drive included. Pass
-`{ rebuild: true }` to rebuild before it runs, the way `run()` does. The
-current scenario does not need its own declared `drive`; `ctx.scene` is
-whatever scene is mounted and `ctx.controls` is the current control values. A
-throw inside `fn`, including a failed `expect`, resolves with `ok: false`
-rather than rejecting the promise. The promise itself rejects when no
-scenario is mounted, when a run or drive is already in flight, when
-`{ rebuild: true }`'s rebuild throws, when no scene is mounted at all (the
-boot rebuild failed), and when a rebuild queued by an earlier `show` or
-`setControl` threw — the scene then belongs to the previous scenario or the
-previous control values, so driving it would report on a state the panel
-never reached. While a `drive()` is in flight, `show`, `setControl`, `run`,
-and a second `drive()` all reject.
+`drive(fn)` waits for any pending rebuild, then uses the mounted scene with
+its current control values and any changes from earlier drives. The scenario
+does not need its own declared `drive`.
 
-A drive that asks for no rebuild waits for one already in flight before it
-reads the scene, so a scenario click or a slider drag that has not landed yet
-cannot swap the scene mid-drive.
+After a failed rebuild, `drive(fn)` rejects without calling `fn` until a
+rebuild succeeds. This applies even when the scenario and controls are
+unchanged or `onMounted` throws. Use `drive(fn, { rebuild: true })` to rebuild
+first, as `run()` does. If that rebuild fails, the call rejects too.
+
+A throw inside `fn`, including a failed `expect`, resolves with `ok: false`.
+`drive()` rejects if no scenario or scene is mounted or a run or drive is
+already in flight. While a `drive()` is in flight, `show`, `setControl`,
+`run`, and a second `drive()` all reject.
 
 ## Gotchas
 

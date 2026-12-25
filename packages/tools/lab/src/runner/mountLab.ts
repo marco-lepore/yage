@@ -124,8 +124,7 @@ export interface LabApi {
    * rejecting. Rejects when no scenario is mounted, when a run or drive is
    * already in flight, when `opts.rebuild` is `true` and the rebuild itself
    * throws, when no scene is mounted at all (the boot rebuild failed), and
-   * when the mounted scene does not match the current scenario and values
-   * because a rebuild already queued for them threw.
+   * after a failed rebuild until a rebuild succeeds.
    */
   drive<T = void>(
     fn: (ctx: ErasedDriveContext) => Promise<T> | T,
@@ -251,11 +250,7 @@ export async function mount(opts: MountOptions): Promise<LabApi> {
   let entry: ScenarioEntry | undefined;
   let values: Record<string, ControlValue> = {};
   let scene: Scene | undefined;
-  /**
-   * The entry and values `scene` was built from. A rebuild that throws leaves
-   * these behind while `entry`/`values` have already moved on, which is how a
-   * drive tells a scene that matches the panel from one that does not.
-   */
+  /** A scene is ready to drive only after its mount hook has succeeded. */
   let builtEntry: ScenarioEntry | undefined;
   let builtValues: Record<string, ControlValue> | undefined;
   /** The three the lab raises itself. A rebuild clears all of them; a step clears its own. */
@@ -376,6 +371,10 @@ export async function mount(opts: MountOptions): Promise<LabApi> {
    */
   async function rebuild(): Promise<void> {
     if (!entry) return;
+    // A rebuild can replace the active scene even when the scenario and
+    // control values are unchanged. Invalidate the previous mount first.
+    builtEntry = undefined;
+    builtValues = undefined;
     const recorded = inspector.getErrors().callbackErrors;
     errorMark = recorded[recorded.length - 1] ?? null;
     // Cleared here rather than in `settle`, so a rebuild reached through
@@ -409,9 +408,9 @@ export async function mount(opts: MountOptions): Promise<LabApi> {
       await engine.scenes.push(next, { transition: null });
     }
     scene = next;
+    erase(builtWith.scenario).onMounted?.(next, builtFrom);
     builtEntry = builtWith;
     builtValues = builtFrom;
-    erase(builtWith.scenario).onMounted?.(next, builtFrom);
   }
 
   /**
@@ -589,10 +588,8 @@ export async function mount(opts: MountOptions): Promise<LabApi> {
         // replace.
         async (): Promise<void> => {
           await queue.idle;
-          // `idle` resolves whether that rebuild succeeded or threw. One that
-          // threw leaves the outgoing scene mounted under the incoming
-          // scenario's values, and a drive against that pair would report a
-          // pass for a state the panel never reached.
+          // `idle` also resolves for a failed rebuild. Its scene can be
+          // stale or only partially initialized.
           if (scene && (builtEntry !== entry || builtValues !== values)) {
             throw new Error(
               "The mounted scene was not built from the current scenario and control values — the rebuild that would have matched them failed. Fix the scenario, or pass { rebuild: true }.",
