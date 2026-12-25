@@ -227,7 +227,6 @@ import { UIText } from "./UIText.js";
 import { Anchor } from "./types.js";
 import type { UISurfaceOptions } from "./types.js";
 import { UIFocusStack, UIFocusStackKey } from "./focus/UIFocusStack.js";
-import { SceneRenderTreeKey } from "@yagejs/renderer";
 import {
   createUITestContext,
   spawnEntityInScene,
@@ -386,37 +385,27 @@ describe("UISurface", () => {
 
   describe("onAdd / onDestroy", () => {
     it("onAdd adds container to the auto-provisioned 'ui' layer", () => {
-      const { scene } = createUITestContext();
-      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
+      const { scene, tree } = createUITestContext();
       const entity = spawnEntityInScene(scene);
       entity.add(new UISurface());
 
-      const uiLayer = tree.tryGet("ui");
-      expect(uiLayer).toBeDefined();
-      const container = (
-        uiLayer as unknown as { container: { children: unknown[] } }
-      ).container;
+      const { container } = tree.get("ui");
       expect(container.children.length).toBe(1);
     });
 
     it("onDestroy removes container from parent", () => {
-      const { scene } = createUITestContext();
+      const { scene, tree } = createUITestContext();
       const entity = spawnEntityInScene(scene);
       const panel = entity.add(new UISurface());
-      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
-      const uiLayer = tree.tryGet("ui");
-      const container = (
-        uiLayer as unknown as { container: { children: unknown[] } }
-      ).container;
+      const { container } = tree.get("ui");
 
       expect(container.children.length).toBe(1);
-      panel.onDestroy!();
+      panel.onDestroy();
       expect(container.children.length).toBe(0);
     });
 
     it("auto-provisioned 'ui' layer is screen-space", () => {
-      const { scene } = createUITestContext();
-      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
+      const { scene, tree } = createUITestContext();
       const entity = spawnEntityInScene(scene);
       entity.add(new UISurface());
       const uiLayer = tree.get("ui");
@@ -424,8 +413,7 @@ describe("UISurface", () => {
     });
 
     it("normalizes existing screen-space UI layers to static event mode", () => {
-      const { scene } = createUITestContext();
-      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
+      const { scene, tree } = createUITestContext();
       tree.ensureLayer({ name: "ui", order: 1000 }, { space: "screen" });
       const entity = spawnEntityInScene(scene);
 
@@ -435,8 +423,7 @@ describe("UISurface", () => {
     });
 
     it("renders into a pre-declared world-space layer", () => {
-      const { scene } = createUITestContext();
-      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
+      const { scene, tree } = createUITestContext();
       // Declared on Scene.layers with no `space` override — defaults to
       // "world", meaning cameras transform the layer.
       tree.ensureLayer({ name: "world-ui", order: 500 });
@@ -446,10 +433,7 @@ describe("UISurface", () => {
 
       const layer = tree.get("world-ui");
       expect(layer.space).toBe("world");
-      const container = (
-        layer as unknown as { container: { children: unknown[] } }
-      ).container;
-      expect(container.children.length).toBe(1);
+      expect(layer.container.children).toHaveLength(1);
     });
 
     it("throws when positioning: 'transform' and the entity has no Transform", () => {

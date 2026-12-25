@@ -606,7 +606,7 @@ describe("DebugPlugin", () => {
 
     const scene = new VectorScene();
     await sceneManager.push(scene);
-    const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
+    const tree = scene.use(SceneRenderTreeKey);
     tree.alpha = 0.25;
     tree.visible = false;
     tree.setOffset(40, -8);

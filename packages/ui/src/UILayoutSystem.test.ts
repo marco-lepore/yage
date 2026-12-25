@@ -138,7 +138,6 @@ import Yoga from "yoga-layout";
 import { setYoga } from "./yoga-helpers.js";
 import { UISurface } from "./UISurface.js";
 import { EventBusKey, Transform, Vec2 } from "@yagejs/core";
-import { SceneRenderTreeKey } from "@yagejs/renderer";
 import { UIFocusRelayoutSystem, UILayoutSystem } from "./UILayoutSystem.js";
 import { Anchor } from "./types.js";
 import type { UISurfaceOptions } from "./types.js";
@@ -678,8 +677,7 @@ describe("UILayoutSystem", () => {
     });
 
     it("positioning: 'anchor' on a world-space layer still resolves against the viewport (explicit opt-out)", () => {
-      const { scene } = setup();
-      const tree = scene.tryResolveScoped(SceneRenderTreeKey)!;
+      const { scene, tree } = setup();
       tree.ensureLayer({ name: "world-ui", order: 500 });
       const entity = spawnEntityInScene(scene);
       const panel = entity.add(

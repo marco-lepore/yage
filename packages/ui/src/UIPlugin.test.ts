@@ -1,11 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
-import { EventBus, EventBusKey } from "@yagejs/core";
+import { createMockScene, EventBus, EventBusKey } from "@yagejs/core";
 import type {
   EngineContext,
   EngineEvents,
-  Scene,
   SceneHooks,
-  ServiceKey,
   System,
   SystemScheduler,
 } from "@yagejs/core";
@@ -30,18 +28,6 @@ const stubContext = {
   tryResolve: () => undefined,
   resolve: () => ({ register: () => () => {}, on: () => () => {} }),
 } as unknown as EngineContext;
-
-/** A scene with nothing but the scoped registry the plugin writes into. */
-function makeScene(): Scene {
-  const scoped = new Map<string, unknown>();
-  return {
-    registerScoped: <T>(key: ServiceKey<T>, value: T) => {
-      scoped.set(key.id, value);
-    },
-    tryResolveScoped: <T>(key: ServiceKey<T>): T | undefined =>
-      scoped.get(key.id) as T | undefined,
-  } as unknown as Scene;
-}
 
 /** Install the plugin and hand back the scene hooks it registered. */
 async function installed(
@@ -120,26 +106,23 @@ describe("UIPlugin focus style lifecycle", () => {
 describe("UIPlugin focus stacks", () => {
   it("gives each scene entering the stack a focus stack of its own", async () => {
     const hooks = await installed();
-    const first = makeScene();
-    const second = makeScene();
+    const { scene: first } = createMockScene();
+    const { scene: second } = createMockScene();
 
     hooks.beforeEnter?.(first);
+    expect(second.tryResolveScoped(UIFocusStackKey)).toBeUndefined();
     hooks.beforeEnter?.(second);
 
-    expect(first.tryResolveScoped(UIFocusStackKey)).toBeInstanceOf(
-      UIFocusStack,
-    );
-    expect(first.tryResolveScoped(UIFocusStackKey)).not.toBe(
-      second.tryResolveScoped(UIFocusStackKey),
-    );
-    expect(makeScene().tryResolveScoped(UIFocusStackKey)).toBeUndefined();
+    const stack = first.use(UIFocusStackKey);
+    expect(stack).toBeInstanceOf(UIFocusStack);
+    expect(second.use(UIFocusStackKey)).not.toBe(stack);
   });
 
   it("destroys the stack when the scene exits", async () => {
     const hooks = await installed();
-    const scene = makeScene();
+    const { scene } = createMockScene();
     hooks.beforeEnter?.(scene);
-    const stack = scene.tryResolveScoped(UIFocusStackKey)!;
+    const stack = scene.use(UIFocusStackKey);
     const container = new MockContainer();
     stack._register(
       new UIFocusScope(
@@ -166,9 +149,9 @@ describe("UIPlugin floating overlays", () => {
   it("tells a scene's floats when a face loads, until the scene exits", async () => {
     const events = new EventBus<EngineEvents>();
     const hooks = await installed(events);
-    const scene = makeScene();
+    const { scene } = createMockScene();
     hooks.beforeEnter?.(scene);
-    const overlay = scene.tryResolveScoped(FloatingOverlayKey)!;
+    const overlay = scene.use(FloatingOverlayKey);
     const fontsLoaded = vi.spyOn(overlay, "_fontsLoaded");
 
     // Whether or not the scene is active or paused: no system is involved.
