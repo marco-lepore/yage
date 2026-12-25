@@ -3,6 +3,7 @@ import { Scene } from "./Scene.js";
 import { Component } from "./Component.js";
 import {
   EngineContext,
+  ErrorBoundaryKey,
   QueryCacheKey,
   EventBusKey,
   SceneManagerKey,
@@ -490,6 +491,26 @@ describe("Scene", () => {
       expect(e.key).toBe("forest/chest-01");
       expect(e.content).toEqual(["potion"]);
       expect(scene.findByKey("forest/chest-01")).toBe(e);
+    });
+
+    it("attributes a throwing blueprint to the spawned entity and scene", () => {
+      const { scene, context } = createMockScene("forest");
+      const error = new Error("door failed");
+      const door = defineBlueprint("door", () => {
+        throw error;
+      });
+
+      expect(() => scene.spawn(door)).toThrow(error);
+      expect(
+        context.resolve(ErrorBoundaryKey).getCallbackErrors(),
+      ).toMatchObject([
+        {
+          kind: "Blueprint build() hook",
+          scene: "forest",
+          entity: "door",
+          error: error.message,
+        },
+      ]);
     });
 
     it("spawn(Blueprint, params, { key }) keys a blueprint-spawned entity", () => {

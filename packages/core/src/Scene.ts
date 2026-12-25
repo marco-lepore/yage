@@ -482,8 +482,10 @@ export abstract class Scene {
    * top-level `key: string` field — the runtime can't disambiguate it from
    * `SpawnOptions`. If your params do, use the explicit 3-arg form
    * (`spawn(bp, params, { key })`) so options arrives in the trailing slot.
+   * @deprecated Use an Entity subclass with `setup()`.
    */
   spawn<P>(blueprint: Blueprint<P>, params: P, options?: SpawnOptions): Entity;
+  /** @deprecated Use an Entity subclass with `setup()`. */
   spawn(blueprint: Blueprint<void>, options?: SpawnOptions): Entity;
   /** Spawn an entity subclass; trailing args follow its `setup()` signature. */
   spawn<E extends Entity>(Class: new () => E, ...rest: ClassSpawnArgs<E>): E;
@@ -546,16 +548,9 @@ export abstract class Scene {
       this._attachSpawnedEntity(entity, options);
       const setup = entity.setup;
       if (setup) {
-        const boundary = this.context.tryResolve(ErrorBoundaryKey);
-        if (boundary) {
-          boundary.wrapCallback(() => setup.call(entity, params), {
-            kind: "Entity setup() hook",
-            entity: entity.name,
-            scene: this.name,
-          });
-        } else {
-          setup.call(entity, params);
-        }
+        this._runSpawnHook(entity, "Entity setup() hook", () =>
+          setup.call(entity, params),
+        );
       }
       return entity;
     }
@@ -566,8 +561,8 @@ export abstract class Scene {
       "build" in nameOrBlueprintOrClass;
 
     const name = isBlueprint
-      ? (nameOrBlueprintOrClass as Blueprint<unknown>).name
-      : (nameOrBlueprintOrClass as string | undefined);
+      ? nameOrBlueprintOrClass.name
+      : nameOrBlueprintOrClass;
 
     // Routing for non-class forms:
     //   spawn(name, options?)            → paramsOrOptions = options
@@ -601,13 +596,26 @@ export abstract class Scene {
     this._attachSpawnedEntity(entity, options);
 
     if (isBlueprint) {
-      (nameOrBlueprintOrClass as Blueprint<unknown>).build(
-        entity,
-        blueprintParams,
+      this._runSpawnHook(entity, "Blueprint build() hook", () =>
+        nameOrBlueprintOrClass.build(entity, blueprintParams),
       );
     }
 
     return entity;
+  }
+
+  /** @internal Attribute a failed setup to the entity, including in a spawn batch. */
+  _runSpawnHook(entity: Entity, kind: string, hook: () => void): void {
+    const boundary = this._context?.tryResolve(ErrorBoundaryKey);
+    if (boundary) {
+      boundary.wrapCallback(hook, {
+        kind,
+        entity: entity.name,
+        scene: this.name,
+      });
+    } else {
+      hook();
+    }
   }
 
   /**

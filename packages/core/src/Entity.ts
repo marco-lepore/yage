@@ -535,12 +535,14 @@ export class Entity {
     Class: new () => E,
     ...rest: ClassSpawnArgs<E>
   ): E;
+  /** @deprecated Use an Entity subclass with `setup()`. */
   spawnChild<P>(
     name: string,
     blueprint: Blueprint<P>,
     params: P,
     options?: SpawnOptions,
   ): Entity;
+  /** @deprecated Use an Entity subclass with `setup()`. */
   spawnChild(
     name: string,
     blueprint: Blueprint<void>,
