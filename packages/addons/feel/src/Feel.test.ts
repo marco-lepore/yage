@@ -161,12 +161,14 @@ describe("Feel", () => {
     );
 
     feel.play("freeze");
+    time?._tick(0); // the request applies from the next frame
     expect(time?.isFrozen).toBe(true);
     expect(time?.effectiveScaleForUpdates(entity)).toBe(0);
     time?._tick(0.05);
     expect(time?.isFrozen).toBe(false);
 
     feel.play("slow");
+    time?._tick(0);
     expect(time?.effectiveScale).toBe(0.25);
     expect(time?.effectiveScaleForUpdates(entity)).toBe(1);
     time?._tick(0.2);
@@ -181,6 +183,7 @@ describe("Feel", () => {
     );
 
     feel.play("freeze", { duration: 0.1 });
+    time?._tick(0);
     time?._tick(0.05);
     expect(time?.isFrozen).toBe(true);
     time?._tick(0.05);
@@ -195,6 +198,7 @@ describe("Feel", () => {
     );
 
     feel.play("freeze")?.stop();
+    time?._tick(0);
     expect(time?.isFrozen).toBe(true);
     time?._tick(0.05);
     expect(time?.isFrozen).toBe(false);
@@ -215,7 +219,7 @@ describe("Feel", () => {
     );
 
     const playback = feel.play("freeze");
-    advanceFrames(engine, 1, 50);
+    advanceFrames(engine, 2, 50); // the freeze starts on the first frame
     expect(after).not.toHaveBeenCalled();
     expect(playback?.active).toBe(true);
 
@@ -240,7 +244,7 @@ describe("Feel", () => {
     );
 
     feel.play("haste");
-    advanceFrames(engine, 1, 50);
+    advanceFrames(engine, 2, 50);
     expect(after).not.toHaveBeenCalled();
 
     advanceFrames(engine, 1, 50);
@@ -264,7 +268,7 @@ describe("Feel", () => {
     );
 
     feel.play("slow", { duration: 0.1 });
-    advanceFrames(engine, 1, 50);
+    advanceFrames(engine, 2, 50);
     expect(after).not.toHaveBeenCalled();
     expect(
       scene.tryResolveScoped(SceneTimeKey)?.effectiveScaleForUpdates(target),
@@ -294,7 +298,7 @@ describe("Feel", () => {
     );
 
     feel.play("freeze");
-    advanceFrames(engine, 1, 50);
+    advanceFrames(engine, 2, 50);
     expect(after).not.toHaveBeenCalled();
     advanceFrames(engine, 1, 50);
     expect(after).toHaveBeenCalledOnce();
@@ -310,6 +314,7 @@ describe("Feel", () => {
     );
 
     feel.play("freeze");
+    time._tick(0);
 
     expect(time.effectiveScale).toBe(0);
     expect(time.effectiveScaleForUpdates(entity)).toBe(1);
@@ -333,12 +338,14 @@ describe("Feel", () => {
     );
 
     feel.play("slowTarget");
+    time._tick(0);
     expect(time.effectiveScale).toBe(1);
     expect(time.effectiveScaleForUpdates(target)).toBe(0.25);
     expect(time.effectiveScaleForUpdates(other)).toBe(1);
     time._tick(0.2);
 
     feel.play("freezeTarget");
+    time._tick(0);
     expect(time.effectiveScaleForUpdates(target)).toBe(0);
     expect(time.effectiveScaleForUpdates(other)).toBe(1);
     time._tick(0.05);

@@ -577,7 +577,8 @@ Target time effects stop component updates, processes, sprite animation, and
 particle emitters. They do not stop a rigid body because physics uses one
 shared scene timestep.
 
-Time requests expire on `SceneTime`'s raw clock. Stopping a cue after a time
+A time request made during a frame applies from the next frame, as every
+`SceneTime` request does. Time requests expire on `SceneTime`'s raw clock. Stopping a cue after a time
 request starts does not undo that request. A finite play-time duration override
 also scales the issued request duration. A positive-duration time node advances
 its sequence only after its retained `TimeEffectHandle` becomes inactive, even
