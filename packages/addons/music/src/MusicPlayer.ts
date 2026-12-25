@@ -371,7 +371,7 @@ export class MusicPlayer {
    * arranged bars the last arranged chord holds. Read-only: for a time that
    * is not finite the result is undefined.
    */
-  harmonyAt(time = this.audio.currentTime): readonly number[] {
+  harmonyAt(time = this.controlTime): readonly number[] {
     return [...this.chordAt(time).chord];
   }
   /**
@@ -380,7 +380,7 @@ export class MusicPlayer {
    * before any entry sets a key. Read-only: for a time that is not finite
    * the result is undefined.
    */
-  keyAt(time = this.audio.currentTime): number | null {
+  keyAt(time = this.controlTime): number | null {
     return this.chordAt(time).key;
   }
   private chordAt(time: number): MusicChordState {
@@ -624,7 +624,7 @@ export class MusicPlayer {
               ? "playing"
               : "stopped",
       song:
-        (this.current(this.audio.currentTime) ?? this.sessions[0])?.score.id ??
+        (this.current(this.controlTime) ?? this.sessions[0])?.score.id ??
         this.pending?.score.id ??
         null,
       position: this.position(),
