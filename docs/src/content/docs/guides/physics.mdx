@@ -37,6 +37,11 @@ entity.add(new RigidBodyComponent({
 }));
 ```
 
+You can reuse the same body or collider settings across entities. Each
+component copies its settings when you construct it. For example, calling
+`setType("static")` on a defeated enemy leaves the next enemy you spawn
+with the original body type.
+
 **Body types:**
 
 - **`dynamic`** — affected by forces, gravity, and collisions. Use for players,
@@ -1009,7 +1014,9 @@ stands. It misses anything the shape would pass through on the way.
 
 ## Gravity Control
 
-Change gravity at runtime via the `PhysicsWorld`:
+Use `world.setGravity(x, y)` to change the scene's gravity in pixels per
+second squared. Both values must be finite. Otherwise the call throws and
+the previous gravity stays in effect.
 
 ```typescript yage-context="component"
 import { PhysicsWorldKey } from "@yagejs/physics";
@@ -1128,8 +1135,8 @@ Pass `offset` to change the selected part's body-local offset with its shape.
 The coordinates use authored pixels before `Transform` scale. Omitting
 `offset` keeps the current value, while `{ x: 0, y: 0 }` resets the part to the
 body origin. Both coordinates are required and finite. The component copies
-the supplied object. An invalid offset or a scaled value that is not finite
-also throws before the config or live collider changes.
+the shape and any supplied offset. An invalid offset or a scaled value that
+is not finite also throws before the config or live collider changes.
 
 The body keeps the mass it already had. A collider describes where a body
 collides, not how much matter is in it, so a character who crouches takes the

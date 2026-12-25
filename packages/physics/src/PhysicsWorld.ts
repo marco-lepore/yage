@@ -34,6 +34,7 @@ import {
   assertFiniteNumber,
   assertPixelsPerMeter,
   assertPositiveNumber,
+  assertRequiredFinite,
 } from "./validate.js";
 import { colliderPairKey, colliderPart } from "./colliderParts.js";
 import { castShape } from "./shapeCast.js";
@@ -653,8 +654,10 @@ export class PhysicsWorld {
     };
   }
 
-  /** Set gravity in pixels/s². */
+  /** Set gravity in pixels/s². Both components must be finite. */
   setGravity(x: number, y: number): void {
+    assertRequiredFinite("PhysicsWorld.setGravity", "x", x);
+    assertRequiredFinite("PhysicsWorld.setGravity", "y", y);
     this.world.gravity = { x: this.toMeters(x), y: this.toMeters(y) };
   }
 
