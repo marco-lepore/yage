@@ -121,31 +121,53 @@ export class AssetManager {
       if (entry) this.warnOnConflictingData(handle, entry.data);
       else toLoad.push(handle);
     }
+    let acceptingProgress = true;
+    const report = (ratio: number) => {
+      if (!acceptingProgress || generation !== this.generation) return;
+      try {
+        onProgress?.(ratio);
+      } catch (error) {
+        // Game code failed. Stop slower siblings from reporting and leave
+        // teardown to the caller, even if the hook requested a release.
+        acceptingProgress = false;
+        throw error;
+      }
+    };
+    let loadFailure: { error: unknown } | undefined;
     try {
       if (toLoad.length === 0) {
-        onProgress?.(1);
+        report(1);
       } else {
         let done = 0;
-        onProgress?.(0);
+        report(0);
         await Promise.all(
           toLoad.map(async (handle) => {
             await this.loadOnce(handle, generation);
-            if (generation === this.generation)
-              onProgress?.(++done / toLoad.length);
+            report(++done / toLoad.length);
           }),
         );
       }
       if (generation !== this.generation) {
         throw new Error("AssetManager.loadAll: cache cleared during load.");
       }
+      for (const { refs } of batch.values()) refs.owners++;
     } catch (error) {
-      // clear() discards the entire set. A later call can now own the same key.
-      if (generation === this.generation) await this.cancelBatch(batch);
-      throw error;
+      if (!acceptingProgress || generation !== this.generation) throw error;
+      loadFailure = { error };
+    } finally {
+      acceptingProgress = false;
+      // Only a call still in flight protects these keys. Ending that wait
+      // changes accounting alone and invokes no loader or game callbacks.
+      for (const [key, { refs }] of batch) {
+        refs.pending--;
+        if (!refs.pending && !refs.owners && this.refCounts.get(key) === refs) {
+          this.refCounts.delete(key);
+        }
+      }
     }
-    for (const { refs } of batch.values()) {
-      refs.pending--;
-      refs.owners++;
+    if (loadFailure) {
+      await this.releaseDeferred(batch);
+      throw loadFailure.error;
     }
   }
 
@@ -160,16 +182,16 @@ export class AssetManager {
     return refs;
   }
 
-  private async cancelBatch(batch: Map<string, Reservation>): Promise<void> {
+  /** On loader failure, finish releases that waited on this batch. */
+  private async releaseDeferred(
+    batch: Map<string, Reservation>,
+  ): Promise<void> {
     const releases: AssetHandle<unknown>[] = [];
-    for (const [key, { handle, refs }] of batch) {
-      refs.pending--;
-      if (refs.pending === 0 && refs.owners === 0) {
-        this.refCounts.delete(key);
-        // Keep new siblings cached and uncounted for a retry unless a
-        // previous owner explicitly released the asset while we waited.
-        if (refs.releaseRequested) releases.push(handle);
-      }
+    for (const { handle, refs } of batch.values()) {
+      // Keep new siblings cached and uncounted for a retry unless a
+      // previous owner explicitly released the asset while we waited.
+      if (refs.releaseRequested && !refs.pending && !refs.owners)
+        releases.push(handle);
     }
     await Promise.all(releases.map((handle) => this.unload(handle)));
   }
@@ -277,7 +299,14 @@ export class AssetManager {
     const loading =
       unloading === undefined
         ? loader.load(handle.path, handle.data)
-        : unloading.then(() => loader.load(handle.path, handle.data));
+        : unloading.then(() => {
+            if (generation !== this.generation) {
+              throw new Error(
+                "AssetManager.loadAll: cache cleared during load.",
+              );
+            }
+            return loader.load(handle.path, handle.data);
+          });
     const run = loading.then(
       (asset) => {
         this.loadsInFlight.delete(key);

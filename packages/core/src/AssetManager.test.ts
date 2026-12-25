@@ -292,6 +292,50 @@ describe("AssetManager", () => {
     expect(loader.load).not.toHaveBeenCalled();
   });
 
+  it("skips a reload cleared while queued behind an async unload", async () => {
+    const handle = new AssetHandle<string>("fake", "shared");
+    const gate = Promise.withResolvers<undefined>();
+    const load = vi.fn(async () => "fresh").mockResolvedValueOnce("old");
+    const unload = vi.fn(() => gate.promise);
+    am.registerLoader("fake", { load, unload });
+    await am.loadAll([handle]);
+    const unloading = am.unload(handle);
+    const stale = am.loadAll([handle]);
+    const cleared = am.clear();
+    const next = am.loadAll([handle]);
+    gate.resolve(undefined);
+    await expect(stale).rejects.toThrow("clear");
+    await Promise.all([unloading, cleared, next]);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(unload).toHaveBeenCalledExactlyOnceWith("shared", "old");
+    expect(am.get(handle)).toBe("fresh");
+  });
+
+  it.each(["cached", "initial", "loaded"] as const)(
+    "stops without invoking loader cleanup when %s progress throws",
+    async (stage) => {
+      const shared = new AssetHandle<string>("fake", "shared");
+      const extra = new AssetHandle<string>("fake", "extra");
+      const loader = fakeLoader((path) => path);
+      am.registerLoader("fake", loader);
+      await am.loadAll([shared]);
+      const manifest = stage === "cached" ? [shared] : [shared, extra];
+      const error = new Error("progress failed");
+      await expect(
+        am.loadAll(manifest, (ratio) => {
+          if (ratio !== (stage === "initial" ? 0 : 1)) return;
+          am.unload(shared);
+          throw error;
+        }),
+      ).rejects.toBe(error);
+      expect(loader.unload).not.toHaveBeenCalled();
+      expect(am.has(shared)).toBe(true);
+      if (stage === "initial") expect(loader.load).toHaveBeenCalledOnce();
+      am.unload(shared);
+      expect(am.has(shared)).toBe(false);
+    },
+  );
+
   it("retries after clear when the earlier loader fails", async () => {
     const handle = new AssetHandle<string>("fake", "delayed");
     const gate = Promise.withResolvers<string>();
