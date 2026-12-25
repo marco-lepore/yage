@@ -22,8 +22,8 @@ Open http://localhost:5173 to see a placeholder rectangle. Start editing
 
 Just the bare minimum: `@yagejs/core` for the engine, `@yagejs/renderer` for
 drawing and `@yagejs/save` for saves. Add more packages (`@yagejs/physics`, `@yagejs/input`, `@yagejs/audio`, etc.)
-as you need them. See `AGENTS.md` for the install commands and links to the
-full YAGE documentation.
+as you need them. See `src/boot.ts` for install commands and `AGENTS.md` for
+links to the full YAGE documentation.
 
 ## Desktop and mobile builds
 

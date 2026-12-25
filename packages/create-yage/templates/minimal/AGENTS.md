@@ -19,9 +19,9 @@ project configuration. See https://yage.dev/tooling/packaging.
 
 The starter installs `@yagejs/core`, `@yagejs/renderer` and `@yagejs/save`
 only. It contains one scene that spawns a placeholder rectangle.
-`src/boot.ts` has commented-out blocks that register `@yagejs/physics`,
-`@yagejs/input`, `@yagejs/audio`, and `@yagejs/debug`. Uncomment the blocks
-you need, and run the install command listed above each block.
+To add physics, input, audio or the debug overlay, follow the install
+instructions at the top of `src/boot.ts`. Uncomment each plugin's import
+and the matching `engine.use` call inside `boot()`.
 
 ## Project layout
 
