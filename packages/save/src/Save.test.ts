@@ -386,6 +386,55 @@ describe("Save — autoPersist", () => {
   });
 });
 
+describe("Save — finite versions", () => {
+  it.each([NaN, Infinity, -Infinity])(
+    "rejects version %s before storage or subscription",
+    async (version) => {
+      const adapter = memoryAdapter();
+      const save = createSave({ adapter });
+      const score = createCounter({ default: 10 });
+      await save.persist("score", score);
+      const original = await adapter.read("score/d");
+      const write = vi.spyOn(adapter, "write");
+      const read = vi.spyOn(adapter, "read");
+      const subscribe = vi.spyOn(score, "subscribe");
+      const options = { version };
+      await expect(save.persist("score", score, options)).rejects.toThrow(
+        /persist.*finite/,
+      );
+      await expect(save.restore("score", score, options)).rejects.toThrow(
+        /restore.*finite/,
+      );
+      await expect(
+        save.saveSlot("score", "slot", score, options),
+      ).rejects.toThrow(/saveSlot.*finite/);
+      await expect(
+        save.loadSlot("score", "slot", score, options),
+      ).rejects.toThrow(/loadSlot.*finite/);
+      expect(() => save.autoPersist("score", score, options)).toThrow(
+        /autoPersist.*finite/,
+      );
+      expect(subscribe).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+      expect(await adapter.read("score/d")).toBe(original);
+    },
+  );
+
+  it("rejects an overflowing version in JSON before hydration", async () => {
+    const adapter = memoryAdapter();
+    const save = createSave({ adapter });
+    const score = createCounter();
+    await adapter.write("score/d", '{"version":-1e400,"data":99}');
+    const migrate = vi.fn(() => 99);
+    await expect(save.restore("score", score, { migrate })).rejects.toThrow(
+      CorruptPayloadError,
+    );
+    expect(migrate).not.toHaveBeenCalled();
+    expect(score.value()).toBe(0);
+  });
+});
+
 describe("Save — migration on load", () => {
   it("runs migrate when stored version < current", async () => {
     const adapter = memoryAdapter();

@@ -260,7 +260,7 @@ function readSlotInfo<M>(name: string, raw: string): SlotInfo<M> | null {
   }
   if (parsed === null || typeof parsed !== "object") return null;
   const document = parsed as Record<string, unknown>;
-  if (typeof document["version"] !== "number") return null;
+  if (!Number.isFinite(document["version"])) return null;
   if (!Object.hasOwn(document, "data")) return null;
   const savedAt = document["savedAt"];
   if (typeof savedAt !== "number" || !Number.isFinite(savedAt)) return null;
@@ -269,6 +269,13 @@ function readSlotInfo<M>(name: string, raw: string): SlotInfo<M> | null {
     info.metadata = document["metadata"] as M;
   }
   return info;
+}
+
+function checkedVersion(method: string, version = 1): number {
+  if (!Number.isFinite(version)) {
+    throw new Error(`Save.${method}: version must be finite, got ${version}`);
+  }
+  return version;
 }
 
 function encodeEnvelope<T>(
@@ -293,7 +300,7 @@ function applyEnvelope<T>(
   if (
     envelope === null ||
     typeof envelope !== "object" ||
-    typeof (envelope as { version?: unknown }).version !== "number" ||
+    !Number.isFinite(envelope.version) ||
     !("data" in envelope)
   ) {
     throw new CorruptPayloadError(
@@ -352,7 +359,7 @@ export class Save {
     thing: Serializable<T>,
     opts?: PersistOptions,
   ): Promise<void> {
-    const version = opts?.version ?? 1;
+    const version = checkedVersion("persist", opts?.version);
     const payload = encodeEnvelope(thing, version);
     await this.adapter.write(docWriteKey(id), JSON.stringify(payload));
   }
@@ -366,10 +373,11 @@ export class Save {
     thing: Serializable<T>,
     opts?: RestoreOptions<T>,
   ): Promise<void> {
+    const version = checkedVersion("restore", opts?.version);
     const raw = await this.adapter.read(docKey(id));
     if (raw == null) return;
     const envelope = parseDocument(id, raw) as VersionEnvelope;
-    applyEnvelope(id, thing, envelope, opts?.version ?? 1, opts?.migrate);
+    applyEnvelope(id, thing, envelope, version, opts?.migrate);
   }
 
   /**
@@ -395,7 +403,7 @@ export class Save {
     // Encoded before the first await, so the slot holds the value as it was
     // at the call even when the caller changes it before the write runs.
     const document: SlotDocument = {
-      version: opts?.version ?? 1,
+      version: checkedVersion("saveSlot", opts?.version),
       savedAt: Date.now(),
       data: thing.serialize(),
     };
@@ -416,6 +424,7 @@ export class Save {
     thing: Serializable<T>,
     opts?: RestoreOptions<T>,
   ): Promise<void> {
+    const version = checkedVersion("loadSlot", opts?.version);
     const key = slotKey(id, slot);
     // A slot write called during the upgrade reaches the adapter when the
     // upgrade settles. Awaiting the same promise keeps this read in call
@@ -432,7 +441,7 @@ export class Save {
     const raw = await this.adapter.read(key);
     if (raw == null) throw new SlotNotFoundError(id, slot);
     const envelope = parseDocument(id, raw) as VersionEnvelope;
-    applyEnvelope(id, thing, envelope, opts?.version ?? 1, opts?.migrate);
+    applyEnvelope(id, thing, envelope, version, opts?.migrate);
   }
 
   /**
@@ -554,7 +563,11 @@ export class Save {
       }
       if (document === null || typeof document !== "object") continue;
       const fields = document as Record<string, unknown>;
-      if (typeof fields["version"] !== "number") continue;
+      if (
+        typeof fields["version"] !== "number" ||
+        !Number.isFinite(fields["version"])
+      )
+        continue;
       if (!Object.hasOwn(fields, "data")) continue;
       if (typeof fields["savedAt"] === "number") continue;
       const merged: SlotDocument = {
@@ -599,6 +612,7 @@ export class Save {
     // Throws at the call for an id every write of this subscription would
     // refuse.
     docWriteKey(id);
+    checkedVersion("autoPersist", opts?.version);
     const registration: AutoPersistRegistration = {
       id,
       chain: undefined,
