@@ -29,16 +29,7 @@ Save consumes any `Serializable<T>`. The reactive factories live in `@yagejs/cor
 
 ```ts yage-group="save" yage-file="persistence/stores.ts"
 // game/persistence/stores.ts
-import {
-  createStore,
-  createRecord,
-  createValue,
-  createCounter,
-  createMap,
-  createSet,
-  createList,
-} from "@yagejs/core";
-import { save } from "./save.js";
+import { createStore, createRecord, createMap, createSet } from "@yagejs/core";
 
 interface Potion {
   name: string;
@@ -73,12 +64,6 @@ export const game = createStore((s) => ({
     default: () => ({ volume: 0.8, lang: "en" }),
   }),
 }));
-game.gold.increment(10);
-game.inventory.set("moonleaf", 3);
-
-// Save the whole tree as one document — id and (optional) version at the
-// save call site:
-save.autoPersist("save-stores.run", game);
 
 // Leaf factories — usable on their own:
 export const settings = createRecord<SettingsData>({
@@ -89,7 +74,27 @@ export const opened = createSet<string>();
 export const defeated = createMap<string, number>();
 ```
 
-Leaf builder methods on the compound: `s.value<T>({ default, codec? })`, `s.counter({ default? })`, `s.record<T>({ default, codec? })`, `s.map<K,V>({ default? })`, `s.set<K>({ default? })`, `s.list<T>({ default? })`. Reserved leaf keys: `subscribe`, `serialize`, `hydrate`, `reset` — collisions throw at construction.
+Restore before subscribing, then apply gameplay changes. The [boot pattern](#boot-pattern) defines `save`.
+
+```ts yage-group="save" yage-file="session.ts"
+import { save } from "./persistence/save.js";
+import { game } from "./persistence/stores.js";
+
+await save.restore("save-stores.run", game);
+const stop = save.autoPersist("save-stores.run", game);
+
+// The player earns a reward.
+game.gold.increment(10);
+game.inventory.set("moonleaf", 3);
+
+await save.flush();
+stop(); // end of the session
+```
+
+`autoPersist` subscribes to future changes. `flush()` alone creates no document.
+To save the current state immediately, call `await save.persist("save-stores.run", game)` after restoring.
+
+Leaf builder methods on the compound: `s.value<T>({ default, codec? })`, `s.counter({ default? })`, `s.record<T>({ default, codec? })`, `s.map<K,V>({ default? })`, `s.set<K>({ default? })`, `s.list<T>({ default?, keyBy? })`. Reserved leaf keys: `subscribe`, `serialize`, `hydrate`, `reset` — collisions throw at construction.
 
 Shape APIs (every leaf also exposes `subscribe(fn)`, `serialize()`, `hydrate(raw)`, `reset()`):
 
@@ -98,7 +103,7 @@ Shape APIs (every leaf also exposes `subscribe(fn)`, `serialize()`, `hydrate(raw
 - `createCounter` / `s.counter`: `value()`, `set(n)`, `increment(by?)`, `decrement(by?)`, `clamp(value, min, max)`.
 - `createMap<K, V>` / `s.map`: `get(k)`, `set(k, v)`, `delete(k)`, `has(k)`, `entries()`, `size()`, `clear()`.
 - `createSet<K>` / `s.set`: `add(k)`, `delete(k)`, `has(k)`, `values()`, `size()`, `clear()`.
-- `createList<T>` / `s.list`: `add(item): number` (returns id), `remove(id): boolean`, `get(id)`, `update(id, partial)`, `list()` (insertion order), `size()`, `clear()`. Ids are monotonic and stable across save/restore.
+- `createList<T>` / `s.list`: `add(item): number` (returns id), `remove(id): boolean`, `get(id)`, `update(id, partial)`, `list()` (insertion order), `size()`, `clear()`. Ids are monotonic and stable across save/restore. With `keyBy`, `findId(key)` takes constant time on average. `getByKey(key)` and `upsert(key, item)` can take linear time.
 
 `createCounter` and `s.counter` require finite defaults (including on reset), writes, clamp bounds and hydrated values. Invalid input throws before any change or notification. Arithmetic overflow in `increment` or `decrement` with finite inputs clamps to `Number.MAX_VALUE` or `-Number.MAX_VALUE`. Development builds warn once per counter on overflow.
 
@@ -146,8 +151,8 @@ import { save } from "./persistence/save.js";
 import { game, settings, opened, defeated } from "./persistence/stores.js";
 
 // Unslotted single-document
-await save.persist("settings", settings);
 await save.restore("settings", settings);
+await save.persist("settings", settings);
 await Promise.all([
   save.restore("world.opened", opened),
   save.restore("world.defeated", defeated),
@@ -162,14 +167,16 @@ await save.saveSlot<unknown, RunMeta>("run", "manual-1", game, {
   metadata: { location: "Forest", playtime: 60 },
 });
 await save.loadSlot("run", "manual-1", game);
-const slots = await save.listSlots<RunMeta>("run");
+await save.listSlots<RunMeta>("run");
 // -> newest first: [{ name: "manual-1", savedAt: 1714..., metadata: {...} }, ...]
 await save.deleteSlot("run", "manual-1");
 
 // Auto-persist — coalesces synchronous mutations into one write per microtask.
 // Requires `Reactive & Serializable<T>` (every create* factory qualifies).
 const stop = save.autoPersist("settings", settings);
-await save.flush(); // waits for autoPersist writes; rejects if the latest one failed
+settings.set({ vsync: !settings.get().vsync });
+await save.flush(); // rejects if the latest automatic write failed
+stop();
 
 // Multi-profile via hierarchical slot names + prefix filter
 const profile = "alice"; // the active profile's name
