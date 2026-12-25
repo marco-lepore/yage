@@ -142,19 +142,22 @@ Both methods throw for an unknown button id.
 
 ## How input flows (the consumption contract)
 
-Pointers arrive in virtual px from `InputManager.onPointerDown/Move/Up`. On
-down, the model routes: buttons claim first (they may sit inside a stick
-zone), then sticks; each pointer owns at most one control. Every claimed
-pointer is `consumePointer`ed BEFORE the frame's drain applies action edges,
-so **a touch on the overlay never fires `MouseLeft/…` gameplay actions** — an
-unclaimed touch passes through untouched. Pointers that land on `@yagejs/ui`
-surfaces are skipped (`hitTestUI` wins over control zones). Scene pause does
-not gate device state; hide or disable the controls when a pause screen should
-stop new claims.
+Pointers arrive in virtual px from `InputManager.onPointerDown/Move/Up`.
+On pointer down, `hitTestUI` gives `@yagejs/ui` surfaces priority. Buttons
+get the next chance to claim the pointer, then sticks. Each pointer owns at
+most one control.
+
+When a control claims a touch on pointer down, `VirtualControls` calls
+`input.consumePointer(id)` to suppress the `MouseLeft` press. A touch that
+starts on empty space can trigger an action mapped to `MouseLeft` before
+the finger slides onto a button with `pressOnEnter: true`.
 
 A finger can slide from a button with `releaseOnLeave` to another with
 `pressOnEnter` in one move or across a gap. A pointer claimed by a different
 control set or UI stays with that owner.
+
+Scene pause alone still allows new claims. Hide or disable the controls
+when a pause screen should block them.
 
 For charge mechanics use `isJustReleasedByPlayer(action)`. Lifting a finger
 or sliding it off the button counts. A cancelled touch, focus loss or a
