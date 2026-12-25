@@ -27,8 +27,7 @@ export interface BootOptions {
  * runs.
  */
 export async function boot(options: BootOptions): Promise<Engine> {
-  const debug = import.meta.env.DEV;
-  const engine = new Engine({ debug });
+  const engine = new Engine({ debug: true });
 
   // First, so the rest of the engine can read what the host reports.
   for (const plugin of options.hostPlugins) engine.use(plugin);
@@ -59,7 +58,7 @@ export async function boot(options: BootOptions): Promise<Engine> {
   engine.use(
     new SavePlugin({ save: createSave({ adapter: options.saveAdapter }) }),
   );
-  if (debug) engine.use(new DebugPlugin());
+  engine.use(new DebugPlugin());
 
   await engine.start();
   setupFullscreenButton(engine, renderer);

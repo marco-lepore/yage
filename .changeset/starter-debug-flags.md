@@ -2,4 +2,4 @@
 "create-yage": patch
 ---
 
-Both starters enable debug mode and inspection tools only in development. The minimal starter's optional plugin imports are now at module scope so the examples compile when uncommented.
+The minimal starter now enables engine debug mode and the Inspector together in development. Its optional plugin imports are at module scope so the examples compile when uncommented.
