@@ -231,8 +231,8 @@ export class ColliderComponent extends Component {
   /**
    * Take the collider out of the simulation, keeping its Rapier allocation.
    * Rapier does not re-emit a collision-start for a collider disabled and
-   * re-enabled while still overlapping something — a reused entity dropped
-   * onto an existing contact gets no `onCollision` for it.
+   * re-enabled before the next step while still overlapping something.
+   * A reused entity dropped onto the same contact gets no `onCollision` for it.
    */
   onDisable(): void {
     for (const handle of this._colliderHandles) {
@@ -244,7 +244,7 @@ export class ColliderComponent extends Component {
     this._pendingDropThrough = 0;
     // Landing state must not survive a dormancy either — neither this
     // platform's remembered riders nor any platform remembering this
-    // collider. Contacts end silently on disable, so clean up here.
+    // collider. A pooled member can be re-enabled before the next step.
     this._oneWayLanded?.clear();
     for (const handle of this._colliderHandles) {
       this.physicsWorld._forgetColliderContacts(handle);
@@ -803,44 +803,46 @@ export class ColliderComponent extends Component {
   /**
    * @internal Called by PhysicsWorld during event dispatch.
    */
-  _dispatchCollision(event: CollisionEvent): void {
+  _dispatchCollision(event: CollisionEvent, pairIsLive?: () => boolean): void {
     this._dispatch(
       this.collisionHandlers,
-      (h) => h(event),
+      event,
       "Collision handler",
+      pairIsLive,
     );
   }
 
   /**
    * @internal Called by PhysicsWorld during event dispatch.
    */
-  _dispatchTrigger(event: TriggerEvent): void {
-    this._dispatch(this.triggerHandlers, (h) => h(event), "Trigger handler");
+  _dispatchTrigger(event: TriggerEvent, pairIsLive?: () => boolean): void {
+    this._dispatch(this.triggerHandlers, event, "Trigger handler", pairIsLive);
   }
 
   /** Shared dispatch for collision/trigger handlers. */
-  private _dispatch<H>(
-    live: H[],
-    invoke: (handler: H) => void,
+  private _dispatch<E>(
+    live: Array<(event: E) => void>,
+    event: E,
     kind: string,
+    pairIsLive?: () => boolean,
   ): void {
-    // Events are drained after each step, so a collider disabled between the
-    // step and the delivery can still have queued events naming it. A
-    // dormant entity must not see them.
-    if (this.entity?.isActive === false) return;
+    if (live.length === 0) return;
     const sceneName = this.entity?.tryScene?.name;
     // Copy the handlers: `onCollision`/`onTrigger` hand back an unsubscribe that
     // splices this array, so a handler removing itself mid-dispatch would
     // otherwise shift the next one past the iterator.
     for (const handler of [...live]) {
+      // The previous subscriber may have recycled either participant.
+      if (this.entity?.isActive === false) return;
+      if (pairIsLive && !pairIsLive()) return;
       if (this.errorBoundary) {
-        this.errorBoundary.wrapCallback(() => invoke(handler), {
+        this.errorBoundary.wrapCallback(() => handler(event), {
           kind,
           entity: this.entity?.name,
           ...(sceneName !== undefined ? { scene: sceneName } : {}),
         });
       } else {
-        invoke(handler);
+        handler(event);
       }
     }
   }

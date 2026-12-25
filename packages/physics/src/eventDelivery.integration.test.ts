@@ -1,11 +1,11 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, onTestFinished, vi } from "vitest";
 
 // Real physics, not the usual mocks: these tests observe which collision events
 // Rapier queues across several steps, and what its narrow phase does with a
 // recreated collider.
 
-import { Transform, Vec2 } from "@yagejs/core";
-import type { Entity, Scene } from "@yagejs/core";
+import { Entity, EntityPool, Transform, Vec2 } from "@yagejs/core";
+import type { Scene } from "@yagejs/core";
 import { RigidBodyComponent } from "./RigidBodyComponent.js";
 import { ColliderComponent } from "./ColliderComponent.js";
 import type { PhysicsWorld } from "./PhysicsWorld.js";
@@ -188,6 +188,27 @@ describe("collision events across several steps per delivery (real Rapier)", () 
     expect(peak).toBeLessThan(250);
   });
 
+  it("drops the stop for a removed part even when another part remains", async () => {
+    const { scene, physicsWorld, manager } = await createPhysicsTestContext();
+    onTestFinished(() => manager.destroy());
+    const ground = spawnGround(scene, 0, 300);
+    const box = spawnBody(scene, "box", 0, 280, "dynamic", {
+      parts: [
+        { shape: { type: "box", width: 20, height: 20 } },
+        { shape: { type: "circle", radius: 5 }, offset: { x: 0, y: -30 } },
+      ],
+    });
+    const landings = recordCollisions(ground.collider);
+    const hits = recordCollisions(box.collider);
+    stepBatched(physicsWorld, 1, 1);
+
+    physicsWorld.removeCollider(box.collider._colliderHandle);
+    stepBatched(physicsWorld, 1, 1);
+
+    expect(landings.map((event) => event.started)).toEqual([true]);
+    expect(hits.map((event) => event.started)).toEqual([true]);
+  });
+
   it("lands a rider on a margin-0 platform at 3 steps per delivery", async () => {
     const { scene, physicsWorld } = await createPhysicsTestContext();
     spawnGround(scene, 0, 300, { oneWay: { margin: 0 } });
@@ -297,5 +318,109 @@ describe("setSensor on a live collider (real Rapier)", () => {
     expect(box.rb.getMass()).toBeCloseTo(massBefore, 6);
     stepBatched(physicsWorld, 60, 1);
     expect(box.rb.positionY).toBeGreaterThan(320);
+  });
+});
+
+describe("contacts across pool reuse (real Rapier)", () => {
+  class Bullet extends Entity {
+    setup(sensor: boolean): void {
+      this.add(new Transform());
+      this.add(new RigidBodyComponent({ type: "dynamic" }));
+      this.add(
+        new ColliderComponent({
+          shape: { type: "box", width: 20, height: 20 },
+          sensor,
+        }),
+      );
+    }
+
+    onAcquire(x: number): void {
+      this.get(RigidBodyComponent).setPosition(x, 0);
+    }
+  }
+
+  async function setup(sensor = false) {
+    const { scene, physicsWorld, manager } = await createPhysicsTestContext({
+      gravity: { x: 0, y: 0 },
+    });
+    onTestFinished(() => manager.destroy());
+    const pool = new EntityPool(scene, Bullet, { maxSize: 1, setup: sensor });
+    const bullet = pool.forceAcquire(0);
+    const wall = spawnGround(scene, 0, 18, { sensor });
+    return {
+      world: physicsWorld,
+      pool,
+      bullet: bullet.get(ColliderComponent),
+      wall: wall.collider,
+    };
+  }
+
+  it.each(["bullet", "wall"] as const)(
+    "stops calling %s collision subscribers when the first one recycles the bullet",
+    async (receiver) => {
+      const fixture = await setup();
+      const collider = fixture[receiver];
+      const first: boolean[] = [];
+      collider.onCollision((event) => {
+        first.push(event.started);
+        if (event.started) fixture.pool.forceAcquire(500);
+      });
+      const later = recordCollisions(collider);
+
+      stepBatched(fixture.world, 2, 1);
+
+      expect(first).toEqual([true]);
+      expect(later).toHaveLength(0);
+    },
+  );
+
+  it.each(["bullet", "wall"] as const)(
+    "stops calling %s trigger subscribers when the first one recycles the bullet",
+    async (receiver) => {
+      const fixture = await setup(true);
+      const collider = fixture[receiver];
+      const first: boolean[] = [];
+      collider.onTrigger((event) => {
+        first.push(event.entered);
+        if (event.entered) fixture.pool.forceAcquire(500);
+      });
+      const later = recordTriggers(collider);
+
+      stepBatched(fixture.world, 2, 1);
+
+      expect(first).toEqual([true]);
+      expect(later).toHaveLength(0);
+    },
+  );
+
+  it("drops the old stop on both sides and delivers the next contact normally", async () => {
+    const { world, pool, bullet, wall } = await setup();
+    const shots = recordCollisions(bullet);
+    const hits = recordCollisions(wall);
+    stepBatched(world, 1, 1);
+    const reused = pool.forceAcquire(500);
+    stepBatched(world, 1, 1);
+
+    reused.get(RigidBodyComponent).setPosition(0, 0);
+    stepBatched(world, 1, 1);
+    reused.get(RigidBodyComponent).setPosition(500, 0);
+    stepBatched(world, 1, 1);
+
+    for (const events of [shots, hits]) {
+      expect(events.map((e) => e.started)).toEqual([true, true, false]);
+    }
+  });
+
+  it("drops a queued enter and its later exit after a query and pool reuse", async () => {
+    const { world, pool, bullet, wall } = await setup(true);
+    const shots = recordTriggers(bullet);
+    const hits = recordTriggers(wall);
+    // Refreshing a stale spatial index queues contacts before delivery.
+    world.queryRadius({ x: 0, y: 0 }, 5, { sensors: "only" });
+    pool.forceAcquire(500);
+    stepBatched(world, 2, 1);
+
+    expect(shots).toHaveLength(0);
+    expect(hits).toHaveLength(0);
   });
 });
