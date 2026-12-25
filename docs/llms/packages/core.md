@@ -1770,6 +1770,10 @@ game.gold.increment(10);
 game.inventory.set("moonleaf", 3);
 ```
 
+`createCounter({ default? })` and `s.counter({ default? })` start at `0` if no default is supplied. The default must be finite at construction and on every `reset()`. `set`, `increment`, `decrement`, `clamp` (including both bounds) and `hydrate` throw on non-finite inputs before changing the value or notifying subscribers.
+
+If `increment` or `decrement` overflows with finite operands, the result is clamped to `Number.MAX_VALUE` or `-Number.MAX_VALUE` according to its sign. Development builds warn once per counter on overflow.
+
 Factories take no id and no version — they return fresh, pure data instances. Ids and version envelopes live at the save call site (`@yagejs/save`). `useStore(compound)` works and returns the encoded snapshot, though reading individual leaves keeps subscription granularity per-leaf.
 
 Codecs for non-JSON-native types: `jsonCodec()`, `setCodec<K>()`, `mapCodec<K,V>()`, `dateCodec()`. Set/Map/Counter/List bundle codecs internally; you only specify a codec on `createRecord<T>` / `createValue<T>` (or the matching `s.record`/`s.value` leaves) for exotic types.
