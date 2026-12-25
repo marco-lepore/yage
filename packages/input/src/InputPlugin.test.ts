@@ -73,6 +73,21 @@ function reportHost(state: HostLifecycleReport): void {
   push?.(state);
 }
 
+function mouse(
+  type: string,
+  button: number,
+  buttons: number,
+  clientX = 0,
+): PointerEvent {
+  return new PointerEvent(type, {
+    pointerType: "mouse",
+    pointerId: 1,
+    button,
+    buttons,
+    clientX,
+  });
+}
+
 describe("InputPlugin", () => {
   let plugin: InputPlugin;
   let context: EngineContext;
@@ -326,6 +341,136 @@ describe("InputPlugin", () => {
     manager._drainInputQueue();
     expect(manager.isPointerDown()).toBe(false);
     expect(manager.isPressed("fire")).toBe(false);
+  });
+
+  it.each([
+    [0, 1, 2, 2],
+    [2, 2, 0, 1],
+    [1, 4, 2, 2],
+  ] as const)(
+    "tracks button %i when another button is released last",
+    (first, firstMask, second, secondMask) => {
+      context = createContext();
+      const codes = ["MouseLeft", "MouseMiddle", "MouseRight"] as const;
+      plugin = new InputPlugin({
+        actions: { first: [codes[first]], second: [codes[second]] },
+      });
+      plugin.install(context);
+      const input = context.resolve(InputManagerKey);
+      const edges: string[] = [];
+      input.onPointerDown((p) => edges.push(`down ${p.button}`));
+      input.onPointerUp((p) => edges.push(`up ${p.button}`));
+
+      document.dispatchEvent(mouse("pointerdown", first, firstMask));
+      input._drainInputQueue();
+      const generation = input.getPointer(1)?.generation;
+      input._clearFrameState();
+
+      // Browsers report the intervening button edges as pointermove.
+      window.dispatchEvent(
+        mouse("pointermove", second, firstMask | secondMask),
+      );
+      expect(input.isPressed("second")).toBe(false);
+      input._drainInputQueue();
+      expect(input.isPressed("first")).toBe(true);
+      expect(input.isPressed("second")).toBe(true);
+      expect(input.getPointerPresses()).toMatchObject([
+        { button: second, generation },
+      ]);
+      input._clearFrameState();
+
+      window.dispatchEvent(mouse("pointermove", first, secondMask));
+      input._drainInputQueue();
+      expect(input.isPressed("first")).toBe(false);
+      expect(input.isJustReleasedByPlayer("first")).toBe(true);
+      expect(input.isPressed("second")).toBe(true);
+      input._clearFrameState();
+
+      window.dispatchEvent(mouse("pointerup", second, 0));
+      input._drainInputQueue();
+      expect(input.isPointerDown()).toBe(false);
+      expect(input.isPressed("second")).toBe(false);
+      expect(edges).toEqual([
+        `down ${first}`,
+        `down ${second}`,
+        `up ${first}`,
+        `up ${second}`,
+      ]);
+    },
+  );
+
+  it("excludes chords consumed by UI and mouse presses that started off target", () => {
+    context = createContext({ withRenderer: true });
+    plugin = new InputPlugin({
+      actions: { left: ["MouseLeft"], right: ["MouseRight"] },
+    });
+    plugin.install(context);
+    const input = context.resolve(InputManagerKey);
+    window.dispatchEvent(mouse("pointermove", 2, 3));
+    input._drainInputQueue();
+    expect(input.isPointerDown()).toBe(false);
+    expect(input.getPointerPresses({ consumed: "include" })).toHaveLength(0);
+
+    const canvas = context.resolve(RendererAdapterKey).canvas;
+    canvas.dispatchEvent(mouse("pointerdown", 0, 1));
+    input.consumePointer(1);
+    window.dispatchEvent(mouse("pointermove", 2, 3));
+    window.dispatchEvent(mouse("pointermove", 0, 2));
+    window.dispatchEvent(mouse("pointerup", 2, 0));
+    input._drainInputQueue();
+
+    expect(
+      input.getPointerPresses({ consumed: "only" }).map((p) => p.button),
+    ).toEqual([0, 2]);
+    expect(input.isJustPressed("left")).toBe(false);
+    expect(input.isJustPressed("right")).toBe(false);
+    expect(input.isPointerDown()).toBe(false);
+  });
+
+  it("orders moves after pending edges without overwriting the original press position", () => {
+    context = createContext();
+    plugin = new InputPlugin();
+    plugin.install(context);
+    const input = context.resolve(InputManagerKey);
+    const events: string[] = [];
+    input.onPointerDown((p) => events.push(`down ${p.screenPos.x}`));
+    input.onPointerMove((p) =>
+      events.push(`move ${p.screenPos.x} ${String(p.isDown)}`),
+    );
+    input.onPointerUp((p) => events.push(`up ${p.screenPos.x}`));
+
+    document.dispatchEvent(mouse("pointerdown", 0, 1, 20));
+    window.dispatchEvent(mouse("pointermove", -1, 1, 120));
+    expect(events).toEqual([]);
+    input._drainInputQueue();
+    expect(events).toEqual(["down 20", "move 120 true"]);
+    expect(input.getPointerScreenPosition().x).toBe(120);
+    expect(input.getPointerPresses()[0]?.screenPos.x).toBe(20);
+
+    window.dispatchEvent(mouse("pointerup", 0, 0, 130));
+    window.dispatchEvent(mouse("pointermove", -1, 0, 140));
+    input._drainInputQueue();
+    expect(events.slice(2)).toEqual(["up 130", "move 140 false"]);
+    expect(input.getPointerScreenPosition().x).toBe(140);
+  });
+
+  it("applies a move to the press installed by an earlier queued synthetic event", () => {
+    context = createContext();
+    plugin = new InputPlugin();
+    plugin.install(context);
+    const input = context.resolve(InputManagerKey);
+
+    input._markFramePolled();
+    input.firePointerDown();
+    input._clearFrameState();
+    window.dispatchEvent(mouse("pointermove", -1, 0, 100));
+    input._drainInputQueue();
+
+    expect(input.getPointer(1)?.generation).toBe(
+      input.getPointerPresses()[0]?.generation,
+    );
+    expect(input.isPointerDown()).toBe(true);
+    expect(input.getPointerScreenPosition().x).toBe(100);
   });
 
   it("same-tick DOM pointerdown+pointerup both fire MouseLeft edges on next drain", () => {

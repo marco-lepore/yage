@@ -180,7 +180,8 @@ export class InputPlugin implements Plugin {
       };
     };
     const onPointerMove = (e: Event): void => {
-      this.manager._enqueuePointerMove(buildInfo(e as PointerEvent));
+      const pe = e as PointerEvent;
+      this.manager._enqueuePointerMove(buildInfo(pe), pe.buttons);
     };
     const onPointerDown = (e: Event): void => {
       this.manager._enqueuePointerDown(buildInfo(e as PointerEvent));
