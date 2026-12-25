@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Cache, Texture } from "pixi.js";
+import { Cache, Texture, TextureSource } from "pixi.js";
 import {
   _tilemapLayerHasAnimation,
   createTilemapLayers,
@@ -88,6 +88,45 @@ describe("large Tiled layers", () => {
       for (const frame of textures) frame.destroy(false);
     },
   );
+
+  it("preserves the draw order of multiple texture groups in a completed batch", ({
+    onTestFinished,
+  }) => {
+    // With the default 16 texture slots, source 17 starts a second child.
+    // Two-pixel images overlap their neighbors on this one-pixel grid.
+    const data = Array<number>(16_385).fill(17);
+    const map = row(data);
+    map.tilesets = Array.from({ length: 17 }, (_, index) => {
+      const image = `overlap-${index}.png`;
+      const texture = new Texture({
+        source: new TextureSource({ width: 2, height: 1 }),
+      });
+      Cache.set(image, texture);
+      onTestFinished(() => {
+        Cache.remove(image);
+        texture.destroy(true);
+      });
+      data[index] = index + 1;
+      return {
+        firstgid: index + 1,
+        name: image,
+        image,
+        tilewidth: 2,
+        tileheight: 1,
+        columns: 1,
+        tilecount: 1,
+      };
+    });
+    const { layers, textures } = createTilemapLayers(map);
+    onTestFinished(() => {
+      for (const layer of layers) layer.destroy({ children: true });
+      for (const frame of textures) frame.destroy(false);
+    });
+    const order = layers[0]?.children.map(
+      (child) => child.getLocalBounds().minX,
+    );
+    expect(order).toEqual([0, 16, 16_383]);
+  });
 
   it("counts emitted tiles across empty and unresolved cells", () => {
     const data = Array<number>(40_000).fill(0);

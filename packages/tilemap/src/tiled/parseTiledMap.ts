@@ -491,7 +491,10 @@ export function createTilemapLayers(
       // CompositeTilemap chooses a child by texture alone. Temporarily
       // detach full batches so a repeated texture starts a fresh draw.
       if (quads === QUADS_PER_BATCH) {
-        for (const child of tilemap.removeChildren()) completed.push(child);
+        // Capture draw order before detaching. Pixi 8 returns children
+        // from removeChildren() in reverse order.
+        for (const child of tilemap.children) completed.push(child);
+        tilemap.removeChildren();
         quads = 0;
       }
       quads++;
