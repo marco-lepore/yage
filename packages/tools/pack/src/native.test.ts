@@ -83,6 +83,46 @@ describe("gradleSetting", () => {
     expect(gradleSetting(file, "applicationId")).toBeUndefined();
     expect(gradleSetting(file, "versionCode")).toBeUndefined();
   });
+
+  it("reads complete statements on one line and ignores names inside strings", () => {
+    const file = gradle(
+      'println """example { versionCode 1 }"""\n' +
+        'defaultConfig { applicationId "com.example.mygame"; versionCode /* build */ = 12 }',
+    );
+    expect(gradleSetting(file, "applicationId")).toBe("com.example.mygame");
+    expect(gradleSetting(file, "versionCode")).toBe("12");
+  });
+
+  it.each([
+    'applicationId "com.example" + ".staging"',
+    'applicationId = "com.example" /* base */ + suffix',
+    'applicationId = "com.example"\n    + suffix',
+    'applicationId = "com.example.${flavor}"',
+    'applicationId = "com.example".toLowerCase()',
+    "applicationId rootProject.ext.id",
+    'applicationId "com.example"\n    applicationId other',
+  ])("cannot resolve %s to a single literal", (statement) => {
+    const file = gradle(`defaultConfig { ${statement} }`);
+    expect(gradleSetting(file, "applicationId")).toBeUndefined();
+  });
+
+  it.each(["1 + 10", "1+10", "buildId", "012", '"12"', "12.5"])(
+    "cannot read versionCode %s as a decimal integer literal",
+    (expression) => {
+      const file = gradle(`defaultConfig { versionCode = ${expression} }`);
+      expect(gradleSetting(file, "versionCode")).toBeUndefined();
+    },
+  );
+
+  it("ignores an override only for the other build type", () => {
+    const file = gradle(`android {
+      defaultConfig { versionCode =
+        12 }
+      buildTypes { debug { versionCodeOverride = 99 } }
+    }`);
+    expect(gradleSetting(file, "versionCode", "release")).toBe("12");
+    expect(gradleSetting(file, "versionCode", "development")).toBeUndefined();
+  });
 });
 
 describe("xcodeCopiesResource", () => {

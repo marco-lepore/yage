@@ -338,6 +338,14 @@ reads the bundle identifier and the version from the App target's Release
 configuration. A value that comes from an xcconfig file or from the project
 level cannot be read there, and the check asks you to set it on the target.
 
+On Android, set `applicationId` and `versionName` once each in the
+`defaultConfig` block of `android/app/build.gradle`. Use a quoted value such as
+`applicationId "com.example.mygame"` or `versionName = "1.2.3"`. The check
+rejects expressions such as `versionName = "1.2.3" + "-beta"` and suffixes
+declared for release builds. Debug builds can have their own suffixes.
+The check reads the file without running Gradle. If you customize build
+variants, verify the identity of the package you plan to ship.
+
 ## Before a release
 
 ```bash
@@ -366,6 +374,10 @@ build or an Android package:
 ```bash
 npx yage-pack record --target android --profile release --artifact android/app/build/outputs/bundle/release/app-release.aab
 ```
+
+The record takes the app identifier and version from `package.json`. On
+Android, use a decimal integer such as `versionCode 12` for the build number.
+If the tool cannot read that number, the record contains `app.build: null`.
 
 ## What is yours and what is regenerated
 

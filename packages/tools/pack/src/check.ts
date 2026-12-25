@@ -235,6 +235,16 @@ function copiedConfigRule(root: string, target: Target): CheckResult {
 const XCODE_SOURCE =
   "The check reads it from the App target's Release configuration in project.pbxproj.";
 
+function nativeIdentityDetail(
+  target: Target,
+  setting: "applicationId" | "versionName",
+  value: string,
+): string {
+  return target === "android"
+    ? `defaultConfig sets ${setting} to ${value}. Verify any variant overrides in the built app.`
+    : `The project builds ${value}.`;
+}
+
 function appIdRule(root: string, target: Target, appId: string): CheckResult {
   const copied = readCopiedConfig(root, target);
   const inConfig = at(copied, "appId");
@@ -259,8 +269,11 @@ function appIdRule(root: string, target: Target, appId: string): CheckResult {
     }
   } else {
     const inProject = gradleSetting(project, "applicationId");
-    if (inProject !== appId)
-      wrong.push(`the project says ${String(inProject)}`);
+    if (inProject === undefined)
+      wrong.push(
+        "applicationId cannot be read as a single string literal without overrides",
+      );
+    else if (inProject !== appId) wrong.push(`the project says ${inProject}`);
   }
   const fix =
     target === "ios"
@@ -268,7 +281,10 @@ function appIdRule(root: string, target: Target, appId: string): CheckResult {
         (unreadable ? ` ${XCODE_SOURCE}` : "")
       : `Set applicationId and namespace in android/app/build.gradle to ${appId}; npx cap sync never changes it.`;
   return wrong.length === 0
-    ? pass("app id in the native project", `The project builds ${appId}.`)
+    ? pass(
+        "app id in the native project",
+        nativeIdentityDetail(target, "applicationId", appId),
+      )
     : fail(
         "app id in the native project",
         `Expected ${appId}, but ${wrong.join(" and ")}.`,
@@ -351,10 +367,12 @@ function versionRule(
     found = gradleSetting(project, "versionName");
   }
   return found === version
-    ? pass("version", `The project builds ${version}.`)
+    ? pass("version", nativeIdentityDetail(target, "versionName", version))
     : fail(
         "version",
-        `The project builds ${String(found)}, package.json says ${version}.`,
+        found === undefined
+          ? "versionName cannot be read as a single string literal without overrides."
+          : `The project declares ${found}, package.json says ${version}.`,
         target === "ios"
           ? `Set MARKETING_VERSION of the App target in Xcode to ${version}.`
           : `Set versionName in android/app/build.gradle to "${version}".`,

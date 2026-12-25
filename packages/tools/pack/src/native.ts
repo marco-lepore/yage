@@ -278,29 +278,85 @@ export function xcodeCopiesResource(
 }
 
 /**
- * The string literals and comments of a Gradle file. A string is matched
- * first, so a `//` or `/*` inside one does not start a comment.
+ * Keep quoted strings whole so comment markers, braces and property names
+ * inside them have no effect. Newlines can end a Groovy statement.
  */
-const GRADLE_STRINGS_AND_COMMENTS =
-  /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+const GRADLE_TOKENS =
+  /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|[\w$]+|\n|\S/g;
 
-/**
- * A property of the app module's Gradle file, such as `applicationId`, in
- * Groovy's `name value` form or the `name = value` form. The value is
- * double-quoted, single-quoted or bare. Comments are skipped, and the first
- * line that sets the property gives its value.
- */
+type GradleSetting = "applicationId" | "versionName" | "versionCode";
+
+/** Find one defaultConfig declaration. Explicit overrides make the value
+ * ambiguous, except in the other build type (e.g. a debug-only suffix). */
+function gradleDeclaration(
+  tokens: readonly string[],
+  name: GradleSetting,
+  ignoredBuildType: "debug" | "release",
+): number | undefined {
+  const blocks: string[] = [];
+  let previous = "";
+  let found: number | undefined;
+  for (const [index, token] of tokens.entries()) {
+    if (token === "\n") continue;
+    if (token === "{") blocks.push(previous);
+    if (token === "}") blocks.pop();
+    previous = token;
+    if (blocks.includes(ignoredBuildType)) continue;
+    if (token === `${name}Suffix` || token === `${name}Override`)
+      return undefined;
+    if (token !== name) continue;
+    if (found !== undefined || blocks.at(-1) !== "defaultConfig")
+      return undefined;
+    found = index;
+  }
+  return found;
+}
+
+/** Read the whole literal in a generated app module without running Gradle. */
 export function gradleSetting(
   gradleFile: string,
-  name: string,
+  name: GradleSetting,
+  profile: "development" | "release" = "release",
 ): string | undefined {
   if (!existsSync(gradleFile)) return undefined;
-  const source = readFileSync(gradleFile, "utf8").replace(
-    GRADLE_STRINGS_AND_COMMENTS,
-    (token) => (token.startsWith("/") ? token.replace(/[^\n]/g, " ") : token),
+  const source = readFileSync(gradleFile, "utf8");
+  const tokens = (source.match(GRADLE_TOKENS) ?? []).filter(
+    (token) => !token.startsWith("//") && !token.startsWith("/*"),
   );
-  const match = new RegExp(
-    `\\b${name}(?:\\s*=\\s*|\\s+)(?:"([^"\\n]*)"|'([^'\\n]*)'|([^\\s;{}"'=]+))`,
-  ).exec(source);
-  return match === null ? undefined : (match[1] ?? match[2] ?? match[3]);
+  const index = gradleDeclaration(
+    tokens,
+    name,
+    profile === "release" ? "debug" : "release",
+  );
+  if (index === undefined) return undefined;
+  const before = tokens[index - 1];
+  if (
+    before !== undefined &&
+    before !== "\n" &&
+    before !== "{" &&
+    before !== ";"
+  )
+    return undefined;
+
+  let cursor = index + 1;
+  if (tokens[cursor] === "=") {
+    cursor++;
+    while (tokens[cursor] === "\n") cursor++;
+  }
+  const literal = tokens[cursor++];
+  if (literal === undefined) return undefined;
+  const after = tokens[cursor];
+  if (after === "\n") {
+    // A method call or operator on the next line can continue the expression.
+    while (tokens[cursor] === "\n") cursor++;
+    const next = tokens[cursor];
+    if (next !== undefined && !/^[\w$}]/.test(next)) return undefined;
+  } else if (after !== undefined && after !== "}" && after !== ";") {
+    return undefined;
+  }
+
+  if (name === "versionCode")
+    return /^(0|[1-9]\d*)$/.test(literal) ? literal : undefined;
+  const quoted = /^(?:"([^"$\\]*)"|'([^'\\]*)')$/.exec(literal);
+  return quoted?.[1] ?? quoted?.[2];
 }

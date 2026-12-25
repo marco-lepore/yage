@@ -307,6 +307,49 @@ describe("runCheck contract rules", () => {
     expect(rule(report, "version").ok).toBe(true);
   });
 
+  it("fails Android release checks for expressions that start with matching literals", async () => {
+    const root = game({
+      "android/app/build.gradle": BUILD_GRADLE.replace(
+        `applicationId "${APP_ID}"`,
+        `applicationId = "${APP_ID}" + ".staging"`,
+      ).replace('versionName "1.2.3"', 'versionName = "1.2.3" + "-beta"'),
+    });
+    const report = await runCheck({ root, target: "android", release: true });
+    expect(report.ok).toBe(false);
+    expect(rule(report, "app id in the native project")).toMatchObject({
+      ok: false,
+      detail: expect.stringMatching(/applicationId.*literal/),
+    });
+    expect(rule(report, "version")).toMatchObject({
+      ok: false,
+      detail: expect.stringMatching(/versionName.*literal/),
+    });
+  });
+
+  it.each([
+    ["debug", true],
+    ["release", false],
+  ] as const)("checks default values with %s suffixes", async (type, ok) => {
+    const root = game({
+      "android/app/build.gradle": BUILD_GRADLE.replace(
+        "defaultConfig {",
+        `buildTypes {
+            ${type} {
+                applicationIdSuffix ".beta"
+                versionNameSuffix "-beta"
+            }
+        }
+        defaultConfig {`,
+      ),
+    });
+    const report = await runCheck({ root, target: "android", release: true });
+    for (const name of ["app id in the native project", "version"]) {
+      const result = rule(report, name);
+      expect(result.ok).toBe(ok);
+      if (ok) expect(result.detail).toMatch(/defaultConfig.*variant/);
+    }
+  });
+
   it("names the Gradle setting on Android", async () => {
     const root = game({
       "android/app/build.gradle": BUILD_GRADLE.replace(
