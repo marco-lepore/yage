@@ -1,6 +1,6 @@
-import ReactReconciler from "react-reconciler";
+import { createReconciler } from "./react19.js";
 import type { UIElement, UIContainerElement } from "@yagejs/ui";
-import { devWarn } from "@yagejs/core";
+import { devWarn, type ErrorBoundary } from "@yagejs/core";
 
 // A root or a portal renders into a UI container element (a `UIRoot`'s or a
 // float's column), so its top-level elements are that container's children
@@ -325,10 +325,6 @@ const hostConfig = {
     return false;
   },
 
-  prepareUpdate() {
-    return true;
-  },
-
   commitUpdate(
     instance: UIElement,
     _type: string,
@@ -426,8 +422,7 @@ const hostConfig = {
   resolveEventTimeStamp: () => -1.1,
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const reconciler = ReactReconciler(hostConfig as any);
+const reconciler = createReconciler(hostConfig);
 
 /**
  * Portal a subtree into another UI container element while keeping it in the
@@ -439,14 +434,7 @@ export function createPortal(
   children: React.ReactNode,
   container: UIContainerElement,
 ): React.ReactPortal {
-  // react-reconciler bundles its own (older) React types; the returned
-  // portal is structurally our React.ReactPortal.
-  return reconciler.createPortal(
-    children,
-    container,
-    null,
-    null,
-  ) as unknown as React.ReactPortal;
+  return reconciler.createPortal(children, container, null, null);
 }
 
 /** Opaque root handle. */
@@ -456,7 +444,17 @@ export interface ReconcilerRoot {
 }
 
 /** Create a React reconciler root that renders into a UI container element. */
-export function createRoot(container: UIContainerElement): ReconcilerRoot {
+export function createRoot(
+  container: UIContainerElement,
+  boundary?: ErrorBoundary,
+): ReconcilerRoot {
+  // React has already caught the error. Reporting must let it finish
+  // committing a fallback. Standalone reconciler roots have no engine.
+  function report(kind: string, error: unknown): void {
+    if (boundary) boundary.reportLifecycleError(error, { kind });
+    else console.error(kind, error);
+  }
+
   const fiberRoot = reconciler.createContainer(
     container,
     0, // tag: LegacyRoot
@@ -464,30 +462,20 @@ export function createRoot(container: UIContainerElement): ReconcilerRoot {
     false, // isStrictMode
     null, // concurrentUpdatesByDefaultOverride
     "", // identifierPrefix
-    (err: unknown) => {
-      console.error("[reconciler:onRecoverableError]", err);
-    }, // onRecoverableError
+    (error) => report("React uncaught render error", error),
+    (error) => report("React caught render error", error),
+    (error) => report("React recoverable render error", error),
     null, // transitionCallbacks
   );
 
-  const reconcilerInternal = reconciler as unknown as {
-    updateContainerSync(
-      element: React.ReactElement | null,
-      container: unknown,
-      parentComponent: null,
-      callback: null,
-    ): void;
-    flushSyncWork(): void;
-  };
-
   return {
     render(element: React.ReactElement) {
-      reconcilerInternal.updateContainerSync(element, fiberRoot, null, null);
-      reconcilerInternal.flushSyncWork();
+      reconciler.updateContainerSync(element, fiberRoot, null, null);
+      reconciler.flushSyncWork();
     },
     unmount() {
-      reconcilerInternal.updateContainerSync(null, fiberRoot, null, null);
-      reconcilerInternal.flushSyncWork();
+      reconciler.updateContainerSync(null, fiberRoot, null, null);
+      reconciler.flushSyncWork();
     },
   };
 }

@@ -26,7 +26,7 @@ import {
   UIColumnRoot,
 } from "@yagejs/ui";
 import type { UIElement } from "@yagejs/ui";
-import { createElement, createRef, Fragment } from "react";
+import { Component, createElement, createRef, Fragment } from "react";
 import { createRoot, addOnCommit, removeOnCommit } from "./reconciler.js";
 import {
   Button,
@@ -318,12 +318,56 @@ describe("reconciler", () => {
     expect(ref.current!.value).toBe(0.5);
   });
 
-  it("does not crash on missing _ctor (React catches the error)", () => {
+  it("reports an uncaught render error once and leaves the root empty", () => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
     const root = createRoot(columnOf(container));
-    // React's error recovery catches the throw from createInstance,
-    // so it won't propagate — but the container should remain empty.
-    root.render(createElement("ui-element" as never, null));
-    expect(container.children.length).toBe(0);
+    try {
+      root.render(createElement("ui-element", null));
+      expect(container.children.length).toBe(0);
+      expect(report).toHaveBeenCalledExactlyOnceWith(
+        "React uncaught render error",
+        expect.objectContaining({
+          message: "Missing _ctor prop on <ui-element>",
+        }),
+      );
+    } finally {
+      report.mockRestore();
+      root.unmount();
+    }
+  });
+
+  it("lets a React boundary recover without throwing a second error", () => {
+    const cause = new Error("failed child");
+    const caught = vi.fn();
+    class Boundary extends Component {
+      override state = { failed: false };
+      static getDerivedStateFromError() {
+        return { failed: true };
+      }
+      override componentDidCatch(error: Error) {
+        caught(error);
+      }
+      override render() {
+        return this.state.failed ? createElement(Panel) : createElement(Broken);
+      }
+    }
+    function Broken(): never {
+      throw cause;
+    }
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    const root = createRoot(columnOf(container));
+    try {
+      root.render(createElement(Boundary));
+      expect(caught).toHaveBeenCalledExactlyOnceWith(cause);
+      expect(getRootInstances(container)[0]).toBeInstanceOf(UIPanel);
+      expect(report).toHaveBeenCalledExactlyOnceWith(
+        "React caught render error",
+        cause,
+      );
+    } finally {
+      report.mockRestore();
+      root.unmount();
+    }
   });
 
   it("Button with a string child renders an auto-wrapped Text child", () => {
