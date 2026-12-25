@@ -188,6 +188,27 @@ describe("collision events across several steps per delivery (real Rapier)", () 
     expect(peak).toBeLessThan(250);
   });
 
+  it("drops the stop for a removed part even when another part remains", async () => {
+    const { scene, physicsWorld, manager } = await createPhysicsTestContext();
+    onTestFinished(() => manager.destroy());
+    const ground = spawnGround(scene, 0, 300);
+    const box = spawnBody(scene, "box", 0, 280, "dynamic", {
+      parts: [
+        { shape: { type: "box", width: 20, height: 20 } },
+        { shape: { type: "circle", radius: 5 }, offset: { x: 0, y: -30 } },
+      ],
+    });
+    const landings = recordCollisions(ground.collider);
+    const hits = recordCollisions(box.collider);
+    stepBatched(physicsWorld, 1, 1);
+
+    physicsWorld.removeCollider(box.collider._colliderHandle);
+    stepBatched(physicsWorld, 1, 1);
+
+    expect(landings.map((event) => event.started)).toEqual([true]);
+    expect(hits.map((event) => event.started)).toEqual([true]);
+  });
+
   it("lands a rider on a margin-0 platform at 3 steps per delivery", async () => {
     const { scene, physicsWorld } = await createPhysicsTestContext();
     spawnGround(scene, 0, 300, { oneWay: { margin: 0 } });

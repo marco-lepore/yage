@@ -520,24 +520,18 @@ export class PhysicsWorld {
     return { handle, shapeIndex, entity, collider, life: entity.generation };
   }
 
-  /**
-   * Is this side still what the event was queued for — the component still
-   * registered here, the entity still living that life? A handler earlier
-   * in the dispatch can remove a collider or retire an entity; events still
-   * queued against the old state are dropped rather than delivered. A
-   * component whose collider was replaced is still registered, under the
-   * handle it holds now.
-   */
+  /** A sensor flip replaces the handle but keeps the same collider part. */
   private _sideStillLive(side: CollisionSide): boolean {
-    const registered =
-      this._colliderComponents.get(side.handle) === side.collider ||
-      side.collider._colliderHandles.some(
-        (handle) => this._colliderComponents.get(handle) === side.collider,
-      );
+    if (side.entity.isDestroyed || side.entity.generation !== side.life) {
+      return false;
+    }
+    if (this._colliderComponents.get(side.handle) === side.collider)
+      return true;
+    const replacement = side.collider._colliderHandles[side.shapeIndex];
     return (
-      registered &&
-      !side.entity.isDestroyed &&
-      side.entity.generation === side.life
+      replacement !== undefined &&
+      this._colliderComponents.get(replacement) === side.collider &&
+      this._colliderShapeIndices.get(replacement) === side.shapeIndex
     );
   }
 
