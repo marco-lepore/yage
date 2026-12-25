@@ -13,6 +13,9 @@ import type {
   VirtualControlsConfig,
 } from "./types.js";
 
+/** Whether the player let go or the control lost its pointer. */
+export type VirtualControlReleaseReason = "player" | "cancel";
+
 /**
  * Observation hooks the host wires up (the component mirrors these onto the
  * `InputManager` and re-emits them as entity events). `onStickMove` fires on
@@ -22,16 +25,21 @@ import type {
 export interface VirtualControlsModelCallbacks {
   onStickEngage?(stick: VirtualStick): void;
   onStickMove?(stick: VirtualStick): void;
-  onStickRelease?(stick: VirtualStick): void;
+  onStickRelease?(
+    stick: VirtualStick,
+    reason: VirtualControlReleaseReason,
+  ): void;
   onButtonPress?(button: VirtualButton): void;
-  onButtonRelease?(button: VirtualButton): void;
+  onButtonRelease?(
+    button: VirtualButton,
+    reason: VirtualControlReleaseReason,
+  ): void;
   /**
-   * Gate for claims that do NOT go through the host's pointer-down path —
-   * today that's a `pressOnEnter` slide-in. The host applies the same
-   * policy it applies to fresh presses (visible, enabled, and not consumed).
-   * Absent → slide-ins are always allowed. Releases are never gated.
+   * Gate a `pressOnEnter` slide-in. On a roll from another button in this
+   * model, the host has already claimed the pointer for these controls.
+   * Without this callback all slide-ins are allowed.
    */
-  canClaim?(pointerId: number): boolean;
+  canClaim?(pointerId: number, rolling: boolean): boolean;
 }
 
 /**
@@ -51,7 +59,7 @@ export class VirtualControlsModel {
   private readonly cluster: ControlPlacement | ClusterCorner | undefined;
   private readonly cb: VirtualControlsModelCallbacks;
   private readonly owners = new Map<number, VirtualStick | VirtualButton>();
-  private readonly strays = new Set<number>();
+  private readonly pendingEnter = new Map<number, "stray" | "roll">();
   /** Last position per OWNING pointer — replayed on viewport changes so an
    *  engaged control re-evaluates against its new geometry. */
   private readonly ownerPos = new Map<number, Point>();
@@ -157,7 +165,7 @@ export class VirtualControlsModel {
         return true;
       }
     }
-    if (this.wantsEnterTracking) this.strays.add(id);
+    if (this.wantsEnterTracking) this.pendingEnter.set(id, "stray");
     return false;
   }
 
@@ -175,47 +183,49 @@ export class VirtualControlsModel {
     }
     if (owner instanceof VirtualButton) {
       this.ownerPos.set(id, { x, y });
-      if (owner.config.releaseOnLeave && !owner.hitTest(x, y, LEAVE_SLOP)) {
-        this.releaseButton(id, owner);
-        // The finger is still down — let it roll onto a pressOnEnter button.
-        if (this.wantsEnterTracking) this.strays.add(id);
+      if (!owner.config.releaseOnLeave || owner.hitTest(x, y, LEAVE_SLOP)) {
+        return false;
       }
-      return false;
+      // A single move can both leave one button and reach the next.
+      this.leaveButton(id, "player");
     }
-    if (this.strays.has(id)) {
-      for (const b of this.buttons) {
-        if (
-          b.visible &&
-          b.enabled &&
-          b.config.pressOnEnter &&
-          !b.pressed &&
-          b.hitTest(x, y)
-        ) {
-          if (this.cb.canClaim && !this.cb.canClaim(id)) return false;
-          this.strays.delete(id);
-          this.claim(id, b, x, y);
-          b.press(id);
-          this.cb.onButtonPress?.(b);
-          return true;
-        }
+    const pending = this.pendingEnter.get(id);
+    if (!pending) return false;
+    for (const b of this.buttons) {
+      if (
+        b.visible &&
+        b.enabled &&
+        b.config.pressOnEnter &&
+        !b.pressed &&
+        b.hitTest(x, y)
+      ) {
+        if (this.cb.canClaim && !this.cb.canClaim(id, pending === "roll"))
+          return false;
+        this.claim(id, b, x, y);
+        b.press(id);
+        this.cb.onButtonPress?.(b);
+        return true;
       }
     }
     return false;
   }
 
-  /** Route a pointer release or cancel. */
-  pointerUp(id: number): void {
-    this.strays.delete(id);
+  /** Route a pointer lift, or pass `"cancel"` when the gesture was interrupted. */
+  pointerUp(id: number, reason: VirtualControlReleaseReason = "player"): void {
+    this.pendingEnter.delete(id);
+    this.releaseOwner(id, reason);
+  }
+
+  private releaseOwner(id: number, reason: VirtualControlReleaseReason): void {
     const owner = this.owners.get(id);
     if (!owner) return;
     this.owners.delete(id);
     this.ownerPos.delete(id);
+    owner.release();
     if (owner instanceof VirtualStick) {
-      owner.release();
-      this.cb.onStickRelease?.(owner);
+      this.cb.onStickRelease?.(owner, reason);
     } else {
-      owner.release();
-      this.cb.onButtonRelease?.(owner);
+      this.cb.onButtonRelease?.(owner, reason);
     }
   }
 
@@ -225,9 +235,9 @@ export class VirtualControlsModel {
    */
   releaseAll(): void {
     for (const id of [...this.owners.keys()]) {
-      this.pointerUp(id);
+      this.pointerUp(id, "cancel");
     }
-    this.strays.clear();
+    this.pendingEnter.clear();
   }
 
   private applyLayout(): void {
@@ -257,8 +267,7 @@ export class VirtualControlsModel {
           owner.config.releaseOnLeave &&
           !owner.hitTest(pos.x, pos.y, LEAVE_SLOP)
         ) {
-          this.releaseButton(id, owner);
-          if (this.wantsEnterTracking) this.strays.add(id);
+          this.leaveButton(id, "cancel");
         }
       }
     }
@@ -271,21 +280,21 @@ export class VirtualControlsModel {
     x: number,
     y: number,
   ): void {
+    this.pendingEnter.delete(id);
     this.owners.set(id, control);
     this.ownerPos.set(id, { x, y });
   }
 
-  private releaseButton(id: number, button: VirtualButton): void {
-    button.release();
-    this.owners.delete(id);
-    this.ownerPos.delete(id);
-    this.cb.onButtonRelease?.(button);
+  /** Leaving a button keeps the same finger eligible for a roll until lift. */
+  private leaveButton(id: number, reason: VirtualControlReleaseReason): void {
+    if (this.wantsEnterTracking) this.pendingEnter.set(id, "roll");
+    this.releaseOwner(id, reason);
   }
 
   private releaseButtonForStateChange(button: VirtualButton): void {
     const pointerId = button.pointerId;
     if (pointerId === null) return;
-    this.releaseButton(pointerId, button);
+    this.pointerUp(pointerId, "cancel");
   }
 
   private requireButton(id: string): VirtualButton {

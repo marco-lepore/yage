@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { VirtualControlsModel } from "./model.js";
 import type { ViewportRect, VirtualControlsConfig } from "./types.js";
 import type { VirtualControlsModelCallbacks } from "./model.js";
@@ -106,21 +106,30 @@ describe("VirtualControlsModel — slide behavior", () => {
     expect(model.buttons[0]!.pointerId).toBe(1);
   });
 
-  it("a rolled-off pointer can roll onto the next pressOnEnter button", () => {
-    const model = makeModel({
-      buttons: [
-        { id: "a", pressOnEnter: true },
-        { id: "b", pressOnEnter: true },
-      ],
-    });
-    const a = model.buttons[0]!.layout.center;
-    const b = model.buttons[1]!.layout.center;
+  it("reports a roll and the release reason on each side of the transfer", () => {
+    const canClaim = vi.fn(() => true);
+    const onButtonRelease = vi.fn();
+    const model = makeModel(
+      {
+        buttons: [{ id: "a" }, { id: "b", pressOnEnter: true }],
+      },
+      { canClaim, onButtonRelease },
+    );
+    const first = model.button("a");
+    const second = model.button("b");
+    assert(first && second);
+    const a = first.layout.center;
+    const b = second.layout.center;
     model.pointerDown(1, a.x, a.y);
-    expect(model.buttons[0]!.pressed).toBe(true);
-    model.pointerMove(1, b.x, b.y); // off a (release) …
-    expect(model.buttons[0]!.pressed).toBe(false);
-    model.pointerMove(1, b.x, b.y); // … and onto b
-    expect(model.buttons[1]!.pressed).toBe(true);
+    expect(model.pointerMove(1, b.x, b.y)).toBe(true);
+    expect(canClaim).toHaveBeenCalledWith(1, true);
+    expect(onButtonRelease).toHaveBeenCalledWith(first, "player");
+    expect(first.pressed).toBe(false);
+    expect(second.pressed).toBe(true);
+
+    model.pointerUp(1, "cancel");
+    expect(onButtonRelease).toHaveBeenLastCalledWith(second, "cancel");
+    expect(second.pressed).toBe(false);
   });
 
   it("without pressOnEnter a slide-in does nothing", () => {
