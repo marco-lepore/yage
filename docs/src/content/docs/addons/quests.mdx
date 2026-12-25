@@ -64,6 +64,11 @@ Instead, the game subscribes to whatever events it likes and calls
 guard needed**: the log silently ignores progress calls on a quest that isn't
 currently active, so firing unconditionally on every pickup/kill is correct.
 
+For active quests, pass a finite amount to `advance()` or a finite count to
+`setProgress()`. Both methods throw on `NaN`, `Infinity` or `-Infinity`
+before changing progress or emitting events. To finish an objective in one
+call, use `complete()`.
+
 ```ts yage-group="herbs"
 import { Component, defineEvent } from "@yagejs/core";
 import { DialogueController, type DialogueScript } from "@yagejs-addons/dialogue";
