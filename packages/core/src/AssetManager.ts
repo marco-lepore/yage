@@ -81,6 +81,17 @@ export class AssetManager {
     return this.cache.has(this.key(handle));
   }
 
+  /** @internal Release the one reference per distinct key taken by loadAll. */
+  async _releaseManifest(
+    handles: readonly AssetHandle<unknown>[],
+  ): Promise<void> {
+    const unique = new Map<string, AssetHandle<unknown>>();
+    for (const handle of handles) unique.set(this.key(handle), handle);
+    await Promise.all(
+      [...unique.values()].map((handle) => this.unload(handle)),
+    );
+  }
+
   /**
    * Load all assets, adding a reference to each and loading only the ones not
    * already cached. Reports progress via optional callback (0→1).

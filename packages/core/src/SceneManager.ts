@@ -10,7 +10,7 @@ import {
   HostKey,
 } from "./EngineContext.js";
 import type { Host } from "./Host.js";
-import type { SceneHookRegistry } from "./SceneHooks.js";
+import type { SceneHookRegistry, ScenePreparation } from "./SceneHooks.js";
 import { SceneHookRegistryKey } from "./SceneHooks.js";
 import type { Logger } from "./Logger.js";
 import type { ErrorBoundary } from "./ErrorBoundary.js";
@@ -48,6 +48,8 @@ interface PreloadRun {
   listeners: Array<(ratio: number) => void>;
   /** Last ratio reported, so a caller joining mid-load starts from it. */
   ratio: number;
+  /** A throwing listener ends any entry that claimed this prefetch. */
+  progressFailed: boolean;
 }
 
 /** Stack-based scene manager with push/pop/replace semantics. */
@@ -63,6 +65,7 @@ export class SceneManager {
   private _pendingChain: Promise<void> = Promise.resolve();
   private _mutationDepth = 0;
   private _destroyed = false;
+  private readonly _preparing = new Map<Scene, ScenePreparation>();
 
   /**
    * Per scene, the manifest load that {@link preload} started and no push has
@@ -194,7 +197,8 @@ export class SceneManager {
     this._warnIfMutating("push");
     await this._enqueue("push", async () => {
       const fromScene = this.active;
-      await this._pushScene(scene);
+      await this._enterScene(scene, "push");
+      if (this._destroyed) return;
 
       const transition = resolveTransition(opts?.transition, scene);
       if (!transition) return;
@@ -254,12 +258,12 @@ export class SceneManager {
       const transition = resolveTransition(opts?.transition, scene);
 
       if (!transition) {
-        await this._replaceScene(scene);
+        await this._enterScene(scene, "replace");
         return;
       }
 
       const old = this.active;
-      await this._pushScene(scene, true);
+      await this._enterScene(scene, "transition");
       // Remove the old scene and announce the replace inside finalize so the
       // settled stack is visible to `scene:transition:ended` listeners — same
       // one-frame-flash avoidance as pop (#102). Note this deliberately emits
@@ -345,8 +349,9 @@ export class SceneManager {
       run: Promise.resolve(),
       listeners: onProgress ? [onProgress] : [],
       ratio: 0,
+      progressFailed: false,
     };
-    entry.run = this._loadSceneAssets(scene, (ratio) => {
+    entry.run = this._loadSceneAssets(scene, entry, (ratio) => {
       entry.ratio = ratio;
       for (const listener of entry.listeners) {
         this._invokeCallback(() => listener(ratio), callerInfo);
@@ -372,13 +377,8 @@ export class SceneManager {
    * plugins like DebugPlugin that render a scene off-stack.
    * @internal
    */
-  async _mountDetached(scene: Scene): Promise<void> {
-    await this._withMutation(async () => {
-      scene._setContext(this._context);
-      await this.hookRegistry?.runBeforeEnter(scene);
-      await this._preloadScene(scene);
-      this._invokeLifecycle(scene, "onEnter", () => scene.onEnter?.());
-    });
+  _mountDetached(scene: Scene): Promise<void> {
+    return this._enterScene(scene, "detached");
   }
 
   /**
@@ -404,6 +404,12 @@ export class SceneManager {
    */
   _destroy(): void {
     this._destroyed = true;
+    // Release scopes before plugins unregister their hooks. A hook still
+    // running can register a service when it resumes, so let it settle first.
+    for (const [scene, preparation] of this._preparing) {
+      preparation.cancelled = true;
+      if (!preparation.awaitingHooks) this._discardPreparation(scene);
+    }
     if (this._currentRun) {
       this._cleanupRun(this._currentRun);
     }
@@ -480,20 +486,76 @@ export class SceneManager {
     return next;
   }
 
-  private async _pushScene(scene: Scene, suppressEvent = false): Promise<void> {
-    await this._withMutation(async () => {
+  private _enterScene(
+    scene: Scene,
+    mode: "push" | "replace" | "transition" | "detached",
+  ): Promise<void> {
+    return this._withMutation(async () => {
+      if (this._destroyed) return;
+      if (this.stack.includes(scene) || this._preparing.has(scene)) {
+        throw new Error(
+          `SceneManager: scene "${scene.name}" is already on the stack or entering.`,
+        );
+      }
       scene._setContext(this._context);
-      await this.hookRegistry?.runBeforeEnter(scene);
-      // Preload before pushing so a failed asset load doesn't leave an
-      // un-entered scene on the stack.
-      await this._preloadScene(scene);
-      this.stack.push(scene);
+      const preparation: ScenePreparation = {
+        started: [],
+        awaitingHooks: true,
+        cancelled: false,
+      };
+      this._preparing.set(scene, preparation);
+      try {
+        await this.hookRegistry?.runBeforeEnter(scene, preparation);
+        preparation.awaitingHooks = false;
+        if (preparation.cancelled) {
+          this._discardPreparation(scene);
+          return;
+        }
+        // Keep the outgoing scene intact until the incoming scene is ready.
+        await this._preloadScene(scene);
+      } catch (error) {
+        this._preparing.delete(scene);
+        throw error;
+      }
+
+      let old: Scene | undefined;
+      try {
+        if (mode === "replace" && !preparation.cancelled) {
+          old = this.stack.pop();
+          if (old) this._teardownScene(old);
+        }
+      } finally {
+        this._preparing.delete(scene);
+      }
+      // Shutdown can interrupt the preload or run inside the old onExit.
+      // No onEnter means no future onExit to release this load.
+      if (preparation.cancelled) {
+        if (scene.preload)
+          await this.assetManager?._releaseManifest(scene.preload);
+        return;
+      }
+      if (mode !== "detached") this.stack.push(scene);
       this._invokeLifecycle(scene, "onEnter", () => scene.onEnter?.());
+      if (mode === "detached" || this._destroyed) return;
       this._reportPauseChanges();
-      if (!suppressEvent) {
+      if (this._destroyed) return;
+      if (mode === "push") {
         this.bus?.emit("scene:pushed", { scene });
+      } else if (mode === "replace") {
+        this.bus?.emit("scene:replaced", {
+          oldScene: old ?? scene,
+          newScene: scene,
+        });
       }
     });
+  }
+
+  private _discardPreparation(scene: Scene): void {
+    const preparation = this._preparing.get(scene);
+    if (!preparation) return;
+    this._preparing.delete(scene);
+    this.hookRegistry?.runAfterExit(scene, preparation.started);
+    scene._clearScopedServices();
   }
 
   private _popScene(suppressEvent = false): Scene | undefined {
@@ -507,27 +569,6 @@ export class SceneManager {
         this.bus?.emit("scene:popped", { scene: removed });
       }
       return removed;
-    });
-  }
-
-  private async _replaceScene(scene: Scene): Promise<void> {
-    await this._withMutation(async () => {
-      scene._setContext(this._context);
-      await this.hookRegistry?.runBeforeEnter(scene);
-      // Preload before mutating the stack so a failed asset load doesn't
-      // tear down the old scene without a working replacement.
-      await this._preloadScene(scene);
-
-      const old = this.stack.pop();
-      if (old) this._teardownScene(old);
-      this.stack.push(scene);
-      this._invokeLifecycle(scene, "onEnter", () => scene.onEnter?.());
-
-      this._reportPauseChanges();
-      this.bus?.emit("scene:replaced", {
-        oldScene: old ?? scene,
-        newScene: scene,
-      });
     });
   }
 
@@ -562,24 +603,46 @@ export class SceneManager {
     const prefetch = this._prefetchFor(scene);
     if (prefetch) {
       this._preloads.delete(scene);
-      await prefetch.run;
-      return;
     }
-    await this._loadSceneAssets(scene);
+    const progress = prefetch ?? { progressFailed: false };
+    try {
+      await (prefetch?.run ?? this._loadSceneAssets(scene, progress));
+    } catch (error) {
+      // Only loader failures release prepared scopes. A game callback
+      // throwing ends the sequence, including on a claimed prefetch.
+      if (!progress.progressFailed) this._discardPreparation(scene);
+      throw error;
+    }
   }
 
   /** Load the manifest. `onProgress` runs unwrapped: `preload` attributes it. */
   private async _loadSceneAssets(
     scene: Scene,
+    progress: Pick<PreloadRun, "progressFailed">,
     onProgress?: (ratio: number) => void,
   ): Promise<void> {
     if (!scene.preload?.length || !this.assetManager) return;
     const hookInfo = { kind: "Scene onProgress hook", scene: scene.name };
-    await this.assetManager.loadAll(scene.preload, (ratio) => {
-      const hook = scene.onProgress;
-      if (hook) this._invokeCallback(() => hook.call(scene, ratio), hookInfo);
-      onProgress?.(ratio);
-    });
+    let loading = true;
+    try {
+      await this.assetManager.loadAll(scene.preload, (ratio) => {
+        if (!loading || this._destroyed) return;
+        try {
+          const hook = scene.onProgress;
+          if (hook)
+            this._invokeCallback(() => hook.call(scene, ratio), hookInfo);
+          if (!this._destroyed) onProgress?.(ratio);
+        } catch (error) {
+          loading = false;
+          progress.progressFailed = true;
+          throw error;
+        }
+      });
+    } finally {
+      // Sibling loaders can settle after a rejected manifest. Their progress
+      // no longer belongs to this entry, even if the same scene is retrying.
+      loading = false;
+    }
   }
 
   /** Run a developer callback under the error boundary when one is available. */

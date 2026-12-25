@@ -233,8 +233,18 @@ await engine.scenes.replace(new MenuScene()); // swap top
 await engine.scenes.popAll(); // exits all (queued)
 ```
 
-All four are async and queued — they await `beforeEnter` hooks,
-`scene.preload`, and any in-flight transition before applying.
+All four operations are queued. For each push or replacement, the manager
+awaits plugin `beforeEnter` hooks and then the incoming scene's preload.
+Use a fresh instance for a scene already on the stack.
+
+If an asset loader fails, the operation rejects and the stack stays unchanged.
+You can retry with the same instance. If the engine shuts down during
+preparation, the new scene never enters. In either case, plugins that
+started `beforeEnter` receive `afterExit` to release their resources. The
+incoming scene receives neither `onEnter` nor `onExit`.
+
+A throw from `beforeEnter` or `onProgress` stops entry immediately. The
+operation rejects and no further hooks run, including `afterExit`.
 
 Scene hooks, every one `Scene` declares: `onProgress(ratio)` (asset preload progress, 0→1), `onEnter`, `onExit`, `onPause` (scene became effectively paused — covered by a pushed `pauseBelow` scene, manual `paused = true`, or the manager's `autoPause` while the host is inactive), `onResume` (scene became effectively unpaused). `LoadingScene` adds one more, `onLoadError(error)`, for a preload that fails.
 
@@ -505,11 +515,11 @@ it reaches your own `try`/`catch`, `window.onerror`, or an
 unhandled-rejection handler. An error your own code catches inside the frame
 leaves the loop running.
 
-Scene lifecycle hooks (`onEnter`, `onExit`, `onPause`, `onResume`, a plugin's
-`beforeEnter`) are reported the same way, and a synchronous throw is
-rethrown — a scene half-built by a throwing hook must not look like it
-mounted cleanly. A rejected async hook is reported only, not rethrown, since
-the call has already returned by the time the rejection settles.
+A synchronous throw from `onEnter`, `onExit`, `onPause` or `onResume` is
+reported and rethrown. If one returns a promise that later rejects, the
+engine reports the rejection after the call returns. Plugin `beforeEnter`
+hooks are awaited. A throw or rejection there stops the remaining hooks
+and rejects the push or replacement.
 
 ```ts yage-context="engine"
 import { ErrorBoundaryKey } from "@yagejs/core";
