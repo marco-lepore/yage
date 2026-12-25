@@ -47,6 +47,34 @@ describe("gridFromTilemap", () => {
     expect(blockedRow!.cells.some((c) => c.row !== 1)).toBe(true); // must detour off row 1
   });
 
+  it("reads walls and costs using each layer's dimensions", () => {
+    const data = buildTilemap({ width: 3, height: 2 });
+    const layer = data.tileLayers[0]!;
+    data.tileLayers = [
+      { ...layer, width: 2, height: 2, data: [0, 0, 1, 0] },
+      {
+        ...layer,
+        name: "mud",
+        width: 4,
+        height: 2,
+        data: [0, 0, 0, 2, 0, 2, 0, 0],
+      },
+    ];
+    const costs: number[][] = [];
+    const grid = gridFromTilemap(data, {
+      layers: ["collision", "mud"],
+      blocked: (gid) => gid === 1,
+      cost: (gid, col, row) => {
+        if (gid === 2) costs.push([col, row]);
+        return gid;
+      },
+    });
+
+    expect(grid.findPath({ x: 5, y: 5 }, { x: 5, y: 15 })).toBeNull();
+    expect(grid.findPath({ x: 5, y: 5 }, { x: 25, y: 5 })).not.toBeNull();
+    expect(costs).toEqual([[1, 1]]);
+  });
+
   it("restricts blocking to the named layers", () => {
     const data = buildTilemap({
       tileLayers: [

@@ -87,7 +87,10 @@ export function gridFromTilemap(
       let isBlocked = false;
       let cellCost = 1;
       for (const layer of layers) {
-        const gid = (layer.data[index] ?? 0) & GID_MASK;
+        const gid =
+          col < layer.width && row < layer.height
+            ? (layer.data[row * layer.width + col] ?? 0) & GID_MASK
+            : 0;
         if (blocked(gid, col, row)) isBlocked = true;
         if (cost && gid !== 0) {
           const value = cost(gid, col, row);
