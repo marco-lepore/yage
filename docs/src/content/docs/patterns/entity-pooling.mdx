@@ -165,13 +165,17 @@ many are ready. They are the numbers to put on a debug overlay when tuning
 ## What reuse does not reset
 
 <Aside type="caution">
-**Release cancels scheduled actions, keeps inert state.** Position, velocity,
-health, animation frame, `entity.timeScale` and entity event listeners all
-survive a release — `onAcquire` is the only thing that resets them, so
-anything the next life depends on has to be written there. A scheduled
-process is different: a pending `Process.delay` or tween is an action that
-fires unprompted on the pool's own clock, so release cancels the member's
-`ProcessComponent` for you.
+**Reset the member and its children in `onAcquire`.** Position, health,
+animation frame, `entity.timeScale` and entity event listeners survive a
+release. A rigid body clears its velocity when disabled.
+
+Release cancels processes and slots on both clocks throughout the member's
+subtree. For example, a delay on a bomb's fuse cannot detonate the next
+bomb that uses it. Start fresh timers in `onAcquire`.
+
+A child acquired from a pool has its own lease. Its timers and those of
+its children pause while the parent is dormant and resume when it wakes.
+Release that child separately to stop its work.
 </Aside>
 
 Two consequences worth planning for:
@@ -235,8 +239,8 @@ off with `setActive(false)` still resolves. A life ends when the entity is
 destroyed, when its scene tears down, on every path that returns a member to
 its pool — `release`, `releaseAll`, and a `forceAcquire` reclaim — and when
 the pool is disposed, which destroys its members.
-Children end their lives with their parent, so a handle on a member's hitbox
-expires when the member is released.
+A handle on a member's ordinary child, such as a hitbox, expires with that
+member. A handle on a separately leased child lasts until its own lease ends.
 
 Handles work on any entity, pooled or not. They are runtime references and are
 not save data. If a durable model needs a relationship between objects, store a

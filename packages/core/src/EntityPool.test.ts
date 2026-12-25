@@ -3,7 +3,7 @@ import { Entity } from "./Entity.js";
 import { Component } from "./Component.js";
 import { EntityPool } from "./EntityPool.js";
 import type { EntityHandle } from "./EntityHandle.js";
-import { QueryCacheKey } from "./EngineContext.js";
+import { ErrorBoundaryKey, QueryCacheKey } from "./EngineContext.js";
 import type { QueryCache } from "./QueryCache.js";
 import { createMockScene } from "./test-utils.js";
 import { ProcessComponent } from "./ProcessComponent.js";
@@ -368,6 +368,183 @@ describe("EntityPool", () => {
       expect(reacquired).toBe(member);
       member.pc._tick(2);
       expect(onComplete).not.toHaveBeenCalled();
+    });
+
+    it.each(["release", "releaseAll", "reclaim"] as const)(
+      "cancels owned child processes and slots on both clocks during %s",
+      (operation) => {
+        const { scene } = createMockScene();
+        const pool = new EntityPool(scene, Spark, { maxSize: 1 });
+        const member = pool.forceAcquire(1);
+        const fuse = member.spawnChild("fuse");
+        const timer = fuse.add(new ProcessComponent());
+        const marker = fuse.spawnChild("marker");
+        const fixed = marker.add(new ProcessComponent());
+        const handle = marker.handle();
+        const retire = vi.fn(() => member.destroy());
+        const cleanup = vi.fn();
+        timer.run(Process.delay(0.01, retire));
+        fixed.run(Process.delay(0.01, retire), { clock: "fixed" });
+        fixed.slot({ duration: 1, clock: "fixed", cleanup }).start();
+        fuse.add(new SchedulesOnDisable()).work = retire;
+
+        if (operation === "release") pool.release(member);
+        if (operation === "releaseAll") pool.releaseAll();
+        const next = pool.forceAcquire(2);
+        expect(next).toBe(member);
+        expect(handle.current).toBeUndefined();
+        expect(cleanup).toHaveBeenCalledOnce();
+        expect(timer.count).toBe(0);
+        expect(fixed.count).toBe(0);
+        timer._tick(2);
+        fixed._tick(2, undefined, "fixed");
+        expect(retire).not.toHaveBeenCalled();
+        expect(next.isActive).toBe(true);
+      },
+    );
+
+    it("leaves a separately leased descendant and its subtree to their own pool", () => {
+      const { scene } = createMockScene();
+      const carriers = new EntityPool(scene, Spark);
+      const parts = new EntityPool(scene, Ticking);
+      const carrier = carriers.acquire(1);
+      const part = parts.acquire();
+      carrier.spawnChild("mount").addChild("part", part);
+      const fuse = part.spawnChild("fuse");
+      const timer = fuse.add(new ProcessComponent());
+      const handles = [part.handle(), fuse.handle()];
+      const done = vi.fn();
+      timer.run(Process.delay(1, done));
+      part.pc.run(Process.delay(1, done));
+
+      carriers.release(carrier);
+      expect(handles.map((handle) => handle.current)).toEqual([part, fuse]);
+      expect(parts.leased).toBe(1);
+      expect(timer.count).toBe(1);
+      expect(part.pc.count).toBe(1);
+      parts.release(part);
+      expect(handles.map((handle) => handle.current)).toEqual([
+        undefined,
+        undefined,
+      ]);
+      expect(timer.count).toBe(0);
+      expect(part.pc.count).toBe(0);
+    });
+
+    it("drains delays scheduled across the releasing subtree by slot cleanups", () => {
+      const { scene } = createMockScene();
+      const pool = new EntityPool(scene, Ticking);
+      const member = pool.acquire();
+      const timer = member.spawnChild("fuse").add(new ProcessComponent());
+      const retire = () => member.destroy();
+      member.pc
+        .slot({
+          duration: 1,
+          cleanup: () => timer.run(Process.delay(1, retire)),
+        })
+        .start();
+      timer
+        .slot({
+          duration: 1,
+          cleanup: () => member.pc.run(Process.delay(1, retire)),
+        })
+        .start();
+
+      pool.release(member);
+      expect(member.pc.count).toBe(0);
+      expect(timer.count).toBe(0);
+    });
+
+    it("does not cancel work moved into a new lease by an earlier cleanup", () => {
+      const { scene } = createMockScene();
+      const pool = new EntityPool(scene, Ticking);
+      const member = pool.acquire();
+      const part = member.spawnChild("part");
+      const timer = part.add(new ProcessComponent());
+      const done = vi.fn();
+      member.pc
+        .slot({
+          duration: 1,
+          cleanup: () => {
+            const next = pool.acquire();
+            next.addChild("part", member.removeChild(part));
+            timer.run(Process.delay(1, done));
+          },
+        })
+        .start();
+
+      pool.release(member);
+      timer._tick(2);
+      expect(done).toHaveBeenCalledOnce();
+      expect(pool.leased).toBe(1);
+    });
+
+    it("leaves work an onCancel starts after transferring its own child", () => {
+      const { scene } = createMockScene();
+      const pool = new EntityPool(scene, Ticking);
+      const member = pool.acquire();
+      const child = member.spawnChild("child");
+      const timer = child.add(new ProcessComponent());
+      const done = vi.fn();
+      timer.run(
+        new Process({
+          onCancel: () => {
+            const next = pool.acquire();
+            next.addChild(member.removeChild(child));
+            timer.run(Process.delay(1, done));
+          },
+        }),
+      );
+
+      pool.release(member);
+      timer._tick(2);
+      expect(done).toHaveBeenCalledOnce();
+    });
+
+    it("attributes a throwing child process cancellation and stops there", () => {
+      const { scene, context } = createMockScene();
+      const pool = new EntityPool(scene, Ticking);
+      const member = pool.acquire();
+      const timer = member.spawnChild("fuse").add(new ProcessComponent());
+      const later = vi.fn();
+      timer.run(
+        new Process({
+          onCancel: () => {
+            throw new Error("cancel failed");
+          },
+        }),
+      );
+      timer.run(new Process({ onCancel: later }));
+
+      expect(() => pool.release(member)).toThrow("cancel failed");
+      expect(later).not.toHaveBeenCalled();
+      expect(
+        context.resolve(ErrorBoundaryKey).getCallbackErrors(),
+      ).toMatchObject([
+        { kind: "Process cancellation", entity: "fuse", scene: scene.name },
+      ]);
+    });
+
+    it("stops a reclaim after a child cleanup throws and keeps the pool slot", () => {
+      const { scene } = createMockScene();
+      const pool = new EntityPool(scene, Ticking, { maxSize: 1 });
+      const member = pool.forceAcquire();
+      const timer = member.spawnChild("fuse").add(new ProcessComponent());
+      const later = vi.fn();
+      timer
+        .slot({
+          duration: 1,
+          cleanup: () => {
+            throw new Error("cleanup failed");
+          },
+        })
+        .start();
+      timer.slot({ duration: 1, cleanup: later }).start();
+
+      expect(() => pool.forceAcquire()).toThrow("cleanup failed");
+      expect(later).not.toHaveBeenCalled();
+      expect(pool.free).toBe(1);
+      expect(pool.leased).toBe(0);
     });
 
     it("cancels work an onRelease hook schedules, so it cannot cross leases", () => {

@@ -1,4 +1,5 @@
 import { Component } from "./Component.js";
+import type { Entity } from "./Entity.js";
 import type { Process, ProcessClock } from "./Process.js";
 import { tickProcessGuarded } from "./Process.js";
 import { ProcessSlot } from "./ProcessSlot.js";
@@ -101,26 +102,37 @@ export class ProcessComponent extends Component {
 
   /** Cancel all processes and slots on both clocks, or only those matching a tag. */
   cancel(tag?: string): void {
-    // Slots first: cancelling one runs its `cleanup`, which is game code and
-    // can schedule again, and draining the one-off sets afterwards catches any
-    // process a cleanup queued. A slot a cleanup starts is only caught when it
-    // lands in a set this loop has not reached yet, so a frame-clock slot
-    // started from a fixed-clock cleanup outlives the cancel. `Process.cancel`
-    // only settles a promise, so the one-off pass runs no game code.
+    // A slot cleanup can schedule a one-off. Drain those after the slots.
+    this._cancelSlots(tag);
+    this._cancelProcesses(tag);
+  }
+
+  /** @internal A pool release runs all slot cleanups across a lease first. */
+  _cancelSlots(tag?: string, owner?: Entity): void {
     for (const pool of [this.slots, this.fixedSlots]) {
-      for (const s of pool) {
-        if (tag === undefined || s.tags.includes(tag)) {
-          s.cancel();
-        }
+      for (const slot of pool) {
+        // An earlier cleanup can transfer this entity to a different lease.
+        if (owner && this.entity._leaseOwner !== owner) return;
+        if (tag === undefined || slot.tags.includes(tag)) slot.cancel();
       }
     }
+  }
 
+  /** @internal Drain one-offs, including those just scheduled by a cleanup. */
+  _cancelProcesses(tag?: string, owner?: Entity): void {
+    if (!this.processes.size && !this.fixedProcesses.size) return;
+    this._resolveBoundary();
+    const info = this._info(
+      "Process cancellation",
+      this.entity?.name,
+      this.entity?.tryScene?.name,
+    );
     for (const pool of [this.processes, this.fixedProcesses]) {
-      for (const p of pool) {
-        if (tag === undefined || p.tags.includes(tag)) {
-          p.cancel();
-          pool.delete(p);
-        }
+      for (const process of pool) {
+        if (owner && this.entity._leaseOwner !== owner) return;
+        if (tag !== undefined && !process.tags.includes(tag)) continue;
+        tickProcessGuarded(this.errorBoundary, () => process.cancel(), info);
+        pool.delete(process);
       }
     }
   }

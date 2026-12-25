@@ -158,7 +158,8 @@ export class Process {
     this._cancelled = true;
     this._completed = true;
     try {
-      this.onCancelFn?.();
+      // Like _update, pass an async callback's thenable through to the guard.
+      return this.onCancelFn?.();
     } finally {
       this.resolvePromise?.();
     }

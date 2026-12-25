@@ -343,6 +343,15 @@ export class Entity {
     return false;
   }
 
+  /** @internal The nearest pool member owns this entity's lease. */
+  get _leaseOwner(): Entity | null {
+    if (this._pool) return this;
+    for (let parent = this._parent; parent; parent = parent._parent) {
+      if (parent._pool) return parent;
+    }
+    return null;
+  }
+
   /**
    * Internal: mark the entity as a pool member. Called by `EntityPool` when
    * it constructs one.
@@ -921,7 +930,7 @@ export class Entity {
     // cascade bumps each child again through its own path — harmless, a
     // handle only checks equality.
     if (this._children) {
-      for (const child of this._children) child._endLife();
+      for (const child of this._children) child._endLife(true);
     }
 
     // Cascade to children. Releasing a pooled child runs its `onRelease` and
@@ -1032,16 +1041,17 @@ export class Entity {
   }
 
   /**
-   * Internal: end this life so handles taken during it stop resolving. The
-   * subtree follows, because it is released or destroyed with this entity.
-   * Called by `EntityPool` when a lease ends; destruction goes through
-   * `_markDestroyed` instead.
+   * Internal: expire handles for this life and its owned descendants.
+   * A nested pool member holds a separate lease. Destruction ends those
+   * leases too, while the ordinary release of an ancestor leaves them live.
    * @internal
    */
-  _endLife(): void {
+  _endLife(includePooled = false): void {
     this._generation++;
     if (this._children) {
-      for (const child of this._children) child._endLife();
+      for (const child of this._children) {
+        if (includePooled || !child._pool) child._endLife(includePooled);
+      }
     }
   }
 
