@@ -158,7 +158,8 @@ export class UIRoot extends Component {
       );
     }
 
-    bindUIErrorBoundary(this._container, this.use(ErrorBoundaryKey));
+    const boundary = this.use(ErrorBoundaryKey);
+    bindUIErrorBoundary(this._container, boundary);
     // A face that loads changes the size of the texts that name it, whether
     // or not the entity is active right now.
     this.listenBus("fonts:loaded", ({ families }) => {
@@ -192,7 +193,7 @@ export class UIRoot extends Component {
     // mounted on a dormant entity is neither painted nor hit-tested.
     this._container.visible = false;
 
-    this.root = createRoot(this._content);
+    this.root = createRoot(this._content, boundary);
     this._buildFocusScope();
 
     // Resolve the scene-level overlay so the React context Provider can hand

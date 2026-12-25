@@ -325,7 +325,7 @@ describe("reconciler", () => {
       root.render(createElement("ui-element", null));
       expect(container.children.length).toBe(0);
       expect(report).toHaveBeenCalledExactlyOnceWith(
-        "[reconciler:onUncaughtError]",
+        "React uncaught render error",
         expect.objectContaining({
           message: "Missing _ctor prop on <ui-element>",
         }),
@@ -361,7 +361,7 @@ describe("reconciler", () => {
       expect(caught).toHaveBeenCalledExactlyOnceWith(cause);
       expect(getRootInstances(container)[0]).toBeInstanceOf(UIPanel);
       expect(report).toHaveBeenCalledExactlyOnceWith(
-        "[reconciler:onCaughtError]",
+        "React caught render error",
         cause,
       );
     } finally {

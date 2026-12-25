@@ -13,10 +13,14 @@ vi.mock(
   async () => (await import("../../ui/src/test-pixi.js")).pixiMock,
 );
 
-import { EventBusKey, getPointerConsumePolicy } from "@yagejs/core";
+import {
+  ErrorBoundaryKey,
+  EventBusKey,
+  getPointerConsumePolicy,
+} from "@yagejs/core";
 import type { EngineContext, EngineEvents, EventBus } from "@yagejs/core";
 import Yoga from "yoga-layout";
-import { createElement, Fragment } from "react";
+import { Component, createElement, Fragment } from "react";
 import { Anchor, UIFocusStack, UIPanel, setYoga } from "@yagejs/ui";
 import type { UIText } from "@yagejs/ui";
 import { MockContainer } from "../../ui/src/test-pixi.js";
@@ -76,6 +80,42 @@ function overflowWarnings(warn: ReturnType<typeof vi.spyOn>): string[] {
     .map((c) => String(c[0]))
     .filter((m) => m.includes("overflows its container"));
 }
+
+describe("UIRoot render errors", () => {
+  function Broken(): never {
+    throw new Error("broken widget");
+  }
+
+  it("reports uncaught errors only to the engine that owns this root", () => {
+    const { root } = mountUIRoot("hud");
+    const { root: other } = mountUIRoot("other");
+    root.render(createElement(Broken));
+    expect(root.context.resolve(ErrorBoundaryKey).getCallbackErrors()).toEqual([
+      { kind: "React uncaught render error", error: "broken widget" },
+    ]);
+    expect(other.context.resolve(ErrorBoundaryKey).getCallbackErrors()).toEqual(
+      [],
+    );
+  });
+
+  it("reports caught errors once without interrupting React recovery", () => {
+    class Boundary extends Component {
+      override state = { failed: false };
+      static getDerivedStateFromError() {
+        return { failed: true };
+      }
+      override render() {
+        return this.state.failed ? createElement(Panel) : createElement(Broken);
+      }
+    }
+    const { root } = mountUIRoot("hud");
+    root.render(createElement(Boundary));
+    expect(root._elements[0]).toBeInstanceOf(UIPanel);
+    expect(root.context.resolve(ErrorBoundaryKey).getCallbackErrors()).toEqual([
+      { kind: "React caught render error", error: "broken widget" },
+    ]);
+  });
+});
 
 describe("UIRoot consumption", () => {
   it.each([true, false])(

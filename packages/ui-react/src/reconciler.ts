@@ -1,6 +1,6 @@
 import { createReconciler } from "./react19.js";
 import type { UIElement, UIContainerElement } from "@yagejs/ui";
-import { devWarn } from "@yagejs/core";
+import { devWarn, type ErrorBoundary } from "@yagejs/core";
 
 // A root or a portal renders into a UI container element (a `UIRoot`'s or a
 // float's column), so its top-level elements are that container's children
@@ -444,7 +444,17 @@ export interface ReconcilerRoot {
 }
 
 /** Create a React reconciler root that renders into a UI container element. */
-export function createRoot(container: UIContainerElement): ReconcilerRoot {
+export function createRoot(
+  container: UIContainerElement,
+  boundary?: ErrorBoundary,
+): ReconcilerRoot {
+  // React has already caught the error. Reporting must let it finish
+  // committing a fallback. Standalone reconciler roots have no engine.
+  function report(kind: string, error: unknown): void {
+    if (boundary) boundary.reportLifecycleError(error, { kind });
+    else console.error(kind, error);
+  }
+
   const fiberRoot = reconciler.createContainer(
     container,
     0, // tag: LegacyRoot
@@ -452,9 +462,9 @@ export function createRoot(container: UIContainerElement): ReconcilerRoot {
     false, // isStrictMode
     null, // concurrentUpdatesByDefaultOverride
     "", // identifierPrefix
-    (error) => console.error("[reconciler:onUncaughtError]", error),
-    (error) => console.error("[reconciler:onCaughtError]", error),
-    (error) => console.error("[reconciler:onRecoverableError]", error),
+    (error) => report("React uncaught render error", error),
+    (error) => report("React caught render error", error),
+    (error) => report("React recoverable render error", error),
     null, // transitionCallbacks
   );
 
