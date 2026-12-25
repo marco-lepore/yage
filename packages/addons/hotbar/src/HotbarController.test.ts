@@ -157,7 +157,7 @@ describe("HotbarController", () => {
     const second = setup(dragControls());
     second.input.firePointerMove(20, 20);
     second.input.firePointerDown(0);
-    second.input._onPointerCancel(1);
+    second.input._applyPointerCancel(1);
     second.controller.update();
     second.input.firePointerDown(0);
     second.controller.setInputEnabled(false);
@@ -375,7 +375,7 @@ describe("HotbarController", () => {
     input.firePointerMove(20, 20);
     input.firePointerDown(0);
     controller.update();
-    input._onPointerCancel(1);
+    input._applyPointerCancel(1);
     controller.update();
     expect(release).toHaveBeenCalledOnce();
     input._clearFrameState();

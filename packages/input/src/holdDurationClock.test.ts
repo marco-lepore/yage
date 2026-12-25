@@ -107,7 +107,7 @@ describe("hold durations on a scene clock", () => {
 
   it("scales the duration with the scene's time scale", () => {
     const { input, clock } = setup();
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
 
     input._advanceTime(400);
     clock.elapsed = 0.2; // half speed
@@ -119,7 +119,7 @@ describe("hold durations on a scene clock", () => {
 
   it("crosses the isJustHeldFor threshold once on scene time", () => {
     const { input, clock } = setup();
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
 
     // The raw clock is already past the threshold; the scene clock is not.
     input._advanceTime(600);
@@ -138,11 +138,11 @@ describe("hold durations on a scene clock", () => {
 
   it("reports the release length on each clock", () => {
     const { input, clock } = setup();
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
 
     input._advanceTime(1000);
     clock.elapsed = 0.25;
-    input._onKeyUp("Space");
+    input._applyKeyUp("Space");
 
     expect(input.getReleaseDuration("charge", { clock })).toBe(0.25);
     expect(input.getReleaseDuration("charge")).toBe(1);
@@ -158,7 +158,7 @@ describe("hold durations on a scene clock", () => {
   it("starts an already-held press from zero on a clock registered mid-hold", () => {
     const input = new InputManager();
     input.setActionMap({ charge: ["Space"] });
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._advanceTime(700);
 
     const clock = { elapsed: 4 };
@@ -172,7 +172,7 @@ describe("hold durations on a scene clock", () => {
 
   it("forgets a clock once it is unregistered", () => {
     const { input, clock } = setup();
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._unregisterClock(clock);
 
     expect(() => input.getHoldDuration("charge", { clock })).toThrow(/clock/);
@@ -209,9 +209,9 @@ describe("hold durations on a scene clock", () => {
   it("reports nothing for a release the clock never measured", () => {
     const input = new InputManager();
     input.setActionMap({ charge: ["Space"] });
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._advanceTime(2000);
-    input._onKeyUp("Space");
+    input._applyKeyUp("Space");
 
     // The scene arrives after the release edge, so its clock holds no length
     // for it. A two-second hold must not read as an instant tap there.
@@ -232,11 +232,11 @@ describe("hold durations on a scene clock", () => {
     const input = new InputManager();
     input.setActionMap({ charge: ["Space"] });
     input.setGroups({ combat: ["charge"] });
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._advanceTime(2000);
 
     input.disableGroup("combat");
-    input._onKeyUp("Space");
+    input._applyKeyUp("Space");
     input.enableGroup("combat");
 
     // The key's release edge stays visible, but no clock recorded a length for
@@ -266,10 +266,10 @@ describe("hold durations on a scene clock", () => {
     const clock = { elapsed: 0 };
     input._registerClock(clock);
 
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     clock.elapsed = 0.2;
     input._advanceTime(200);
-    input._onKeyDown("Enter");
+    input._applyKeyDown("Enter");
     clock.elapsed = 0.5;
     input._advanceTime(300);
 

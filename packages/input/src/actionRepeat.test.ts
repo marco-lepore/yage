@@ -76,14 +76,14 @@ describe("hold-to-repeat on isJustPressed", () => {
     ],
   ])("over 50ms frames reports %s", (_name, options, expected) => {
     const input = menuInput();
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     expect(frames(input, 11, 50, options)).toBe(expected);
   });
 
   it("gives two callers of one action their own cadence", () => {
     const input = menuInput();
     const slow = { repeat: true, repeatDelay: 0.2, repeatInterval: 0.2 };
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
 
     let fastEdges = "";
     let slowEdges = "";
@@ -100,20 +100,20 @@ describe("hold-to-repeat on isJustPressed", () => {
 
   it("starts the delay over after a release", () => {
     const input = menuInput();
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     expect(frames(input, 6, 50, REPEAT)).toBe("x..x.x");
 
-    input._onKeyUp("ArrowDown");
+    input._applyKeyUp("ArrowDown");
     expect(frames(input, 1, 50, REPEAT)).toBe(".");
 
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     expect(frames(input, 5, 50, REPEAT)).toBe("x..x.");
   });
 
   it("reports one edge for a frame longer than the interval, and no catch-up", () => {
     const input = menuInput();
     const repeat = { repeat: true, repeatDelay: 0.1, repeatInterval: 0.05 };
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     expect(frames(input, 1, 10, repeat)).toBe("x");
 
     // A one-second frame crosses eighteen repeat thresholds at once.
@@ -133,22 +133,22 @@ describe("hold-to-repeat on isJustPressed", () => {
 
   it("does not re-fire when the longest-held binding of a chord releases", () => {
     const input = menuInput({ [DOWN]: ["ArrowDown", "KeyS"] });
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     expect(frames(input, 8, 50, REPEAT)).toBe("x..x.x.x");
 
     // A second binding of a held action is its own press edge.
-    input._onKeyDown("KeyS");
+    input._applyKeyDown("KeyS");
     expect(frames(input, 1, 50, REPEAT)).toBe("x");
 
     // The hold drops to the newer key's, which reaches the delay on its own.
-    input._onKeyUp("ArrowDown");
+    input._applyKeyUp("ArrowDown");
     expect(frames(input, 3, 50, REPEAT)).toBe("..x");
   });
 
   it("reports no catch-up edge when a disabled group is re-enabled mid-hold", () => {
     const input = menuInput();
     input.setGroups({ menu: [DOWN] });
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     expect(frames(input, 4, 50, REPEAT)).toBe("x..x");
 
     input.disableGroup("menu");
@@ -163,7 +163,7 @@ describe("hold-to-repeat on isJustPressed", () => {
     const clock = { elapsed: 0 };
     input._registerClock(clock);
     const onScene: PressRepeatOptions = { ...REPEAT, clock };
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
 
     // The scene runs at half speed: 25ms of simulation per 50ms frame.
     let raw = "";
@@ -222,7 +222,7 @@ describe("hold-to-repeat on isJustPressed", () => {
 describe("rearm", () => {
   it("restarts the repeat delay of a key that is still held", () => {
     const input = menuInput();
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     expect(frames(input, 6, 50, REPEAT)).toBe("x..x.x");
 
     input.rearm(DOWN);
@@ -231,7 +231,7 @@ describe("rearm", () => {
 
   it("keeps a key held into a new context from repeating at once", () => {
     const input = menuInput();
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     // Held for a second before the menu starts reading it.
     frames(input, 20, 50);
 
@@ -241,7 +241,7 @@ describe("rearm", () => {
 
   it("leaves the hold duration and the press edge alone", () => {
     const input = menuInput();
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     input._advanceTime(50);
     input.rearm(DOWN);
     expect(input.isJustPressed(DOWN, REPEAT)).toBe(true);
@@ -256,7 +256,7 @@ describe("rearm", () => {
     input.rearm(DOWN);
     frames(input, 4, 50);
 
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     expect(frames(input, 6, 50, REPEAT)).toBe("x..x.x");
   });
 
@@ -271,7 +271,7 @@ describe("rearm", () => {
       repeatInterval: 0.125,
       clock,
     };
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
 
     let frameCount = 0;
     const sceneFrames = (count: number): string => {
@@ -292,7 +292,7 @@ describe("rearm", () => {
   it("with a zero delay, repeats one interval after the rearm", () => {
     const input = menuInput();
     const zeroDelay = { repeat: true, repeatDelay: 0, repeatInterval: 0.1 };
-    input._onKeyDown("ArrowDown");
+    input._applyKeyDown("ArrowDown");
     expect(frames(input, 5, 50, zeroDelay)).toBe("xx.x.");
 
     input.rearm(DOWN);

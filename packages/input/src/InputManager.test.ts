@@ -64,12 +64,12 @@ describe("InputManager", () => {
   // -- isPressed --
 
   it("isPressed returns true when any mapped key is held", () => {
-    input._onKeyDown("KeyA");
+    input._applyKeyDown("KeyA");
     expect(input.isPressed("moveLeft")).toBe(true);
   });
 
   it("isPressed returns true for alternate binding", () => {
-    input._onKeyDown("ArrowLeft");
+    input._applyKeyDown("ArrowLeft");
     expect(input.isPressed("moveLeft")).toBe(true);
   });
 
@@ -78,45 +78,45 @@ describe("InputManager", () => {
   });
 
   it("isPressed returns false after key is released", () => {
-    input._onKeyDown("KeyA");
-    input._onKeyUp("KeyA");
+    input._applyKeyDown("KeyA");
+    input._applyKeyUp("KeyA");
     expect(input.isPressed("moveLeft")).toBe(false);
   });
 
   // -- isJustPressed --
 
   it("isJustPressed returns true on the frame the key was pressed", () => {
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     expect(input.isJustPressed("jump")).toBe(true);
   });
 
   it("isJustPressed returns false after _clearFrameState", () => {
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._clearFrameState();
     expect(input.isJustPressed("jump")).toBe(false);
   });
 
   it("isJustPressed does not re-fire on held key", () => {
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._clearFrameState();
     // Simulate repeated keydown (held key fires multiple events in browsers)
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     expect(input.isJustPressed("jump")).toBe(false);
   });
 
   // -- isJustReleased --
 
   it("isJustReleased returns true on the frame the key was released", () => {
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._clearFrameState();
-    input._onKeyUp("Space");
+    input._applyKeyUp("Space");
     expect(input.isJustReleased("jump")).toBe(true);
   });
 
   it("isJustReleased returns false after _clearFrameState", () => {
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._clearFrameState();
-    input._onKeyUp("Space");
+    input._applyKeyUp("Space");
     input._clearFrameState();
     expect(input.isJustReleased("jump")).toBe(false);
   });
@@ -124,9 +124,9 @@ describe("InputManager", () => {
   // -- isJustReleasedByPlayer --
 
   it("reports a player release on the frame the key came up, then forgets it", () => {
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._clearFrameState();
-    input._onKeyUp("Space");
+    input._applyKeyUp("Space");
     expect(input.isJustReleasedByPlayer("jump")).toBe(true);
     input._clearFrameState();
     expect(input.isJustReleasedByPlayer("jump")).toBe(false);
@@ -145,10 +145,10 @@ describe("InputManager", () => {
 
   it("reports no player release while the action's group is disabled", () => {
     input.setGroups({ movement: ["jump"] });
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._clearFrameState();
     input.disableGroup("movement");
-    input._onKeyUp("Space");
+    input._applyKeyUp("Space");
     expect(input.isJustReleasedByPlayer("jump")).toBe(false);
   });
 
@@ -170,10 +170,10 @@ describe("InputManager", () => {
     const cases: [string, () => void, () => void][] = [
       [
         "jump",
-        () => input._onKeyDown("Space"),
+        () => input._applyKeyDown("Space"),
         () => input._releaseAllPhysicalState(),
       ],
-      ["jump", () => input._onKeyDown("Space"), () => input.clearAll()],
+      ["jump", () => input._applyKeyDown("Space"), () => input.clearAll()],
       [
         "confirm",
         () => input.fireGamepadButton("GamepadA", true),
@@ -182,7 +182,7 @@ describe("InputManager", () => {
       ["jump", () => source.setHeld("jump", true), () => source.releaseAll()],
       [
         "fire",
-        () => input._onPointerDown(pointer),
+        () => input._applyPointerDown(pointer),
         () => input._applyPointerCancel(1),
       ],
     ];
@@ -201,7 +201,7 @@ describe("InputManager", () => {
 
   it("getHoldDuration returns seconds since key press", () => {
     input._advanceTime(100);
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
 
     input._advanceTime(250);
     expect(input.getHoldDuration("jump")).toBe(0.25);
@@ -214,9 +214,9 @@ describe("InputManager", () => {
 
   it("getHoldDuration returns max duration across multiple mapped keys", () => {
     input._advanceTime(100);
-    input._onKeyDown("KeyA");
+    input._applyKeyDown("KeyA");
     input._advanceTime(100);
-    input._onKeyDown("ArrowLeft");
+    input._applyKeyDown("ArrowLeft");
 
     input._advanceTime(200);
     // KeyA held for 300ms, ArrowLeft held for 200ms — should return 0.3s
@@ -224,13 +224,13 @@ describe("InputManager", () => {
   });
 
   it("isHeldFor returns true when held long enough", () => {
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._advanceTime(500);
     expect(input.isHeldFor("jump", 0.5)).toBe(true);
   });
 
   it("isHeldFor returns false when not held long enough", () => {
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input._advanceTime(200);
     expect(input.isHeldFor("jump", 0.5)).toBe(false);
   });
@@ -239,7 +239,7 @@ describe("InputManager", () => {
 
   describe("isJustHeldFor / release classifier", () => {
     it("isJustHeldFor fires once, on the frame the hold crosses the threshold", () => {
-      input._onKeyDown("Space"); // holdStart at elapsed 0
+      input._applyKeyDown("Space"); // holdStart at elapsed 0
       // 100ms frames ended by _clearFrameState, as InputClearSystem does each
       // frame; the 0.5s threshold crosses when the hold reaches 500ms.
       for (let held = 100; held < 500; held += 100) {
@@ -255,10 +255,10 @@ describe("InputManager", () => {
     });
 
     it("isJustHeldFor does not re-fire when the longer-held of two bound keys releases", () => {
-      input._onKeyDown("KeyA"); // moveLeft binding #1, holdStart at elapsed 0
+      input._applyKeyDown("KeyA"); // moveLeft binding #1, holdStart at elapsed 0
       input._advanceTime(100);
       input._clearFrameState();
-      input._onKeyDown("ArrowLeft"); // binding #2, staggered 100ms behind
+      input._applyKeyDown("ArrowLeft"); // binding #2, staggered 100ms behind
       // Advance to elapsed 600ms: KeyA's hold (the max) crosses 0.55s once.
       let fired = 0;
       for (let i = 0; i < 5; i++) {
@@ -269,17 +269,17 @@ describe("InputManager", () => {
       expect(fired).toBe(1);
       // Releasing KeyA drops the action's hold to ArrowLeft's shorter one
       // (600ms at elapsed 700) — the drop must not re-trigger the crossing.
-      input._onKeyUp("KeyA");
+      input._applyKeyUp("KeyA");
       input._advanceTime(100);
       expect(input.isJustHeldFor("moveLeft", 0.55)).toBe(false);
     });
 
     it("release wins over hold-start: no hold-start edge on the release frame", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input._advanceTime(500); // hold reaches the threshold this frame
       // Released before the next frame's advance (drain-then-advance order),
       // so the hold-start edge never fires — the release classifies it.
-      input._onKeyUp("Space"); // releaseDuration = 500ms
+      input._applyKeyUp("Space"); // releaseDuration = 500ms
       input._advanceTime(100);
       expect(input.isJustHeldFor("jump", 0.5)).toBe(false);
       expect(input.getReleaseDuration("jump")).toBe(0.5);
@@ -287,34 +287,34 @@ describe("InputManager", () => {
     });
 
     it("getReleaseDuration is valid only on the release frame", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input._advanceTime(300);
       expect(input.getReleaseDuration("jump")).toBe(0); // not released yet
-      input._onKeyUp("Space");
+      input._applyKeyUp("Space");
       expect(input.getReleaseDuration("jump")).toBe(0.3);
       input._clearFrameState();
       expect(input.getReleaseDuration("jump")).toBe(0); // cleared next frame
     });
 
     it("isJustTapped is true on release when held within maxSeconds", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input._advanceTime(150);
-      input._onKeyUp("Space");
+      input._applyKeyUp("Space");
       expect(input.isJustTapped("jump", 0.2)).toBe(true);
       expect(input.isJustTapped("jump", 0.1)).toBe(false); // 0.15s exceeds 0.1s
     });
 
     it("isJustReleasedAfter is true on release when held at least minSeconds", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input._advanceTime(600);
-      input._onKeyUp("Space");
+      input._applyKeyUp("Space");
       expect(input.isJustReleasedAfter("jump", 0.5)).toBe(true);
       expect(input.isJustReleasedAfter("jump", 0.7)).toBe(false);
     });
 
     it("isJustHeldFor does not re-fire when a disabled group re-enables mid-hold", () => {
       input.setGroups({ gameplay: ["jump"] });
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input._advanceTime(600); // hold crosses 0.5s
       expect(input.isJustHeldFor("jump", 0.5)).toBe(true);
       input._clearFrameState();
@@ -328,31 +328,31 @@ describe("InputManager", () => {
     });
 
     it("release helpers stay quiet on a partial chord release", () => {
-      input._onKeyDown("KeyA"); // moveLeft binding #1
+      input._applyKeyDown("KeyA"); // moveLeft binding #1
       input._advanceTime(600);
-      input._onKeyDown("ArrowLeft"); // binding #2 joins at 600ms
+      input._applyKeyDown("ArrowLeft"); // binding #2 joins at 600ms
       input._advanceTime(200);
-      input._onKeyUp("KeyA"); // action still held via ArrowLeft
+      input._applyKeyUp("KeyA"); // action still held via ArrowLeft
       expect(input.isJustReleased("moveLeft")).toBe(true); // per-binding edge, unchanged
       expect(input.getReleaseDuration("moveLeft")).toBe(0);
       expect(input.isJustTapped("moveLeft", 10)).toBe(false);
       expect(input.isJustReleasedAfter("moveLeft", 0.1)).toBe(false);
       input._clearFrameState();
       input._advanceTime(200);
-      input._onKeyUp("ArrowLeft"); // full release: ArrowLeft held 400ms
+      input._applyKeyUp("ArrowLeft"); // full release: ArrowLeft held 400ms
       expect(input.getReleaseDuration("moveLeft")).toBe(0.4);
       expect(input.isJustReleasedAfter("moveLeft", 0.4)).toBe(true);
     });
 
     it("release duration comes from the final binding when a chord releases in one frame", () => {
-      input._onKeyDown("KeyA");
+      input._applyKeyDown("KeyA");
       input._advanceTime(600);
-      input._onKeyDown("ArrowLeft");
+      input._applyKeyDown("ArrowLeft");
       input._advanceTime(200);
 
-      input._onKeyUp("KeyA");
+      input._applyKeyUp("KeyA");
       input._advanceTime(100);
-      input._onKeyUp("ArrowLeft");
+      input._applyKeyUp("ArrowLeft");
 
       expect(input.isJustReleased("moveLeft")).toBe(true);
       expect(input.getReleaseDuration("moveLeft")).toBe(0.3);
@@ -382,32 +382,32 @@ describe("InputManager", () => {
 
   describe("consumeBufferedPress", () => {
     it("is true within the window", () => {
-      input._onKeyDown("Space"); // press at elapsed 0
+      input._applyKeyDown("Space"); // press at elapsed 0
       expect(input.consumeBufferedPress("jump", 0.12)).toBe(true);
     });
 
     it("is false once the window elapses", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input._advanceTime(200); // 0.2s exceeds the 0.12s window
       expect(input.consumeBufferedPress("jump", 0.12)).toBe(false);
     });
 
     it("claim-once: fires at most once per press", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       expect(input.consumeBufferedPress("jump", 0.12)).toBe(true);
       expect(input.consumeBufferedPress("jump", 0.12)).toBe(false);
     });
 
     it("a new press re-arms the buffer after a consume", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       expect(input.consumeBufferedPress("jump", 0.12)).toBe(true);
-      input._onKeyUp("Space");
-      input._onKeyDown("Space"); // new press clears the claim
+      input._applyKeyUp("Space");
+      input._applyKeyDown("Space"); // new press clears the claim
       expect(input.consumeBufferedPress("jump", 0.12)).toBe(true);
     });
 
     it("consumption does not suppress isJustPressed", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       expect(input.consumeBufferedPress("jump", 0.12)).toBe(true);
       expect(input.isJustPressed("jump")).toBe(true);
     });
@@ -420,7 +420,7 @@ describe("InputManager", () => {
     it("keeps the simulation-time window open while the scene clock is paused", () => {
       const clock = { elapsed: 0 };
       input._registerClock(clock);
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
 
       input._advanceTime(500);
 
@@ -431,7 +431,7 @@ describe("InputManager", () => {
     it("expires the window on simulation time", () => {
       const clock = { elapsed: 0 };
       input._registerClock(clock);
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
 
       clock.elapsed = 0.13;
 
@@ -441,7 +441,7 @@ describe("InputManager", () => {
     it("keeps the window open when simulation time runs at half speed", () => {
       const clock = { elapsed: 0 };
       input._registerClock(clock);
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
 
       input._advanceTime(200);
       clock.elapsed = 0.1;
@@ -453,18 +453,18 @@ describe("InputManager", () => {
     it("shares the claim across clocks and re-arms both on a new press", () => {
       const clock = { elapsed: 0 };
       input._registerClock(clock);
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
 
       expect(input.consumeBufferedPress("jump", 0.12, { clock })).toBe(true);
       expect(input.consumeBufferedPress("jump", 0.12)).toBe(false);
 
-      input._onKeyUp("Space");
-      input._onKeyDown("Space");
+      input._applyKeyUp("Space");
+      input._applyKeyDown("Space");
       expect(input.consumeBufferedPress("jump", 0.12)).toBe(true);
       expect(input.consumeBufferedPress("jump", 0.12, { clock })).toBe(false);
 
-      input._onKeyUp("Space");
-      input._onKeyDown("Space");
+      input._applyKeyUp("Space");
+      input._applyKeyDown("Space");
       expect(input.consumeBufferedPress("jump", 0.12, { clock })).toBe(true);
     });
 
@@ -480,7 +480,7 @@ describe("InputManager", () => {
       // Lets a pause menu keep its own input out of the gameplay buffer.
       input.setGroups({ gameplay: ["jump"] });
       input.disableGroup("gameplay");
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input.enableGroup("gameplay");
 
       expect(input.consumeBufferedPress("jump", 0.12)).toBe(false);
@@ -489,7 +489,7 @@ describe("InputManager", () => {
     it("does not claim a press while the action is disabled", () => {
       // A discard-on-resume call must run with the action enabled, or the
       // press survives to fire on the next gameplay frame.
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input.setGroups({ gameplay: ["jump"] });
       input.disableGroup("gameplay");
 
@@ -502,19 +502,19 @@ describe("InputManager", () => {
     it("clearAll() drops clock stamps but keeps the clock registered", () => {
       const clock = { elapsed: 0 };
       input._registerClock(clock);
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
 
       input.clearAll();
 
       expect(input.consumeBufferedPress("jump", 0.12, { clock })).toBe(false);
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       expect(input.consumeBufferedPress("jump", 0.12, { clock })).toBe(true);
     });
 
     it("drops a clock's stamps when the clock is unregistered", () => {
       const clock = { elapsed: 0 };
       input._registerClock(clock);
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
 
       input._unregisterClock(clock);
       input._registerClock(clock);
@@ -526,18 +526,18 @@ describe("InputManager", () => {
   // -- getAxis --
 
   it("getAxis returns -1 when only negative action is pressed", () => {
-    input._onKeyDown("KeyA");
+    input._applyKeyDown("KeyA");
     expect(input.getAxis("moveLeft", "moveRight")).toBe(-1);
   });
 
   it("getAxis returns 1 when only positive action is pressed", () => {
-    input._onKeyDown("KeyD");
+    input._applyKeyDown("KeyD");
     expect(input.getAxis("moveLeft", "moveRight")).toBe(1);
   });
 
   it("getAxis returns 0 when both are pressed", () => {
-    input._onKeyDown("KeyA");
-    input._onKeyDown("KeyD");
+    input._applyKeyDown("KeyA");
+    input._applyKeyDown("KeyD");
     expect(input.getAxis("moveLeft", "moveRight")).toBe(0);
   });
 
@@ -548,8 +548,8 @@ describe("InputManager", () => {
   // -- getVector --
 
   it("getVector returns Vec2 from four directional actions", () => {
-    input._onKeyDown("KeyD");
-    input._onKeyDown("KeyW");
+    input._applyKeyDown("KeyD");
+    input._applyKeyDown("KeyW");
     const v = input.getVector("moveLeft", "moveRight", "moveUp", "moveDown");
     expect(v.x).toBe(1);
     expect(v.y).toBe(-1);
@@ -872,22 +872,22 @@ describe("InputManager", () => {
       expect(input.getPointer(9)).toBeUndefined();
     });
 
-    it("_onPointerCancel drops the pointer and releases aggregate buttons", () => {
+    it("_applyPointerCancel drops the pointer and releases aggregate buttons", () => {
       input.firePointerDown(0, { id: 12, type: "touch" });
       expect(input.isPressed("fire")).toBe(true);
 
-      input._onPointerCancel(12);
+      input._applyPointerCancel(12);
 
       expect(input.getPointer(12)).toBeUndefined();
       expect(input.isPressed("fire")).toBe(false);
     });
 
-    it("_onPointerCancel keeps mouse pointers in getPointers (cursor persistence)", () => {
+    it("_applyPointerCancel keeps mouse pointers in getPointers (cursor persistence)", () => {
       input.firePointerMove(40, 50);
       input.firePointerDown(0);
       expect(input.isPressed("fire")).toBe(true);
 
-      input._onPointerCancel(1);
+      input._applyPointerCancel(1);
 
       // Mouse persists across cancel for the same reason it persists across
       // up — the cursor's last position is still useful for hover queries.
@@ -935,40 +935,40 @@ describe("InputManager", () => {
   // -- Action map management --
 
   it("setActionMap applies new bindings to the next press", () => {
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input.setActionMap({ shoot: ["Space"] });
     expect(input.isPressed("jump")).toBe(true);
     expect(input.isPressed("shoot")).toBe(false);
 
-    input._onKeyUp("Space");
-    input._onKeyDown("Space");
+    input._applyKeyUp("Space");
+    input._applyKeyDown("Space");
     expect(input.isPressed("jump")).toBe(false);
     expect(input.isPressed("shoot")).toBe(true);
   });
 
   it("unbindKey preserves the action captured by an active press until release", () => {
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     input.unbindKey("jump", "Space");
 
     expect(input.isPressed("jump")).toBe(true);
-    input._onKeyUp("Space");
+    input._applyKeyUp("Space");
     expect(input.isPressed("jump")).toBe(false);
     expect(input.isJustReleased("jump")).toBe(true);
 
     input._clearFrameState();
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     expect(input.isPressed("jump")).toBe(false);
   });
 
   it("bindKey adds a key binding", () => {
     input.bindKey("jump", "KeyK");
-    input._onKeyDown("KeyK");
+    input._applyKeyDown("KeyK");
     expect(input.isPressed("jump")).toBe(true);
   });
 
   it("bindKey creates action if it does not exist", () => {
     input.bindKey("dash", "ShiftLeft");
-    input._onKeyDown("ShiftLeft");
+    input._applyKeyDown("ShiftLeft");
     expect(input.isPressed("dash")).toBe(true);
   });
 
@@ -982,7 +982,7 @@ describe("InputManager", () => {
 
   it("unbindKey removes a key binding", () => {
     input.unbindKey("jump", "Space");
-    input._onKeyDown("Space");
+    input._applyKeyDown("Space");
     expect(input.isPressed("jump")).toBe(false);
   });
 
@@ -1584,7 +1584,7 @@ describe("InputManager", () => {
     // -- Group-query interaction --
 
     it("disabled group silences isPressed", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       expect(input.isPressed("jump")).toBe(true);
 
       input.disableGroup("movement");
@@ -1593,7 +1593,7 @@ describe("InputManager", () => {
 
     it("reveals a held key pressed while its action group was disabled", () => {
       input.disableGroup("movement");
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input._advanceTime(250);
       expect(input.isPressed("jump")).toBe(false);
 
@@ -1606,34 +1606,34 @@ describe("InputManager", () => {
 
     it("disabled group silences isJustPressed", () => {
       input.disableGroup("movement");
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       expect(input.isJustPressed("jump")).toBe(false);
     });
 
     it("disabled group silences isJustReleased", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input._clearFrameState();
       input.disableGroup("movement");
-      input._onKeyUp("Space");
+      input._applyKeyUp("Space");
       expect(input.isJustReleased("jump")).toBe(false);
     });
 
     it("disabled group silences getHoldDuration", () => {
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input._advanceTime(500);
       input.disableGroup("movement");
       expect(input.getHoldDuration("jump")).toBe(0);
     });
 
     it("disabled group silences getAxis", () => {
-      input._onKeyDown("KeyD");
+      input._applyKeyDown("KeyD");
       input.disableGroup("movement");
       expect(input.getAxis("moveLeft", "moveRight")).toBe(0);
     });
 
     it("ungrouped action is always active", () => {
       // moveUp and moveDown are not in any group
-      input._onKeyDown("KeyW");
+      input._applyKeyDown("KeyW");
       input.disableGroup("movement");
       input.disableGroup("combat");
       expect(input.isPressed("moveUp")).toBe(true);
@@ -1646,7 +1646,7 @@ describe("InputManager", () => {
         combat: ["fire"],
       });
 
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       input.disableGroup("movement");
       // "jump" is still in "shared" which is enabled
       expect(input.isPressed("jump")).toBe(true);
@@ -2048,13 +2048,13 @@ describe("InputManager", () => {
   describe("listenForNextKey", () => {
     it("resolves with the next key code pressed", async () => {
       const promise = input.listenForNextKey();
-      input._onKeyDown("KeyA");
+      input._applyKeyDown("KeyA");
       await expect(promise).resolves.toBe("KeyA");
     });
 
     it("intercepts the key (not processed as input)", async () => {
       const promise = input.listenForNextKey();
-      input._onKeyDown("Space");
+      input._applyKeyDown("Space");
       await promise;
       expect(input.isPressed("jump")).toBe(false);
       expect(input.isJustPressed("jump")).toBe(false);
@@ -2078,7 +2078,7 @@ describe("InputManager", () => {
       await expect(first).resolves.toBe(null);
 
       // Second should still be active
-      input._onKeyDown("KeyB");
+      input._applyKeyDown("KeyB");
       await expect(second).resolves.toBe("KeyB");
     });
   });
@@ -2378,7 +2378,7 @@ describe("InputManager", () => {
     it("_releaseAllGamepadState clears pressed gamepad keys but keeps keyboard state", () => {
       input.setActionMap({ jump: ["GamepadA"], left: ["KeyA"] });
       input.fireGamepadButton("GamepadA", true);
-      input._onKeyDown("KeyA");
+      input._applyKeyDown("KeyA");
 
       input._releaseAllGamepadState();
       expect(input.isPressed("jump")).toBe(false);
@@ -2751,9 +2751,9 @@ describe("InputManager", () => {
         throw new Error("boom");
       });
 
-      expect(() => input._onKeyDown("Space")).toThrow("boom");
-      input._onKeyUp("Space");
-      expect(() => input._onKeyDown("Space")).toThrow("boom");
+      expect(() => input._applyKeyDown("Space")).toThrow("boom");
+      input._applyKeyUp("Space");
+      expect(() => input._applyKeyDown("Space")).toThrow("boom");
 
       expect(calls).toBe(2); // never removed
       expect(boundary.getCallbackErrors()).toHaveLength(2);

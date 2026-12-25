@@ -119,7 +119,7 @@ describe("InputDebugContributor", () => {
   // -- drawHud --
 
   it("drawHud shows pressed actions", () => {
-    manager._onKeyDown("Space");
+    manager._applyKeyDown("Space");
     const api = createHudApi();
 
     contributor.drawHud(api);
