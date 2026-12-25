@@ -17,12 +17,6 @@ export class TilemapPlugin implements Plugin {
   readonly dependencies = ["renderer"] as const;
 
   install(context: EngineContext): void {
-    // Apply our runtime patch for @pixi/tilemap's TilemapPipe BEFORE any
-    // tilemap is rendered. The patch fixes upstream bugs where the pipe
-    // (a) reads stale uniforms from `globalUniforms._activeUniforms.at(-1)`
-    // after sibling filter/render-group pops and (b) double-applies the
-    // RG transform when the tilemap sits inside a sub-render-group. See
-    // `patch-tilemap-pipe.ts` for the full rationale.
     patchTilemapPipe();
 
     // Register PixiJS loader extension for Tiled map JSON files
