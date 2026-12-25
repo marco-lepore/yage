@@ -365,6 +365,13 @@ the App target's Release configuration in `project.pbxproj`. A value the
 target inherits from the project or an xcconfig file, or builds from other
 settings such as `$(inherited)`, cannot be read there and fails the rule.
 
+On Android, declare `applicationId` and `versionName` once each in the
+`defaultConfig` block of `android/app/build.gradle`. Both `name "value"` and
+`name = 'value'` work. Expressions, interpolation, multiple declarations and
+explicit release suffixes fail the corresponding rule. The check ignores
+the `debug` block. It reads the file without running Gradle or resolving
+variants, so verify custom overrides in the built app.
+
 Release rules run with `--release`:
 
 | Rule                              | Targets                | Passes when                                                                                                                                  |
@@ -469,8 +476,10 @@ that is not there is refused.
 
 `app.build` is `CURRENT_PROJECT_VERSION` of the App target's configuration
 that matches the profile on iOS (Debug for `development`, Release for
-`release`) and `versionCode` on Android. It is `null` for
-Electron, and on iOS when the project file does not hold the value.
+`release`) and `versionCode` on Android. Android requires one decimal integer
+literal, such as `versionCode 12`. The build number is `null` for Electron
+and whenever the native project file does not supply a readable value.
+`app.appId` and `app.version` come from `package.json`.
 `packages` and `dependencies` are read the way `doctor` reads packages, up
 to the workspace root. An
 `--out` that exists has to be a record of the same shape, so a mistyped path

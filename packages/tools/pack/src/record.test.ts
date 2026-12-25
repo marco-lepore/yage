@@ -233,6 +233,20 @@ describe("buildRecord", () => {
     },
   );
 
+  it("records an unresolved Android versionCode expression as null", async () => {
+    const root = game({
+      "android/app/build.gradle": "defaultConfig { versionCode = 1 + 10 }",
+    });
+    const record = await buildRecord({
+      root,
+      target: "android",
+      profile: "release",
+      artifacts: [],
+      run: noGit,
+    });
+    expect(record.app.build).toBeNull();
+  });
+
   it("reads the build number from each platform's project", async () => {
     const ios = game({
       "ios/App/App.xcodeproj/project.pbxproj": xcodeProject({

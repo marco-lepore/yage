@@ -305,7 +305,11 @@ function readBuildNumber(
   }
   if (target === "android") {
     return (
-      gradleSetting(nativePaths(root, "android").project, "versionCode") ?? null
+      gradleSetting(
+        nativePaths(root, "android").project,
+        "versionCode",
+        profile,
+      ) ?? null
     );
   }
   return null;
