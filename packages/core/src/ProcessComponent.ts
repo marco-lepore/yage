@@ -7,6 +7,14 @@ import type { ProcessSlotConfig } from "./ProcessSlot.js";
 import { ErrorBoundaryKey } from "./EngineContext.js";
 import type { ErrorBoundary, CallbackErrorInfo } from "./ErrorBoundary.js";
 
+/** @internal Work belonging to a lease before release callbacks transfer a child. */
+export interface LeaseProcesses {
+  readonly owner: Entity;
+  readonly entities: Set<Entity>;
+  processes?: Set<Process>;
+  slots?: Map<ProcessSlot, number>;
+}
+
 /**
  * A component that holds a set of processes on an entity.
  *
@@ -107,19 +115,37 @@ export class ProcessComponent extends Component {
     this._cancelProcesses(tag);
   }
 
-  /** @internal A pool release runs all slot cleanups across a lease first. */
-  _cancelSlots(tag?: string, owner?: Entity): void {
+  /** @internal Remember which work to cancel even if this child changes owner. */
+  _captureRuns(lease: LeaseProcesses): void {
     for (const pool of [this.slots, this.fixedSlots]) {
       for (const slot of pool) {
-        // An earlier cleanup can transfer this entity to a different lease.
-        if (owner && this.entity._leaseOwner !== owner) return;
+        if (!slot.completed) (lease.slots ??= new Map()).set(slot, slot._runId);
+      }
+    }
+    for (const pool of [this.processes, this.fixedProcesses]) {
+      for (const process of pool) (lease.processes ??= new Set()).add(process);
+    }
+  }
+
+  /** @internal A pool release runs all slot cleanups across a lease first. */
+  _cancelSlots(tag?: string, lease?: LeaseProcesses): void {
+    for (const pool of [this.slots, this.fixedSlots]) {
+      for (const slot of pool) {
+        // A transfer preserves only fresh work, including a restart of a
+        // reusable slot that was active in the previous lease.
+        if (
+          lease &&
+          this.entity._leaseOwner !== lease.owner &&
+          lease.slots?.get(slot) !== slot._runId
+        )
+          continue;
         if (tag === undefined || slot.tags.includes(tag)) slot.cancel();
       }
     }
   }
 
   /** @internal Drain one-offs, including those just scheduled by a cleanup. */
-  _cancelProcesses(tag?: string, owner?: Entity): void {
+  _cancelProcesses(tag?: string, lease?: LeaseProcesses): void {
     if (!this.processes.size && !this.fixedProcesses.size) return;
     this._resolveBoundary();
     const info = this._info(
@@ -129,7 +155,12 @@ export class ProcessComponent extends Component {
     );
     for (const pool of [this.processes, this.fixedProcesses]) {
       for (const process of pool) {
-        if (owner && this.entity._leaseOwner !== owner) return;
+        if (
+          lease &&
+          this.entity._leaseOwner !== lease.owner &&
+          !lease.processes?.has(process)
+        )
+          continue;
         if (tag !== undefined && !process.tags.includes(tag)) continue;
         tickProcessGuarded(this.errorBoundary, () => process.cancel(), info);
         pool.delete(process);

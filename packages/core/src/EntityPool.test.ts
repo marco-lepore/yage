@@ -455,31 +455,79 @@ describe("EntityPool", () => {
       expect(timer.count).toBe(0);
     });
 
-    it("does not cancel work moved into a new lease by an earlier cleanup", () => {
+    it("drains work a cleanup schedules on a child's first process component", () => {
       const { scene } = createMockScene();
       const pool = new EntityPool(scene, Ticking);
       const member = pool.acquire();
-      const part = member.spawnChild("part");
-      const timer = part.add(new ProcessComponent());
-      const done = vi.fn();
+      const child = member.spawnChild("part");
       member.pc
         .slot({
           duration: 1,
           cleanup: () => {
-            const next = pool.acquire();
-            next.addChild("part", member.removeChild(part));
-            timer.run(Process.delay(1, done));
+            child
+              .add(new ProcessComponent())
+              .run(Process.delay(1, () => member.destroy()));
           },
         })
         .start();
 
       pool.release(member);
-      timer._tick(2);
-      expect(done).toHaveBeenCalledOnce();
-      expect(pool.leased).toBe(1);
+      expect(child.get(ProcessComponent).count).toBe(0);
     });
 
-    it("leaves work an onCancel starts after transferring its own child", () => {
+    it.each(["onRelease", "onDisable", "slot cleanup"] as const)(
+      "cancels old work but preserves new runs when %s transfers a child",
+      (stage) => {
+        const { scene } = createMockScene();
+        const pool = new EntityPool(scene, Ticking);
+        const member = pool.acquire();
+        const part = member.spawnChild("part");
+        const timer = part.add(new ProcessComponent());
+        const stale = vi.fn();
+        const fresh = vi.fn();
+        const cleanup = vi.fn();
+        timer.run(Process.delay(1, stale), { clock: "fixed" });
+        timer.slot({ duration: 1, cleanup, onComplete: stale }).start();
+        const reusable = timer
+          .slot({
+            duration: 1,
+            clock: "fixed",
+            onComplete: fresh,
+          })
+          .start();
+        const transfer = () => {
+          const next = pool.acquire();
+          next.addChild("part", member.removeChild(part));
+          timer.run(Process.delay(1, fresh));
+          timer.slot({ duration: 1, onComplete: fresh }).start();
+          reusable.restart();
+        };
+        if (stage === "onRelease") member.onRelease = transfer;
+        if (stage === "onDisable") {
+          member.add(
+            new (class extends Component {
+              override onDisable(): void {
+                transfer();
+              }
+            })(),
+          );
+        }
+        if (stage === "slot cleanup") {
+          member.pc.slot({ duration: 1, cleanup: transfer }).start();
+        }
+
+        pool.release(member);
+        expect(cleanup).toHaveBeenCalledOnce();
+        expect(timer.count).toBe(3);
+        timer._tick(2);
+        timer._tick(2, undefined, "fixed");
+        expect(stale).not.toHaveBeenCalled();
+        expect(fresh).toHaveBeenCalledTimes(3);
+        expect(pool.leased).toBe(1);
+      },
+    );
+
+    it("still cancels later old timers after onCancel transfers its own child", () => {
       const { scene } = createMockScene();
       const pool = new EntityPool(scene, Ticking);
       const member = pool.acquire();
@@ -496,8 +544,14 @@ describe("EntityPool", () => {
         }),
       );
 
+      const stale = vi.fn();
+      timer.run(Process.delay(1, stale));
+      timer.run(Process.delay(1, stale), { clock: "fixed" });
+
       pool.release(member);
       timer._tick(2);
+      timer._tick(2, undefined, "fixed");
+      expect(stale).not.toHaveBeenCalled();
       expect(done).toHaveBeenCalledOnce();
     });
 
