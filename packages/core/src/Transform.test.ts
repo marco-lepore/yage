@@ -24,6 +24,40 @@ describe("Transform", () => {
     });
   });
 
+  it("invalidates cached descendants when a parent gains or loses a transform", () => {
+    const parent = new Entity("parent");
+    const child = new Entity("child");
+    const leaf = new Entity("leaf");
+    parent.addChild(child);
+    child.addChild(leaf);
+    const local = child.add(new Transform({ position: { x: 5, y: 0 } }));
+    const end = leaf.add(new Transform({ position: { x: 3, y: 0 } }));
+    expect(local.worldPosition.x).toBe(5);
+    expect(end.worldPosition.x).toBe(8);
+
+    const root = parent.add(new Transform({ position: { x: 10, y: 0 } }));
+    expect(local.worldPosition.x).toBe(15);
+    expect(end.worldPosition.x).toBe(18);
+    root.translate(2, 0);
+    expect(local.worldPosition.x).toBe(17);
+    expect(end.worldPosition.x).toBe(20);
+
+    parent.remove(Transform);
+    expect(local.worldPosition.x).toBe(5);
+    expect(end.worldPosition.x).toBe(8);
+  });
+
+  it("recomputes a transform read before attachment against its new parent", () => {
+    const parent = new Entity("parent");
+    parent.add(new Transform({ position: { x: 4, y: 0 } }));
+    const child = new Entity("child");
+    parent.addChild(child);
+    const local = new Transform({ position: { x: 2, y: 0 } });
+    expect(local.worldPosition.x).toBe(2);
+    child.add(local);
+    expect(local.worldPosition.x).toBe(6);
+  });
+
   describe("setPosition", () => {
     it("sets position to the given coordinates", () => {
       const t = new Transform();
