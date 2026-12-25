@@ -1320,6 +1320,21 @@ describe("values with a shape", () => {
     ]);
   });
 
+  it("checks item defaults inside empty lists and lists with explicit values", () => {
+    const item = param.number(-1, { min: 0 });
+    const schema = defineParams({
+      waves: param.array(param.object({ delays: param.array(item) })),
+      scores: param.array(item, { default: [2] }),
+    });
+    expect(schemaDefaultProblems(schema)).toEqual([
+      {
+        path: ["waves", "0", "delays", "0"],
+        message: "default must be at least 0",
+      },
+      { path: ["scores", "0"], message: "default must be at least 0" },
+    ]);
+  });
+
   it("reports a list default the declared minimum rejects", () => {
     const spawn = param.object({
       type: param.select("slime", ["slime", "bat"]),
@@ -1570,6 +1585,29 @@ describe("a value the game decodes", () => {
         message: 'default must be one of "left", "right"',
       },
     ]);
+  });
+
+  it("reports a throwing custom validator at the field that failed", () => {
+    const price = param.custom<number>({
+      default: -1,
+      editor: { kind: "number" },
+      validate: (value) => {
+        if (Number(value) < 0) throw new RangeError("negative price");
+        return [];
+      },
+      decode: Number,
+    });
+    const schema = defineParams({ shop: param.object({ price }) });
+    expect(schemaDefaultProblems(schema)).toEqual([
+      {
+        path: ["shop", "price"],
+        message: "default validator threw: negative price",
+      },
+    ]);
+    expect(validateParams(schema, { shop: { price: -2 } })).toEqual([
+      { path: ["shop", "price"], message: "validator threw: negative price" },
+    ]);
+    expect(validateParams(schema, { shop: { price: 2 } })).toEqual([]);
   });
 
   it("reports a default the declaration's own rule refuses", () => {
