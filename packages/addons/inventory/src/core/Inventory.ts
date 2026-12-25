@@ -17,8 +17,7 @@
  * is a normal outcome, not a throw). `add`/`transfer`/`remove` return count
  * objects (`{ added, rejected, reason? }` and similar); `move`/`split`/
  * `invokeAction` return `{ ok, reason? }` ({@link MoveResult} also carries
- * `effect`). Only the raw escape hatch `setSlot` and invalid arguments
- * (non-positive quantities) THROW.
+ * `effect`). Invalid arguments and writes during a consuming action throw.
  *
  * Also an {@link InventorySource} — the identity projection an
  * {@link InventorySession} can present directly ("all items"), alongside a
@@ -55,6 +54,9 @@ import type {
   StackPredicate,
   TransferResult,
 } from "./types.js";
+
+// The largest possible array length is one past its last valid index.
+const MAX_SLOT_COUNT = 2 ** 32 - 1;
 
 export interface InventoryOptions<
   TId extends string = string,
@@ -101,6 +103,7 @@ export class Inventory<
   private readonly constraints: readonly InventoryConstraint<TId, TData>[];
   private readonly actions: readonly ItemActionDef<TId, TData>[];
   private readonly emitter = new Emitter<InventoryEvents<TId>>();
+  private pendingAction: string | undefined;
   // Stored with the permissive `data` type; the precise per-item `data` lives
   // on the public method signatures, cast at that read boundary. Keeps the
   // mutation logic identical to the id-only model.
@@ -109,14 +112,22 @@ export class Inventory<
   constructor(opts: InventoryOptions<TId, TData>) {
     if (
       opts.capacity !== undefined &&
-      (!Number.isInteger(opts.capacity) || opts.capacity < 1)
+      (!Number.isInteger(opts.capacity) ||
+        opts.capacity < 1 ||
+        opts.capacity > MAX_SLOT_COUNT)
     ) {
-      throw new Error(`capacity must be an integer ≥ 1 (got ${opts.capacity})`);
+      throw new Error(
+        `Inventory.constructor: capacity must be an integer from 1 to ${MAX_SLOT_COUNT}, got ${opts.capacity}`,
+      );
     }
     this.catalog = opts.catalog;
     this.capacity = opts.capacity;
     this.autoCompact = opts.autoCompact ?? false;
     this.defaultMaxStack = opts.defaultMaxStack ?? 1;
+    assertPositiveInt(
+      this.defaultMaxStack,
+      "Inventory.constructor: defaultMaxStack",
+    );
     this.acceptsFn = opts.accepts;
     this.constraints = opts.constraints ?? [];
     this.actions = opts.actions ?? [];
@@ -265,6 +276,7 @@ export class Inventory<
     quantity = 1,
     opts: { readonly data?: TData[K] } = {},
   ): AddResult {
+    this.assertWritable("add");
     assertPositiveInt(quantity, "quantity");
     const def = this.catalog.get(itemId);
 
@@ -385,15 +397,15 @@ export class Inventory<
     const reason: RejectReason | undefined =
       take < amount ? "stack-cap" : undefined;
 
-    const existing = this.firstSlot(itemId);
-    if (existing !== undefined) {
-      const s = this._slots[existing]!;
+    const existing = this.find(itemId);
+    if (existing) {
+      const { slot, stack } = existing;
       // The lone stack carries data — a dataless add mustn't fold into it:
       // mixing anonymous units into a payload stack is exactly the merge the
       // "data stacks never merge" invariant forbids.
-      if (s.data) return { added: 0, slots: [], reason: "stack-cap" };
-      this._slots[existing] = { ...s, quantity: s.quantity + take };
-      return { added: take, slots: [existing], ...(reason ? { reason } : {}) };
+      if (stack.data) return { added: 0, slots: [], reason: "stack-cap" };
+      this._slots[slot] = { ...stack, quantity: stack.quantity + take };
+      return { added: take, slots: [slot], ...(reason ? { reason } : {}) };
     }
     const slot = this.openSlot();
     if (slot === undefined) return { added: 0, slots: [], reason: "capacity" };
@@ -446,6 +458,7 @@ export class Inventory<
     quantity = 1,
     where?: StackPredicate<TId, TData>,
   ): RemoveResult<TId, TData> {
+    this.assertWritable("remove");
     if (typeof target !== "string") return this.removeRef(target);
     assertPositiveInt(quantity, "quantity");
     const itemId = target;
@@ -502,6 +515,7 @@ export class Inventory<
 
   /** Remove `quantity` units (default: the whole stack) from one slot. */
   removeAt(slot: number, quantity?: number): RemoveResult<TId, TData> {
+    this.assertWritable("removeAt");
     const s = this._slots[slot];
     if (!s) return { removed: 0, stacks: [] };
     if (quantity !== undefined) assertPositiveInt(quantity, "quantity");
@@ -528,8 +542,9 @@ export class Inventory<
    * capacity/constraint checks, no `itemAdded`/`itemRemoved` — just `changed`).
    */
   setSlot(slot: number, stack: ItemStack<TId, TData> | null): void {
-    if (slot < 0 || (this.capacity !== undefined && slot >= this.capacity)) {
-      throw new Error(`slot ${slot} out of range`);
+    this.assertWritable("setSlot");
+    if (!this.validSlot(slot)) {
+      throw new Error(`Inventory.setSlot: slot ${slot} out of range`);
     }
     if (stack) {
       this.catalog.get(stack.itemId); // throws on an unknown id
@@ -543,6 +558,7 @@ export class Inventory<
   /** Remove every stack. Emits a single `changed` (no per-item events — it's
    *  a bulk reset, not gameplay removal). */
   clear(): void {
+    this.assertWritable("clear");
     const affected = this.allIndices();
     if (this.capacity !== undefined) this._slots.fill(null);
     else this._slots.length = 0;
@@ -556,16 +572,14 @@ export class Inventory<
    * dataless item → merge up to `maxStack` (leftover stays at `from`); onto
    * anything else (or a full same-item stack) → swap. Never auto-compacts —
    * this IS the player arranging things. `reason` on failure is `"empty"` (no
-   * source stack), `"same-slot"`, or `"out-of-range"` (bounded inventory,
-   * target ≥ `capacity`).
+   * source stack), `"same-slot"`, or `"out-of-range"` (invalid target index).
    */
   move(from: number, to: number): MoveResult {
+    this.assertWritable("move");
     const src = this._slots[from];
     if (!src) return { ok: false, reason: "empty" };
     if (from === to) return { ok: false, reason: "same-slot" };
-    if (to < 0) return { ok: false, reason: "out-of-range" };
-    if (this.capacity !== undefined && to >= this.capacity)
-      return { ok: false, reason: "out-of-range" };
+    if (!this.validSlot(to)) return { ok: false, reason: "out-of-range" };
     this.growTo(to);
     const dst = this._slots[to];
 
@@ -604,20 +618,23 @@ export class Inventory<
    * first empty slot). `quantity` must leave at least one unit behind (use
    * {@link move} to relocate a whole stack) and the target must be empty.
    * `reason` on failure is `"empty"` (no source stack), `"indivisible"`
-   * (`quantity` would take the whole stack or more), `"capacity"` (no empty
+   * (single stacking or no units would remain), `"capacity"` (no empty
    * slot for an auto target), `"out-of-range"`, `"same-slot"`, or `"occupied"`.
    */
   split(from: number, quantity: number, to?: number): SplitResult {
+    this.assertWritable("split");
     assertPositiveInt(quantity, "quantity");
     const src = this._slots[from];
     if (!src) return { ok: false, reason: "empty" };
-    if (quantity >= src.quantity) return { ok: false, reason: "indivisible" };
+    if (
+      quantity >= src.quantity ||
+      this.catalog.get(src.itemId).stacking === "single"
+    )
+      return { ok: false, reason: "indivisible" };
     const target = to ?? this.openSlot();
     if (target === undefined) return { ok: false, reason: "capacity" };
-    if (target < 0) return { ok: false, reason: "out-of-range" };
+    if (!this.validSlot(target)) return { ok: false, reason: "out-of-range" };
     if (target === from) return { ok: false, reason: "same-slot" };
-    if (this.capacity !== undefined && target >= this.capacity)
-      return { ok: false, reason: "out-of-range" };
     this.growTo(target);
     if (this._slots[target] !== null && this._slots[target] !== undefined)
       return { ok: false, reason: "occupied" };
@@ -630,6 +647,7 @@ export class Inventory<
 
   /** Close the gaps, preserving stack order. A no-op emits nothing. */
   compact(): void {
+    this.assertWritable("compact");
     const affected = this.repackAndDiff();
     if (affected.length > 0) this.emitChanged(affected);
   }
@@ -665,6 +683,7 @@ export class Inventory<
     comparator: StackComparator<TId, TData> = byCatalogOrder,
     opts: { readonly consolidate?: boolean } = {},
   ): void {
+    this.assertWritable("sort");
     const affected = this.allIndices();
     let entries = this.sortEntries();
     if (opts.consolidate ?? true) entries = this.consolidate(entries);
@@ -694,35 +713,31 @@ export class Inventory<
    *  chunks (first-appearance order preserved; data stacks pass through). */
   private consolidate(entries: SortEntry<TId>[]): SortEntry<TId>[] {
     const out: SortEntry<TId>[] = [];
-    const totals = new Map<
-      TId,
-      { def: SortEntry<TId>["def"]; order: number; total: number }
-    >();
-    for (const e of entries) {
-      if (e.stack.data || (e.def.stacking ?? "multi") === "single") {
-        out.push(e);
+    // Build fresh stacks, filling at most one partial stack per item.
+    // Adding all quantities first could round the total beyond a safe integer.
+    const partials = new Map<TId, { itemId: TId; quantity: number }>();
+    for (const entry of entries) {
+      const { itemId, data, quantity } = entry.stack;
+      const limit = entry.def.maxStack ?? this.defaultMaxStack;
+      // restore and setSlot preserve oversized stacks. Splitting one into
+      // smaller stacks here could require more slots than the bag has.
+      if (data || entry.def.stacking === "single" || quantity > limit) {
+        out.push(entry);
         continue;
       }
-      const agg = totals.get(e.stack.itemId);
-      if (agg) agg.total += e.stack.quantity;
-      else
-        totals.set(e.stack.itemId, {
-          def: e.def,
-          order: e.order,
-          total: e.stack.quantity,
-        });
-    }
-    for (const [itemId, agg] of totals) {
-      const maxStack = agg.def.maxStack ?? this.defaultMaxStack;
-      let left = agg.total;
-      while (left > 0) {
-        const q = Math.min(left, maxStack);
-        out.push({
-          stack: { itemId, quantity: q },
-          def: agg.def,
-          order: agg.order,
-        });
-        left -= q;
+
+      let remaining = quantity;
+      const partial = partials.get(itemId);
+      if (partial) {
+        const take = Math.min(remaining, limit - partial.quantity);
+        partial.quantity += take;
+        remaining -= take;
+        if (partial.quantity === limit) partials.delete(itemId);
+      }
+      if (remaining > 0) {
+        const stack = { itemId, quantity: remaining };
+        out.push({ ...entry, stack });
+        if (remaining < limit) partials.set(itemId, stack);
       }
     }
     return out;
@@ -755,6 +770,7 @@ export class Inventory<
     quantity = 1,
     where?: StackPredicate<TId, TData>,
   ): TransferResult {
+    this.assertWritable("transfer");
     if (target === (this as Inventory<TId, TData>))
       return { transferred: 0, rejected: 0 };
     if (typeof itemIdOrRef !== "string") {
@@ -820,6 +836,7 @@ export class Inventory<
     slot: number,
     quantity?: number,
   ): TransferResult {
+    this.assertWritable("transferSlot");
     const s = this._slots[slot];
     if (!s || target === (this as Inventory<TId, TData>))
       return { transferred: 0, rejected: 0 };
@@ -863,23 +880,35 @@ export class Inventory<
   /**
    * Invoke an action on the stack at `slot`. Emits the `"action"` event (the
    * game applies the consequence there), then removes one unit if the action
-   * `consumes`. `reason` on failure is `"empty"` (the slot holds nothing) or
+   * `consumes`. The inventory is read-only during a consuming event.
+   * `reason` on failure is `"empty"` (the slot holds nothing) or
    * `"no-action"` (the slot is occupied but the action isn't currently offered
    * for it).
    */
   invokeAction(actionId: string, slot: number): ActionResult {
+    this.assertWritable("invokeAction");
     const stack = this._slots[slot];
     if (!stack) return { ok: false, reason: "empty" };
-    const action = this.getActions(slot).find((a) => a.id === actionId);
-    if (!action) return { ok: false, reason: "no-action" };
-    this.emitter.emit("action", {
-      actionId,
-      slot,
-      itemId: stack.itemId,
-      quantity: stack.quantity,
-      consumes: action.consumes ?? false,
-    });
-    if (action.consumes) this.removeAt(slot, 1);
+    // Keep the selected stack in place while checking availability and
+    // notifying listeners. A sort can merge stacks and erase their identity.
+    this.pendingAction = actionId;
+    let consumes: boolean;
+    try {
+      const action = this.getActions(slot).find((a) => a.id === actionId);
+      if (!action) return { ok: false, reason: "no-action" };
+      consumes = action.consumes ?? false;
+      if (!consumes) this.pendingAction = undefined;
+      this.emitter.emit("action", {
+        actionId,
+        slot,
+        itemId: stack.itemId,
+        quantity: stack.quantity,
+        consumes,
+      });
+    } finally {
+      this.pendingAction = undefined;
+    }
+    if (consumes) this.removeAt(slot, 1);
     return { ok: true };
   }
 
@@ -915,6 +944,7 @@ export class Inventory<
   restore(snapshot: InventorySnapshot): {
     readonly dropped: readonly ItemStackSnapshot[];
   } {
+    this.assertWritable("restore");
     const dropped: ItemStackSnapshot[] = [];
     const contentValid = (entry: ItemStackSnapshot): boolean =>
       this.catalog.has(entry.itemId) &&
@@ -975,6 +1005,21 @@ export class Inventory<
   }
 
   // -------------------------------------------------------------- internals
+
+  private assertWritable(method: string): void {
+    if (this.pendingAction !== undefined)
+      throw new Error(
+        `Inventory.${method}: cannot change this inventory during action '${this.pendingAction}'. Wait until invokeAction returns.`,
+      );
+  }
+
+  private validSlot(slot: number): boolean {
+    return (
+      Number.isInteger(slot) &&
+      slot >= 0 &&
+      slot < (this.capacity ?? MAX_SLOT_COUNT)
+    );
+  }
 
   /** Ensure index `slot` exists in an unbounded array (fill gaps with null). */
   private growTo(slot: number): void {

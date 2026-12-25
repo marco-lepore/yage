@@ -69,6 +69,15 @@ describe("add — multi stacking", () => {
     expect(inv.slots[0]).toEqual({ itemId: "sword", quantity: 7 });
   });
 
+  it.each([0, -1, 0.5, NaN, Infinity])(
+    "rejects defaultMaxStack = %s at construction",
+    (defaultMaxStack) => {
+      expect(() => make({ defaultMaxStack })).toThrow(
+        /defaultMaxStack.*positive integer/,
+      );
+    },
+  );
+
   it("grows an unbounded inventory instead of rejecting", () => {
     const inv = make();
     const res = inv.add("potion", 23);
@@ -453,6 +462,32 @@ describe("move / split", () => {
     expect(inv.move(1, 0)).toEqual({ ok: false, reason: "empty" }); // empty source
   });
 
+  it.each([-1, 0.5, NaN, Infinity, 2 ** 32 - 1])(
+    "rejects invalid destination %s before changing slots",
+    (to) => {
+      for (const inv of [make(), make({ capacity: 2 })]) {
+        inv.add("potion", 3);
+        const before = inv.snapshot();
+        const changed = vi.fn();
+        inv.on("changed", changed);
+        const refused = { ok: false, reason: "out-of-range" };
+        expect(inv.move(0, to)).toEqual(refused);
+        expect(inv.split(0, 1, to)).toEqual(refused);
+        expect(() => inv.setSlot(to, null)).toThrow(/out of range/);
+        expect(inv.snapshot()).toEqual(before);
+        expect(changed).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("refuses to split a single-stack item even with free slots", () => {
+    const inv = make({ capacity: 2 });
+    inv.add("arrows", 30);
+    expect(inv.split(0, 12)).toEqual({ ok: false, reason: "indivisible" });
+    expect(inv.split(0, 12, 1)).toEqual({ ok: false, reason: "indivisible" });
+    expect(inv.slots).toEqual([{ itemId: "arrows", quantity: 30 }, null]);
+  });
+
   it("grows an unbounded inventory to reach the target slot", () => {
     const inv = make();
     inv.add("potion");
@@ -502,6 +537,38 @@ describe("sort", () => {
       { itemId: "gem", quantity: 4 },
       { itemId: "sword", quantity: 1 },
       null,
+    ]);
+  });
+
+  it("preserves oversized restored stacks when sorting a full bag", () => {
+    const inv = make({ capacity: 2 });
+    const sword = { itemId: "sword", quantity: 1, data: { durability: 12 } };
+    const potions = { itemId: "potion", quantity: 10 };
+    inv.restore({ slots: [sword, potions] });
+    inv.sort();
+    expect(inv.slots).toEqual([potions, sword]);
+    const restored = make({ capacity: 2 });
+    expect(restored.restore(inv.snapshot()).dropped).toEqual([]);
+    expect(restored.slots).toEqual(inv.slots);
+  });
+
+  it("consolidates partial stacks alongside an oversized stack", () => {
+    const inv = make();
+    for (const [slot, quantity] of [2, 10, 1].entries())
+      inv.setSlot(slot, { itemId: "potion", quantity });
+    inv.sort(byQuantity);
+    expect(inv.slots.map((stack) => stack?.quantity)).toEqual([10, 3]);
+  });
+
+  it("keeps exact per-stack quantities even when the total exceeds safe integer precision", () => {
+    const limit = Number.MAX_SAFE_INTEGER - 2;
+    const inv = make({ capacity: 3, defaultMaxStack: limit });
+    for (let i = 0; i < 3; i++) inv.add("sword", limit);
+    inv.sort();
+    expect(inv.slots.map((stack) => stack?.quantity)).toEqual([
+      limit,
+      limit,
+      limit,
     ]);
   });
 
@@ -678,6 +745,82 @@ describe("actions", () => {
       },
     ]);
     expect(inv.count("potion")).toBe(2);
+  });
+
+  it("does not consume another item if a listener tries to reorder the bag", () => {
+    const inv = make({ actions: [use] });
+    inv.add("sword");
+    inv.add("potion");
+    const before = inv.snapshot();
+    const off = inv.on("action", () => inv.sort());
+    expect(() => inv.invokeAction("use", 1)).toThrow(/Inventory.sort.*use/);
+    expect(inv.snapshot()).toEqual(before);
+    off();
+    expect(inv.invokeAction("use", 1)).toEqual({ ok: true });
+    expect(inv.count("sword")).toBe(1);
+    expect(inv.count("potion")).toBe(0);
+  });
+
+  it("blocks writes to the bag until a consuming event finishes", () => {
+    const inv = make({ actions: [use], autoCompact: true });
+    const chest = make();
+    inv.add("potion", 2, { data: { strength: 8 } });
+    chest.add("gem");
+    inv.on("action", () => {
+      const writes = [
+        () => inv.add("potion"),
+        () => inv.remove("potion"),
+        () => inv.removeAt(0),
+        () => inv.setSlot(0, { itemId: "sword", quantity: 1 }),
+        () => inv.clear(),
+        () => inv.move(0, 1),
+        () => inv.split(0, 1),
+        () => inv.compact(),
+        () => inv.sort(),
+        () => inv.restore(chest.snapshot()),
+        () => inv.transfer(chest, "potion"),
+        () => inv.transferSlot(chest, 0),
+        () => chest.transfer(inv, "gem"),
+        () => inv.invokeAction("use", 0),
+      ];
+      for (const write of writes) expect(write).toThrow(/during.*use/);
+      expect(inv.get(0)?.quantity).toBe(2);
+      chest.add("sword");
+    });
+    inv.invokeAction("use", 0);
+    expect(inv.slots).toEqual([
+      { itemId: "potion", quantity: 1, data: { strength: 8 } },
+    ]);
+    expect(chest.count("potion")).toBe(0);
+    expect(chest.count("gem")).toBe(1);
+    expect(chest.count("sword")).toBe(1);
+  });
+
+  it("protects the chosen slot while checking action availability", () => {
+    const inv = make({
+      actions: [
+        {
+          ...use,
+          available: () => {
+            inv.clear();
+            return true;
+          },
+        },
+      ],
+    });
+    inv.add("potion");
+    expect(() => inv.invokeAction("use", 0)).toThrow(/Inventory.clear.*use/);
+    expect(inv.count("potion")).toBe(1);
+    inv.clear();
+    expect(inv.used).toBe(0);
+  });
+
+  it("allows non-consuming actions to change the inventory", () => {
+    const inv = make({ actions: [drop] });
+    inv.add("sword");
+    inv.on("action", ({ slot }) => inv.removeAt(slot));
+    expect(inv.invokeAction("drop", 0)).toEqual({ ok: true });
+    expect(inv.used).toBe(0);
   });
 
   it("refuses actions that aren't currently offered, and empty slots", () => {
