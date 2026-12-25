@@ -701,6 +701,21 @@ describe("Engine", () => {
       expect("__yage__" in globalThis).toBe(false);
     });
 
+    it("leaves a newer engine's debug API in place on destroy", async () => {
+      const first = new Engine({ debug: true });
+      const second = new Engine({ debug: true });
+      first.use(new InspectorPlugin());
+      second.use(new InspectorPlugin());
+      await first.start();
+      await second.start();
+      const host = globalThis as Record<string, unknown>;
+      const published = host["__yage__"];
+      first.destroy();
+      expect(host["__yage__"]).toBe(published);
+      second.destroy();
+      expect("__yage__" in host).toBe(false);
+    });
+
     it("does not expose __yage__ when debug is false", async () => {
       const engine = new Engine({ debug: false });
       await engine.start();
