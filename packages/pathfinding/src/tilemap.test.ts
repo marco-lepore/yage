@@ -1,37 +1,47 @@
 import { Vec2 } from "@yagejs/core";
-import type { TilemapColliderConfig, TilemapData } from "@yagejs/tilemap";
+import type {
+  TileLayerData,
+  TilemapColliderConfig,
+  TilemapData,
+} from "@yagejs/tilemap";
 import { describe, expect, it } from "vitest";
 import type { GridGraph } from "./GridGraph.js";
 import { gridFromColliders, gridFromTilemap } from "./tilemap.js";
 
-/** 4x3 map with a "collision" layer: two wall tiles (gid 1) in the middle of row 1. */
-function buildTilemap(overrides: Partial<TilemapData> = {}): TilemapData {
+function buildData(overrides: Partial<TilemapData> = {}): TilemapData {
   return {
-    width: 4,
+    width: 3,
     height: 3,
     tileWidth: 10,
     tileHeight: 10,
+    tileLayers: [],
+    objectLayers: [],
     tilesets: [],
     diagnostics: [],
-    tileLayers: [
-      {
-        name: "collision",
-        width: 4,
-        height: 3,
-        visible: true,
-        offsetX: 0,
-        offsetY: 0,
-        // prettier-ignore
-        data: [
-          0, 0, 0, 0,
-          0, 1, 1, 0,
-          0, 0, 0, 0,
-        ],
-      },
-    ],
-    objectLayers: [],
     ...overrides,
   };
+}
+
+function tileLayer(overrides: Partial<TileLayerData> = {}): TileLayerData {
+  return {
+    name: "collision",
+    width: 4,
+    height: 3,
+    visible: true,
+    offsetX: 0,
+    offsetY: 0,
+    // prettier-ignore
+    data: [
+      0, 0, 0, 0,
+      0, 1, 1, 0,
+      0, 0, 0, 0,
+    ],
+    ...overrides,
+  };
+}
+
+function buildTilemap(tileLayers = [tileLayer()]): TilemapData {
+  return buildData({ width: 4, tileLayers });
 }
 
 describe("gridFromTilemap", () => {
@@ -39,27 +49,26 @@ describe("gridFromTilemap", () => {
     const grid = gridFromTilemap(buildTilemap(), { layers: ["collision"] });
 
     const clearRow = grid.findPath({ x: 5, y: 5 }, { x: 35, y: 5 }); // row 0, no walls
-    expect(clearRow).not.toBeNull();
-    expect(clearRow!.cells.every((c) => c.row === 0)).toBe(true);
+    expect(clearRow?.cells.every((c) => c.row === 0)).toBe(true);
 
     const blockedRow = grid.findPath({ x: 5, y: 15 }, { x: 35, y: 15 }); // row 1, walls at col 1/2
-    expect(blockedRow).not.toBeNull();
-    expect(blockedRow!.cells.some((c) => c.row !== 1)).toBe(true); // must detour off row 1
+    expect(blockedRow?.cells.some((c) => c.row !== 1)).toBe(true); // must detour off row 1
   });
 
   it("reads walls and costs using each layer's dimensions", () => {
-    const data = buildTilemap({ width: 3, height: 2 });
-    const layer = data.tileLayers[0]!;
-    data.tileLayers = [
-      { ...layer, width: 2, height: 2, data: [0, 0, 1, 0] },
-      {
-        ...layer,
-        name: "mud",
-        width: 4,
-        height: 2,
-        data: [0, 0, 0, 2, 0, 2, 0, 0],
-      },
-    ];
+    const data = buildData({
+      width: 3,
+      height: 2,
+      tileLayers: [
+        tileLayer({ width: 2, height: 2, data: [0, 0, 1, 0] }),
+        tileLayer({
+          name: "mud",
+          width: 4,
+          height: 2,
+          data: [0, 0, 0, 2, 0, 2, 0, 0],
+        }),
+      ],
+    });
     const costs: number[][] = [];
     const grid = gridFromTilemap(data, {
       layers: ["collision", "mud"],
@@ -76,44 +85,23 @@ describe("gridFromTilemap", () => {
   });
 
   it("restricts blocking to the named layers", () => {
-    const data = buildTilemap({
-      tileLayers: [
-        {
-          name: "collision",
-          width: 4,
-          height: 3,
-          visible: true,
-          offsetX: 0,
-          offsetY: 0,
-          // prettier-ignore
-          data: [
-            0, 0, 0, 0,
-            0, 1, 1, 0,
-            0, 0, 0, 0,
-          ],
-        },
-        {
-          name: "decoration",
-          width: 4,
-          height: 3,
-          visible: true,
-          offsetX: 0,
-          offsetY: 0,
-          // prettier-ignore
-          data: [
-            0, 0, 0, 0,
-            0, 0, 0, 0,
-            1, 1, 1, 1,
-          ],
-        },
-      ],
-    });
+    const data = buildTilemap([
+      tileLayer(),
+      tileLayer({
+        name: "decoration",
+        // prettier-ignore
+        data: [
+          0, 0, 0, 0,
+          0, 0, 0, 0,
+          1, 1, 1, 1,
+        ],
+      }),
+    ]);
     const grid = gridFromTilemap(data, { layers: ["collision"] });
 
     // decoration's row-2 wall is ignored because only "collision" was read.
     const path = grid.findPath({ x: 5, y: 25 }, { x: 35, y: 25 });
-    expect(path).not.toBeNull();
-    expect(path!.cells.every((c) => c.row === 2)).toBe(true);
+    expect(path?.cells.every((c) => c.row === 2)).toBe(true);
   });
 
   it("honors a custom blocked predicate", () => {
@@ -122,7 +110,7 @@ describe("gridFromTilemap", () => {
       blocked: () => false,
     });
     const path = grid.findPath({ x: 5, y: 15 }, { x: 35, y: 15 });
-    expect(path!.cells.every((c) => c.row === 1)).toBe(true); // straight through despite gid 1s
+    expect(path?.cells.every((c) => c.row === 1)).toBe(true); // straight through despite gid 1s
   });
 
   it("honors a custom cost function", () => {
@@ -132,7 +120,7 @@ describe("gridFromTilemap", () => {
       cost: (gid) => (gid === 1 ? 10 : 1),
     });
     const path = grid.findPath({ x: 5, y: 15 }, { x: 35, y: 15 });
-    expect(path!.cells.some((c) => c.row !== 1)).toBe(true); // detours around the costly gid-1 cells
+    expect(path?.cells.some((c) => c.row !== 1)).toBe(true); // detours around the costly gid-1 cells
   });
 
   it("threads origin into worldToCell/cellToWorld", () => {
@@ -146,8 +134,7 @@ describe("gridFromTilemap", () => {
   it("builds and routes around a wall end-to-end", () => {
     const grid = gridFromTilemap(buildTilemap(), { layers: ["collision"] });
     const path = grid.findPath({ x: 5, y: 25 }, { x: 35, y: 25 }); // row 2, clear
-    expect(path).not.toBeNull();
-    expect(path!.cells.every((c) => c.row === 2)).toBe(true);
+    expect(path?.cells.every((c) => c.row === 2)).toBe(true);
 
     const intoWall = grid.findPath({ x: 5, y: 5 }, { x: 15, y: 15 }); // goal cell (1,1) is a wall
     expect(intoWall).toBeNull();
@@ -155,9 +142,10 @@ describe("gridFromTilemap", () => {
 
   it("masks Tiled flip flags off gids before the blocked/cost callbacks", () => {
     const FLIP_H = 0x80000000;
-    const map = buildTilemap();
+    const layer = tileLayer();
     // Replace the wall at (1,1) with a horizontally-flipped instance of gid 1.
-    map.tileLayers[0]!.data[5] = (FLIP_H | 1) >>> 0;
+    layer.data[5] = (FLIP_H | 1) >>> 0;
+    const map = buildTilemap([layer]);
 
     const seen: number[] = [];
     const grid = gridFromTilemap(map, {
@@ -170,7 +158,7 @@ describe("gridFromTilemap", () => {
 
     expect(seen).not.toContain((FLIP_H | 1) >>> 0); // callbacks get base ids only
     const blockedRow = grid.findPath({ x: 5, y: 15 }, { x: 35, y: 15 });
-    expect(blockedRow!.cells.some((c) => c.row !== 1)).toBe(true); // flipped wall still blocks
+    expect(blockedRow?.cells.some((c) => c.row !== 1)).toBe(true); // flipped wall still blocks
   });
 
   it("throws when a layers filter matches no tile layer", () => {
@@ -232,21 +220,6 @@ describe("gridFromTilemap", () => {
     ).toThrow(/cost must return a finite number, got Infinity/);
   });
 });
-
-/** Bare grid dimensions — `gridFromColliders` never reads tileLayers/objectLayers. */
-function buildData(overrides: Partial<TilemapData> = {}): TilemapData {
-  return {
-    width: 3,
-    height: 3,
-    tileWidth: 10,
-    tileHeight: 10,
-    tileLayers: [],
-    objectLayers: [],
-    tilesets: [],
-    diagnostics: [],
-    ...overrides,
-  };
-}
 
 /**
  * Whether `(col, row)` is walkable, probed through an orthogonal neighbor
@@ -586,8 +559,7 @@ describe("gridFromColliders", () => {
     });
 
     const path = grid.findPath({ x: 5, y: 5 }, { x: 35, y: 25 }); // (0,0) -> (3,2)
-    expect(path).not.toBeNull();
-    expect(path!.cells.some((c) => c.col === 3 && c.row === 1)).toBe(true); // through the gap
-    expect(path!.cells.some((c) => c.row === 1 && c.col < 3)).toBe(false); // never the wall
+    expect(path?.cells.some((c) => c.col === 3 && c.row === 1)).toBe(true); // through the gap
+    expect(path?.cells.some((c) => c.row === 1 && c.col < 3)).toBe(false); // never the wall
   });
 });

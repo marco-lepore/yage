@@ -136,7 +136,7 @@ describe("scene debug targets", () => {
 
   it("skips hidden scenes before reading vector providers and defaults to the top visible camera", async () => {
     const { engine, api, registry, bottom } = await setup();
-    bottom.tryResolveScoped(SceneRenderTreeKey)!.root.visible = false;
+    bottom.use(SceneRenderTreeKey).root.visible = false;
     api.prepareFrame();
     const entity = bottom.spawn("hidden");
     entity.add(new Transform());

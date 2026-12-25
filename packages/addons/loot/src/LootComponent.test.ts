@@ -23,7 +23,7 @@ const model = () =>
 describe("LootComponent", () => {
   it("uses scene randomness and emits after publishing the completed result", () => {
     const { entity, scene } = createMockEntity();
-    const float = vi.spyOn(scene.tryResolveScoped(RandomKey)!, "float");
+    const float = vi.spyOn(scene.use(RandomKey), "float");
     const loot = entity.add(new LootComponent({ model: model() }));
     const listener = vi.fn(() =>
       expect(loot.lastRoll?.rewards[0]?.item).toBe("coin"),
