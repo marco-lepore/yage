@@ -1325,13 +1325,16 @@ describe("values with a shape", () => {
     const schema = defineParams({
       waves: param.array(param.object({ delays: param.array(item) })),
       scores: param.array(item, { default: [2] }),
+      prices: param.array(item, { default: [-2] }),
     });
     expect(schemaDefaultProblems(schema)).toEqual([
       {
         path: ["waves", "0", "delays", "0"],
-        message: "default must be at least 0",
+        message: "item default must be at least 0",
       },
-      { path: ["scores", "0"], message: "default must be at least 0" },
+      { path: ["scores", "0"], message: "item default must be at least 0" },
+      { path: ["prices", "0"], message: "default must be at least 0" },
+      { path: ["prices", "0"], message: "item default must be at least 0" },
     ]);
   });
 

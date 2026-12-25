@@ -68,7 +68,7 @@ export function schemaDefaultProblems(
     }
     // Object defaults already include their members. An array's default
     // need not contain the value used to insert a new item.
-    const defaults = [{ kind, path: [name] }];
+    const defaults = [{ kind, path: [name], label: "default" }];
     let builtIn = true;
     for (const node of nodes) {
       const path = [name, ...node.path];
@@ -78,7 +78,11 @@ export function schemaDefaultProblems(
         continue;
       }
       if (node.kind.item !== undefined) {
-        defaults.push({ kind: node.kind.item, path: [...path, "0"] });
+        defaults.push({
+          kind: node.kind.item,
+          path: [...path, "0"],
+          label: "item default",
+        });
       }
       if (node.kind.frames !== undefined) {
         for (const message of frameProblems(node.kind.frames)) {
@@ -113,11 +117,11 @@ export function schemaDefaultProblems(
     // a default calls each member kind's own `validate`, so a lookalike is
     // reported above rather than run.
     if (!builtIn) continue;
-    for (const { kind: field, path } of defaults) {
+    for (const { kind: field, path, label } of defaults) {
       for (const problem of field.validate(field.defaultValue)) {
         errors.push({
           path: [...path, ...problem.path],
-          message: `default ${problem.message}`,
+          message: `${label} ${problem.message}`,
         });
       }
     }
