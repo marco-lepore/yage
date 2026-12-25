@@ -26,12 +26,13 @@ runs in the page and talks to the app through Capacitor's official plugins.
 
 ## Install
 
-Mobile builds require Node.js 22.12.0 or later.
+Mobile builds require Node.js 22.12.0 or later. The Capacitor CLI uses
+TypeScript to load the project's `capacitor.config.ts`.
 
 ```sh
 npm install @yagejs/host-capacitor @yagejs/save
 npm install @capacitor/core @capacitor/app @capacitor/filesystem @capacitor/screen-orientation @capacitor/ios @capacitor/android
-npm install -D @capacitor/cli @yagejs-tools/pack
+npm install -D @capacitor/cli @yagejs-tools/pack typescript
 ```
 
 Keep the Capacitor runtime, plugins and platforms in the game's own `dependencies`.
