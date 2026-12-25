@@ -28,6 +28,8 @@ import type {
 
 /** Action-map codes for the three primary mouse buttons, indexed by button. */
 const MOUSE_BUTTON_CODES = ["MouseLeft", "MouseMiddle", "MouseRight"] as const;
+// PointerEvent.buttons lists right before middle, unlike PointerEvent.button.
+const MOUSE_BUTTON_MASKS = [1, 4, 2] as const;
 
 /**
  * What ended a hold: the player letting go, or the engine dropping held state
@@ -86,6 +88,7 @@ type BufferedInputEvent =
   | { kind: "keyUp"; code: string }
   | { kind: "pointerDown"; info: PointerEventInfo; generation: number }
   | { kind: "pointerUp"; info: PointerEventInfo; generation: number }
+  | { kind: "pointerMove"; info: PointerEventInfo; generation: number }
   | {
       kind: "pointerCancel";
       id: number;
@@ -2772,10 +2775,34 @@ export class InputManager {
     this.inputQueue.push({ kind: "keyUp", code });
   }
 
-  /** @internal Apply pointer movement immediately for live cursor tracking. */
-  _enqueuePointerMove(info: PointerEventInfo): void {
+  /** @internal Apply live movement unless an earlier edge still awaits the poll. */
+  _enqueuePointerMove(info: PointerEventInfo, buttons?: number): void {
     const state = this.queuedPointerState(info);
-    this.drainPointerMove(info, state.generation);
+    // Only the first press and last release get DOM pointerdown/up events.
+    // Intermediate changes arrive on pointermove. Window also sees drags
+    // started outside the target, so only extend a gesture we already own.
+    const mask = MOUSE_BUTTON_MASKS[info.button];
+    if (
+      info.type === "mouse" &&
+      state.buttons.size > 0 &&
+      buttons !== undefined &&
+      mask !== undefined
+    ) {
+      const down = (buttons & mask) !== 0;
+      if (down && !state.buttons.has(info.button))
+        this._enqueuePointerDown(info);
+      else if (!down) this._enqueuePointerUp(info);
+    }
+
+    if (this.inputQueue.length === 0) {
+      this.drainPointerMove(info, state.generation);
+    } else {
+      this.inputQueue.push({
+        kind: "pointerMove",
+        info,
+        generation: state.generation,
+      });
+    }
   }
 
   /**
@@ -2872,6 +2899,9 @@ export class InputManager {
         case "keyUp":
           this._applyKeyUp(event.code);
           break;
+        case "pointerMove":
+          this.drainPointerMove(event.info, event.generation);
+          break;
         case "pointerDown":
           this.drainPointerDown(event.info, event.generation);
           break;
@@ -2902,7 +2932,12 @@ export class InputManager {
   }
 
   private drainPointerMove(info: PointerEventInfo, generation: number): void {
-    const pointer = this.upsertPointer(info, generation);
+    // Movement never starts a new press cycle. An earlier synthetic press
+    // can acquire its generation at drain time, after this move was queued.
+    const pointer = this.upsertPointer(
+      info,
+      this.pointers.get(info.id)?.generation ?? generation,
+    );
     pointer.screenPos = new Vec2(info.screenX, info.screenY);
     this.notifyPointerListeners(
       this.pointerMoveListeners,
