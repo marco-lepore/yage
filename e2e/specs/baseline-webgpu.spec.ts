@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectBackend, gpuLaunchOptions } from "./graphics-backend.js";
 import {
   openBaseline,
   read,
@@ -6,26 +7,7 @@ import {
   waitForSettled,
 } from "./baseline-probe.js";
 
-/**
- * The baseline fixture through the WebGPU backend, which draws the lighting
- * renderer's WGSL rather than its GLSL.
- *
- * Chromium hands out a WebGPU adapter only when it is started with the
- * machine's own graphics processor, so this spec asks the page which backend
- * it got and skips where there is none, rather than measuring WebGL twice.
- * What one adapter on one machine reports is that machine's answer.
- */
-test.use({
-  launchOptions: {
-    args: [
-      "--enable-gpu",
-      "--ignore-gpu-blocklist",
-      // Chromium picks its own backend elsewhere; Metal is the one this flag
-      // names and it exists only on macOS.
-      ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
-    ],
-  },
-});
+test.use({ launchOptions: gpuLaunchOptions });
 
 test("the fixture draws every case on a WebGPU device", async ({ page }) => {
   await openBaseline(page, "?backend=webgpu");
@@ -35,10 +17,7 @@ test("the fixture draws every case on a WebGPU device", async ({ page }) => {
     string,
     unknown
   >;
-  test.skip(
-    graphics["backend"] !== "webgpu",
-    "Chromium started without a WebGPU adapter",
-  );
+  await expectBackend(page, "webgpu", graphics["backend"]);
 
   expect(reading.errors.callbackErrors).toEqual([]);
   expect(graphics["maxSamples"]).toBe(4);

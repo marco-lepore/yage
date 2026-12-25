@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { expectBackend, gpuLaunchOptions } from "./graphics-backend.js";
 import { gotoFixture } from "./helpers.js";
 
 async function openMaterials(page: Page, backend: string): Promise<void> {
@@ -6,6 +7,12 @@ async function openMaterials(page: Page, backend: string): Promise<void> {
   await page.waitForFunction(
     () => window.__yage__?.inspector.getExtension("materials") !== undefined,
   );
+  const actual = await page.evaluate(() =>
+    window
+      .__yage__!.inspector.getExtension<MaterialProbe>("materials")!
+      .backend(),
+  );
+  await expectBackend(page, backend, actual);
 }
 
 interface MaterialProbe {
@@ -57,26 +64,7 @@ interface MaterialProbe {
   plainUnlit(): void;
 }
 
-test.use({
-  launchOptions: {
-    args: [
-      "--enable-gpu",
-      "--ignore-gpu-blocklist",
-      ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
-      ...(process.platform === "linux" && process.env["CI"]
-        ? [
-            "--enable-unsafe-webgpu",
-            "--use-webgpu-adapter=swiftshader",
-            "--use-angle=swiftshader",
-            "--enable-unsafe-swiftshader",
-            // Linux needs Vulkan-backed shared images for WebGPU canvases.
-            "--enable-features=Vulkan",
-            "--use-vulkan=swiftshader",
-          ]
-        : []),
-    ],
-  },
-});
+test.use({ launchOptions: gpuLaunchOptions });
 
 for (const backend of ["webgl", "webgpu"]) {
   for (const shape of ["box", "circle"] as const) {
@@ -305,24 +293,11 @@ for (const backend of ["webgl", "webgpu"]) {
       if (message.type() === "error")
         errors.push(`${message.text()} ${JSON.stringify(message.location())}`);
     });
-    await openMaterials(page, backend).catch((error) => {
-      throw new Error(`${String(error)}\n${errors.join("\n")}`);
-    });
-    await page
-      .waitForFunction(
-        () =>
-          window.__yage__?.inspector.getExtension("materials") !== undefined,
-        undefined,
-        { timeout: 10000 },
-      )
-      .catch((error) => {
-        throw new Error(`${String(error)}\n${errors.join("\n")}`);
-      });
+    await openMaterials(page, backend);
     const result = await page.evaluate(() => {
       const inspector = window.__yage__!.inspector;
       const probe = inspector.getExtension<MaterialProbe>("materials")!;
       const first = {
-        backend: probe.backend(),
         sprites: probe.realSprites(),
         left: probe.pixel(48, 48),
         right: probe.pixel(128, 48),
@@ -341,7 +316,6 @@ for (const backend of ["webgl", "webgpu"]) {
       const emission = probe.pixel(40, 48);
       return { first, nextFrame, overlap, emission };
     });
-    expect(result.first.backend).toBe(backend);
     expect(errors).toEqual([]);
     expect(result.first.sprites).toEqual([true, true]);
     expect(result.first.left[0]).toBeGreaterThan(60);
@@ -370,13 +344,8 @@ for (const backend of ["webgl", "webgpu"]) {
       const clipped = sample();
       probe.textureMask(true);
       inspector.time.step();
-      return { backend: probe.backend(), before, clipped, inverse: sample() };
+      return { before, clipped, inverse: sample() };
     });
-    test.skip(
-      !process.env.CI && backend === "webgpu" && result.backend !== backend,
-      "WebGPU adapter unavailable",
-    );
-    expect(result.backend).toBe(backend);
     expect(result.before).toBeGreaterThan(60);
     expect(result.clipped).toBe(result.before);
     expect(result.inverse).toBeLessThan(3);
