@@ -3,10 +3,15 @@ import { Phase } from "./types.js";
 import type { EngineContext } from "./EngineContext.js";
 import type { Scene } from "./Scene.js";
 import type { SceneManager } from "./SceneManager.js";
+import type { QueryResult } from "./QueryCache.js";
 import type { Process, ProcessClock } from "./Process.js";
 import { tickProcessGuarded } from "./Process.js";
 import { ProcessComponent } from "./ProcessComponent.js";
-import { SceneManagerKey, ErrorBoundaryKey } from "./EngineContext.js";
+import {
+  SceneManagerKey,
+  ErrorBoundaryKey,
+  QueryCacheKey,
+} from "./EngineContext.js";
 import type { ErrorBoundary } from "./ErrorBoundary.js";
 import { SceneHookRegistryKey } from "./SceneHooks.js";
 import { SceneTimeKey } from "./SceneTime.js";
@@ -41,31 +46,33 @@ export class ProcessSystem extends System {
   timeScale = 1;
 
   private sceneManager!: SceneManager;
+  private processQuery: QueryResult | undefined;
   private errorBoundary: ErrorBoundary | undefined;
   private globalProcesses = new Set<Process>();
   private scenePools = new Map<Scene, Set<Process>>();
   private fixedGlobalProcesses = new Set<Process>();
   private fixedScenePools = new Map<Scene, Set<Process>>();
-  private _unregisterSceneHook: (() => void) | null = null;
+  private _unregister: (() => void) | undefined;
 
   override onRegister(context: EngineContext): void {
     this.sceneManager = context.resolve(SceneManagerKey);
     this.errorBoundary = context.tryResolve(ErrorBoundaryKey);
-    // Drop the scene's pool on exit so cancelled processes (e.g. effect
-    // fades torn down with the scene) don't keep the dead Scene key
-    // alive in the pool map. Hold onto the unregister callback so engine
-    // teardown releases the hook — without this, a re-created Engine
-    // sharing a SceneHookRegistry would accumulate dead callbacks.
-    const hooks = context.tryResolve(SceneHookRegistryKey);
-    this._unregisterSceneHook =
-      hooks?.register({
-        afterExit: (scene) => this.cancelForScene(scene),
-      }) ?? null;
+    const queries = context.tryResolve(QueryCacheKey);
+    this.processQuery = queries?.register([ProcessComponent]);
+    // Drop the scene's pool on exit so cancelled processes don't retain it.
+    const removeHook = context.tryResolve(SceneHookRegistryKey)?.register({
+      afterExit: (scene) => this.cancelForScene(scene),
+    });
+    this._unregister = () => {
+      removeHook?.();
+      if (this.processQuery) queries?.unregister(this.processQuery);
+      this.processQuery = undefined;
+    };
   }
 
   override onUnregister(): void {
-    this._unregisterSceneHook?.();
-    this._unregisterSceneHook = null;
+    this._unregister?.();
+    this._unregister = undefined;
     // Drain pools so cancelled processes don't keep Scene refs alive.
     for (const pool of [this.globalProcesses, this.fixedGlobalProcesses]) {
       for (const p of pool) {
@@ -142,15 +149,22 @@ export class ProcessSystem extends System {
   }
 
   update(dt: number): void {
+    this._tickClock(dt, "frame", this.sceneManager);
+  }
+
+  /** @internal Shared with ProcessFixedUpdateSystem. */
+  _tickClock(
+    dt: number,
+    clock: ProcessClock,
+    sceneManager: SceneManager,
+  ): void {
+    const fixed = clock === "fixed";
+    const global = fixed ? this.fixedGlobalProcesses : this.globalProcesses;
+    const pools = fixed ? this.fixedScenePools : this.scenePools;
     const globalScaledDt = dt * this.timeScale;
 
-    // Engine-global processes — global timeScale only, not scene-bound.
-    this._drainGlobalPool(this.globalProcesses, globalScaledDt);
-
-    // Per-scene work: entity ProcessComponents AND scene-scoped processes.
-    // Both share the same activeScenes gating + per-scene timeScale, so a
-    // layer-scope fade pauses with the scene exactly like an entity fade.
-    for (const scene of this.sceneManager.activeScenes) {
+    this._drainGlobalPool(global, globalScaledDt);
+    for (const scene of sceneManager.activeScenes) {
       // SceneTime folds active freeze/slow-mo requests into the scene scale.
       // The pool has no owning entity, so it runs at the full effective
       // scale; entity ProcessComponents get the per-entity value so request
@@ -161,8 +175,12 @@ export class ProcessSystem extends System {
       const effectiveDt =
         globalScaledDt * (time?.effectiveScale ?? scene.timeScale);
 
-      this._drainScenePool(this.scenePools, scene, effectiveDt);
+      this._drainScenePool(pools, scene, effectiveDt);
 
+      // Pool callbacks can attach the first ProcessComponent. Check afterwards,
+      // and keep live scene order even when components joined in a different order.
+      if (this.processQuery?.size === 0 && sceneManager === this.sceneManager)
+        continue;
       for (const entity of scene.getEntities()) {
         if (!entity.isActive) continue;
         const pc = entity.tryGet(ProcessComponent);
@@ -173,27 +191,9 @@ export class ProcessSystem extends System {
           globalScaledDt *
           (time?.effectiveScaleForUpdates(entity) ?? scene.timeScale) *
           entity.timeScale;
-        pc._tick(entityDt, scene.name, "frame");
+        pc._tick(entityDt, scene.name, clock);
       }
     }
-  }
-
-  /**
-   * Advance the engine-global fixed-clock pool by one fixed step. `dt` arrives
-   * already scaled.
-   * @internal Called by `ProcessFixedUpdateSystem`.
-   */
-  _tickFixedGlobal(dt: number): void {
-    this._drainGlobalPool(this.fixedGlobalProcesses, dt);
-  }
-
-  /**
-   * Advance one scene's fixed-clock pool by one fixed step. `dt` arrives
-   * already scaled.
-   * @internal Called by `ProcessFixedUpdateSystem`.
-   */
-  _tickFixedScene(scene: Scene, dt: number): void {
-    this._drainScenePool(this.fixedScenePools, scene, dt);
   }
 
   private _drainGlobalPool(pool: Set<Process>, dt: number): void {
@@ -283,30 +283,6 @@ export class ProcessFixedUpdateSystem extends System {
   }
 
   update(dt: number): void {
-    const globalScaledDt = dt * this.owner.timeScale;
-
-    // Engine-global processes are not gated by per-scene pause, so they drain
-    // once per fixed step rather than once for each active scene.
-    this.owner._tickFixedGlobal(globalScaledDt);
-
-    for (const scene of this.sceneManager.activeScenes) {
-      const time = scene.tryResolveScoped(SceneTimeKey);
-      // The scene pool has no owning entity, so it runs at the full effective
-      // scale — no per-entity exclusion, matching the frame pass.
-      this.owner._tickFixedScene(
-        scene,
-        globalScaledDt * (time?.effectiveScale ?? scene.timeScale),
-      );
-      for (const entity of scene.getEntities()) {
-        if (!entity.isActive) continue;
-        const pc = entity.tryGet(ProcessComponent);
-        if (!pc) continue;
-        const entityDt =
-          globalScaledDt *
-          (time?.effectiveScaleForUpdates(entity) ?? scene.timeScale) *
-          entity.timeScale;
-        pc._tick(entityDt, scene.name, "fixed");
-      }
-    }
+    this.owner._tickClock(dt, "fixed", this.sceneManager);
   }
 }

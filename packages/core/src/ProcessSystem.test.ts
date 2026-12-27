@@ -8,6 +8,7 @@ import {
   SceneManagerKey,
   ErrorBoundaryKey,
   ProcessSystemKey,
+  QueryCacheKey,
 } from "./EngineContext.js";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { Logger, LogLevel } from "./Logger.js";
@@ -820,11 +821,112 @@ describe("ProcessFixedUpdateSystem", () => {
       expect(errors[0]).not.toHaveProperty("scene");
     });
   });
+});
+
+describe("engine process clocks", () => {
+  class TimerScene extends Scene {
+    readonly name = "timers";
+  }
+
+  it("tracks entities spawned before scene entry, without publishing them during preload", async () => {
+    const engine = await createTestEngine();
+    const scene = new TimerScene();
+    const first = scene.spawn("first");
+    const later = scene.spawn("later");
+    const tick = vi.fn();
+    first.add(new ProcessComponent()).run(new Process({ update: tick }));
+    const queries = engine.context.resolve(QueryCacheKey);
+    const processes = queries.register([ProcessComponent]);
+
+    await engine.scenes.preload(scene);
+    expect(processes.size).toBe(0);
+    await engine.scenes.push(scene);
+    advanceFrames(engine, 1);
+    expect(tick).toHaveBeenCalledOnce();
+
+    first.remove(ProcessComponent);
+    expect(processes.size).toBe(0);
+    later.add(new ProcessComponent()).run(new Process({ update: tick }));
+    advanceFrames(engine, 1);
+    expect(tick).toHaveBeenCalledTimes(2);
+    queries.unregister(processes);
+    engine.destroy();
+  });
+
+  it("tracks components constructed with an entity only once its scene enters", async () => {
+    const engine = await createTestEngine();
+    const scene = new TimerScene();
+    class Timer extends Entity {
+      readonly timer = this.add(new ProcessComponent());
+    }
+    const queries = engine.context.resolve(QueryCacheKey);
+    const tick = vi.fn();
+    await engine.scenes.preload(scene);
+    scene.spawn(Timer).timer.run(new Process({ update: tick }));
+    expect(queries.queryOnce([ProcessComponent]).size).toBe(0);
+
+    await engine.scenes.push(scene);
+    expect(queries.queryOnce([ProcessComponent]).size).toBe(1);
+    scene.spawn(Timer).timer.run(new Process({ update: tick }));
+    expect(queries.queryOnce([ProcessComponent]).size).toBe(2);
+
+    advanceFrames(engine, 1);
+
+    expect(tick).toHaveBeenCalledTimes(2);
+    engine.destroy();
+  });
+
+  it("skips entity lookups on both clocks while no active entity has a ProcessComponent", async () => {
+    const engine = await createTestEngine();
+    const scene = new TimerScene();
+    await engine.scenes.push(scene);
+    const lookup = vi.spyOn(scene.spawn("idle"), "tryGet");
+    const timer = scene.spawn("timer", { active: false });
+    const tick = vi.fn();
+    timer.add(new ProcessComponent()).run(new Process({ update: tick }));
+
+    advanceFrames(engine, 1);
+    expect(lookup).not.toHaveBeenCalledWith(ProcessComponent);
+    expect(tick).not.toHaveBeenCalled();
+
+    timer.setActive(true);
+    advanceFrames(engine, 1);
+    expect(tick).toHaveBeenCalledOnce();
+
+    timer.remove(ProcessComponent);
+    lookup.mockClear();
+    advanceFrames(engine, 1);
+    expect(lookup).not.toHaveBeenCalledWith(ProcessComponent);
+    engine.destroy();
+  });
+
+  it.each(["frame", "fixed"] as const)(
+    "ticks %s processes added by a scene callback in scene order on the same pass",
+    async (clock) => {
+      const engine = await createTestEngine();
+      const scene = new TimerScene();
+      await engine.scenes.push(scene);
+      const first = scene.spawn("first");
+      const second = scene.spawn("second");
+      const order: string[] = [];
+      const attach = Process.delay(0.01, () => {
+        for (const entity of [second, first]) {
+          const process = Process.delay(0.01, () => order.push(entity.name));
+          entity.add(new ProcessComponent()).run(process, { clock });
+        }
+      });
+      engine.context
+        .resolve(ProcessSystemKey)
+        .addForScene(scene, attach, { clock });
+
+      advanceFrames(engine, 1);
+
+      expect(order).toEqual(["first", "second"]);
+      engine.destroy();
+    },
+  );
 
   it("the engine-registered fixed system drains a scene's fixed pool", async () => {
-    class TimerScene extends Scene {
-      readonly name = "timers";
-    }
     const engine = await createTestEngine();
     const scene = new TimerScene();
     await engine.scenes.push(scene);
