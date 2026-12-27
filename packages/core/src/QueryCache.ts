@@ -113,6 +113,9 @@ export class QueryCache {
 
   /** Called by Entity when a component is removed. */
   onComponentRemoved(entity: Entity): void {
+    // Teardown follows deactivation. During onDisable, isActive is already
+    // false but the entity still belongs to its queries.
+    if (!this.liveEntities.has(entity)) return;
     for (const q of this.queries) {
       if (!this.matches(entity, q._filter)) {
         q._entities.delete(entity);

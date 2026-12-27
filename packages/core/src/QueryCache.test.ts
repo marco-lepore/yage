@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { QueryCache } from "./QueryCache.js";
 import { Entity, _resetEntityIdCounter } from "./Entity.js";
 import { Component } from "./Component.js";
+import { EventBusKey, QueryCacheKey } from "./EngineContext.js";
+import { createMockScene } from "./test-utils.js";
 
 class Position extends Component {}
 class Velocity extends Component {}
@@ -66,6 +68,44 @@ describe("QueryCache", () => {
     e.add(new Position());
     expect(result.size).toBe(1);
     cache.onEntityDestroyed(e);
+    expect(result.size).toBe(0);
+  });
+
+  it("reports component removals without rechecking queries during destroy flush", () => {
+    const { scene, context } = createMockScene();
+    const result = context.resolve(QueryCacheKey).register([Position]);
+    const removed = vi.fn();
+    context.resolve(EventBusKey).on("component:removed", removed);
+    const e = scene.spawn("test");
+    e.add(new Position());
+    e.add(new Velocity());
+    expect(result.first).toBe(e);
+
+    e.destroy();
+    expect(result.size).toBe(0);
+    const has = vi.spyOn(e, "has");
+    scene._flushDestroyQueue();
+
+    expect(has).not.toHaveBeenCalledWith(Position);
+    expect(removed).toHaveBeenCalledTimes(2);
+  });
+
+  it("updates membership when onDisable removes a component and reactivates the entity", () => {
+    class Reactivate extends Component {
+      override onDisable(): void {
+        this.entity.remove(Position);
+        this.entity.setActive(true);
+      }
+    }
+    const result = cache.register([Position]);
+    const e = makeEntity("test");
+    e.add(new Position());
+    e.add(new Reactivate());
+    expect(result.first).toBe(e);
+
+    e.setActive(false);
+
+    expect(e.isActive).toBe(true);
     expect(result.size).toBe(0);
   });
 
