@@ -906,8 +906,8 @@ describe("UIScrollView focus", () => {
   });
 });
 
-describe("UIScrollView at the top of a column (a float or a UIRoot tree)", () => {
-  it("keeps its offset when hidden and shown again", () => {
+describe("UIScrollView visibility", () => {
+  it("keeps its offset when hidden and shown at the top of a column", () => {
     const sv = new UIScrollView({ width: 200, height: 100 });
     for (let i = 0; i < 10; i++) {
       sv.addElement(new UIPanel({ height: 30, width: 200 }));
@@ -926,4 +926,30 @@ describe("UIScrollView at the top of a column (a float or a UIRoot tree)", () =>
     expect(sv.scrollOffset).toBe(120);
     column.destroy();
   });
+
+  it.each(["view", "button"])(
+    "keeps its offset and resumes layout after hiding the nested %s",
+    (target) => {
+      const column = new UIColumnRoot();
+      const panel = new UIPanel({});
+      column.addElement(panel);
+      const button = new UIButton({});
+      panel.addElement(button);
+      const { sv } = buildScrollView(10);
+      button.addElement(sv);
+      column.layout();
+      sv.scrollTo(120);
+
+      const hidden = target === "view" ? sv : button;
+      hidden.visible = false;
+      column.layout();
+      sv.update({ height: 120 });
+      hidden.visible = true;
+      column.layout();
+
+      expect(sv.scrollOffset).toBe(120);
+      expect(sv.maxScroll).toBe(180);
+      column.destroy();
+    },
+  );
 });

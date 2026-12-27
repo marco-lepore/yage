@@ -7,7 +7,7 @@ import { anchorFractions } from "./anchor.js";
 import { UIElementBase } from "../UIElementBase.js";
 import { createYogaNode } from "../yoga-helpers.js";
 import { addChild, insertChildBefore, removeChild } from "./child-list.js";
-import { placeElement } from "./element-transform.js";
+import { applyChildLayouts } from "./element-transform.js";
 import {
   attachChildToTree,
   attachChildrenToTree,
@@ -141,17 +141,7 @@ export class UIColumnRoot extends UIElementBase implements UIContainerElement {
   }
 
   applyLayout(): void {
-    for (const child of this._children) {
-      // A hidden child has no layout box (zero sizes); laying it out would,
-      // for one, clamp a scroll view's offset to zero.
-      if (!child.displayObject.visible) continue;
-      placeElement(
-        child,
-        child.yogaNode.getComputedLeft(),
-        child.yogaNode.getComputedTop(),
-      );
-      child.applyLayout?.();
-    }
+    applyChildLayouts(this._children);
   }
 
   update(): void {
