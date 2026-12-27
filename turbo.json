@@ -3,7 +3,7 @@
   // `dev` is persistent in every package, and turbo refuses to start when it
   // has more persistent tasks than slots. The count is one per workspace, so
   // this is raised when a package is added.
-  "concurrency": "40",
+  "concurrency": "46",
   // Hashed into every task: a compiler-option change must miss the cache for
   // every package, and the base config is outside every package directory.
   "globalDependencies": ["tsconfig.base.json"],

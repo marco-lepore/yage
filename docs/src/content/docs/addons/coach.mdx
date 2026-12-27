@@ -1,0 +1,181 @@
+---
+title: Coach
+description: Guide players through real controls with saved lessons, spotlights and gesture hints.
+---
+
+Use Coach when the best way to learn a control is to try it. A spotlight
+leaves the control open to a real press. A short card and a moving hand
+show what to do. Your game decides when the action has succeeded.
+
+```bash
+npm install @yagejs-addons/coach @yagejs/core @yagejs/input @yagejs/renderer
+```
+
+## Teach one switch
+
+The switch turns green when the player taps it. Other presses are held
+back for up to twelve seconds. If the player still needs help after that,
+the hint stays visible and the rest of the screen becomes usable again.
+
+```ts
+import { Engine, Entity, ErrorBoundaryKey, Scene, Transform } from "@yagejs/core";
+import { InputPlugin } from "@yagejs/input";
+import { GraphicsComponent, RendererPlugin } from "@yagejs/renderer";
+import { CoachController, createCoach } from "@yagejs-addons/coach";
+import { CoachView } from "@yagejs-addons/coach/presenters";
+
+class SwitchPanel extends Entity {
+  setup() {
+    this.add(new Transform());
+    const button = this.add(new GraphicsComponent());
+    const target = { x: 260, y: 240, width: 120, height: 64 };
+    const paint = (color: number) => {
+      button.draw((g) =>
+        g.clear().roundRect(target.x, target.y, target.width, target.height, 8).fill(color),
+      );
+    };
+    paint(0x3498db);
+
+    const lessons = createCoach([{ id: "power" }], [], {
+      errorBoundary: this.scene.use(ErrorBoundaryKey),
+    });
+    const coach = this.add(new CoachController({
+      presenter: new CoachView(),
+      escape: { releaseAfter: 12 },
+      onEvent(event) {
+        if (event.kind === "dismiss" && event.how === "action") {
+          lessons.complete(event.step.id);
+        }
+        if (event.kind === "cancel") lessons.cancel();
+      },
+    }));
+
+    button.onPointer("tap", () => {
+      paint(0x2ecc71);
+      coach.session.done();
+    });
+
+    const lesson = lessons.begin({});
+    if (lesson) {
+      coach.session.show({
+        id: lesson.id,
+        text: { text: "Turn on the blue switch." },
+        target: () => target,
+        gesture: () => ({ kind: "tap", from: { x: 320, y: 272 } }),
+        blocking: true,
+      });
+    }
+  }
+}
+
+class Workshop extends Scene {
+  readonly name = "Workshop";
+  onEnter() {
+    this.spawn(SwitchPanel);
+  }
+}
+
+const engine = new Engine();
+engine.use(new RendererPlugin({ width: 640, height: 360, container: document.body }));
+engine.use(new InputPlugin());
+await engine.start();
+engine.scenes.push(new Workshop());
+```
+
+The example starts with an empty progress array. To teach once across
+visits, pass your saved ids as the second argument of `createCoach` and
+write `lessons.snapshot()` to your save after completion. You can also keep
+one lesson model alive across scenes. Cancel the current lesson when its
+scene goes away so it can be offered again.
+
+## Choose a lesson
+
+Give each lesson a unique `id`. Its `when` predicate reads the facts you pass
+to `begin`. Its `after` list names lessons that must already be complete.
+Pass fresh facts from a component's `update` when eligibility can change
+during play. A higher `priority` wins, with ties in declaration order.
+
+```ts
+import { createCoach } from "@yagejs-addons/coach";
+
+const lessons = createCoach<{ fuel: number }>([
+  { id: "launch" },
+  { id: "steer", after: ["launch"] },
+  { id: "refuel", after: ["launch"], priority: 5, when: (s) => s.fuel < 10 },
+]);
+
+lessons.complete("launch");
+lessons.begin({ fuel: 8 }); // refuel
+lessons.cancel();
+lessons.begin({ fuel: 60 }); // steer
+```
+
+Only one lesson can be active. `next(facts)` previews another eligible
+lesson without starting it. `complete(id)` can also give credit for something
+the player did before the lesson appeared. `skipAll()` includes lessons added
+in later releases. `reset()` makes the tutorials available again.
+Hide any open card before resetting or restoring the lesson model.
+
+## Decide when the card goes away
+
+| What ends the step | Set `dismissOn` to | How it works |
+| --- | --- | --- |
+| The player succeeds | `{ kind: "action" }` (default) | Call `session.done()` on success. |
+| The player continues | `{ kind: "tap" }` | Press outside the spotlight, Enter or gamepad A. |
+| Time runs out | `{ kind: "timeout", seconds: 4 }` | Only visible time counts. |
+
+A hint with `dim: 0`, no blocking and a timeout leaves play uninterrupted.
+Use `complete()` to end any step as an action, including a queued step.
+Use `hide()` to cancel. A regular `show()` cancels the previous step.
+For feedback within one lesson, `show(step, { swap: true })` changes the
+visible card without a hide and show pair.
+
+Set `holdWhile` on a step or controller to wait until the game is ready.
+Set `armSeconds` to protect a new card from a stray tap. For a control
+that may disappear, set `escape: { releaseAfter: 12 }`. Add `end: true`
+to dismiss on timeout. A release alone gives no lesson credit.
+
+## Keep input and time predictable
+
+The default binding consumes new pointer presses outside a blocking
+spotlight before gameplay actions fire. A tap step always blocks there.
+An existing drag keeps its owner. Read unclaimed presses with
+`getPointerPresses()`. Register the coach before other raw pointer listeners
+and have them respect `isPointerConsumed(id)`. The game owns keyboard and
+gamepad focus. Gate any actions that share the continue key.
+
+Use `input: null` for manual control. Call `session.press(x, y)` on pointer
+down and ignore that press when it returns true. The built-in overlay still
+shields visual controls underneath. Supply an input binding to replace the
+default subscriptions.
+
+The controller uses its entity's scaled update time. If you pause play on
+`show` and resume on `hide`, put the coach in a running overlay scene or
+exclude its host from the freeze. A frozen clock cannot arm or time out a
+card. For a separate clock, call `update(dt)` on a standalone `CoachSession`.
+Disabling a controller cancels its step and frees its view and input binding.
+Read `controller.session` again after enabling it.
+
+## Fit the screen
+
+Return virtual screen coordinates from `target`, `gesture`, `cardNear` and
+`avoid`. The coach reads them each frame. It places the card near its target
+and tries to stay clear of the gesture path and any extra rectangles in
+`avoid`. Use `cardNear` to choose another anchor. The view accounts for a
+cropped viewport. Pass an `insets` getter for extra margins at the edges.
+
+The view creates a screen layer named `coach` at order 1090. Put controls the
+player always needs, such as pause, on a higher layer. Use a consuming
+button there so the same press cannot dismiss a card.
+
+Give `text` a base `text` string and optional `keyboard`, `gamepad` and
+`touch` lines. The last device used selects the extra line. A `gesture`
+can show a tap, hold, drag or swipe. Include `from` and, for movement,
+`to` and optional waypoints in `via`. With `reducedMotion: () => true`,
+the finger rests at the start and an arrow shows the path.
+
+Pass a partial `theme` to `CoachView` for colors, spacing and type. For your
+own artwork, `drawHand` receives a drawing context and pose. `drawCard`
+receives a local group and measured dimensions. Return `true` to keep the
+measured labels over your drawing, or `false` to supply all the text too.
+Reserve room above the labels with `theme.headerHeight`.
