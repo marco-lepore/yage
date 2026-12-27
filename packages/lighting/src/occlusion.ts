@@ -31,8 +31,8 @@ export class OccluderFootprintPool {
   /** How many entries the last {@link refresh} filled. */
   count = 0;
 
-  /** Re-read every occluder's current world transform and shape. */
-  refresh(occluders: Iterable<LightOccluder>): void {
+  /** Re-read every occluder's world transform and shape and return the footprint count. */
+  refresh(occluders: Iterable<LightOccluder>): number {
     let count = 0;
     for (const occluder of occluders) {
       const footprint = (this.footprints[count] ??= new OccluderFootprint());
@@ -40,6 +40,7 @@ export class OccluderFootprintPool {
       count++;
     }
     this.count = count;
+    return count;
   }
 
   /** The footprint at `index`, valid while `index` is below {@link count}. */

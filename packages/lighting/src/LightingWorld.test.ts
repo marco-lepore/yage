@@ -5,7 +5,7 @@ import {
   Vec2,
   Vec2Buffer,
 } from "@yagejs/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LightOccluder } from "./LightOccluder.js";
 import { LightSource } from "./LightSource.js";
 import { LightingWorld } from "./LightingWorld.js";
@@ -270,6 +270,30 @@ describe("LightingWorld", () => {
 });
 
 describe("LightingWorld occlusion", () => {
+  it("reads occluders once per point query that needs shadows", () => {
+    const world = createWorld();
+    const wall = addOccluder(
+      world,
+      { type: "box", width: 10, height: 20 },
+      { x: 25 },
+    );
+    const position = vi.spyOn(wall, "getPositionInto");
+    addLight(world, { cone: Math.PI / 2 });
+    expect(world.levelAt(125, 0)).toBe(0);
+    expect(world.levelAt(-50, 0)).toBe(0);
+
+    addLight(world, { castShadows: false });
+    expect(world.levelAt(-50, 0)).toBe(0.25);
+    expect(position).not.toHaveBeenCalled();
+
+    addLight(world, { size: 8 });
+    expect(world.levelAt(50, 0)).toBe(0.25);
+    expect(position).toHaveBeenCalledTimes(1);
+    wall.entity.get(Transform).setPosition(25, 50);
+    expect(world.levelAt(50, 0)).toBe(0.75);
+    expect(position).toHaveBeenCalledTimes(2);
+  });
+
   it("drops a light's contribution behind a box and keeps it beside one", () => {
     const world = createWorld();
     addLight(world, { radius: 200, intensity: 1 });
@@ -583,6 +607,29 @@ describe("LightingWorld cone", () => {
 });
 
 describe("LightingWorld.levelGridInto", () => {
+  it("skips occluders until a shadow-casting light reaches the grid", () => {
+    const world = createWorld();
+    const wall = addOccluder(world, { type: "circle", radius: 5 }, { x: 25 });
+    const position = vi.spyOn(wall, "getPositionInto");
+    const grid = {
+      x: 45,
+      y: -5,
+      cols: 2,
+      rows: 1,
+      cellWidth: 10,
+      cellHeight: 10,
+    };
+    const out = new Float32Array(2);
+    addLight(world, { x: 200 });
+    const lamp = addLight(world, { castShadows: false });
+    expect(world.levelGridInto(out, grid)[0]).toBe(0.25);
+    expect(position).not.toHaveBeenCalled();
+
+    lamp.castShadows = true;
+    expect(world.levelGridInto(out, grid)[0]).toBe(0);
+    expect(position).toHaveBeenCalledTimes(1);
+  });
+
   it("fills every cell with what levelAt reports for its centre", () => {
     const { scene } = createMockScene();
     const world = new LightingWorld(scene, { level: 0.1 });

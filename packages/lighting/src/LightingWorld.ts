@@ -30,7 +30,7 @@ const DEFAULT_AMBIENT_COLOR = 0xffffff;
  */
 export class LightingWorld {
   private readonly positionScratch = new Vec2Buffer();
-  /** Reused footprints, one per registered occluder, refreshed per query. */
+  /** Reused footprints, refreshed on the first shadow test of each query. */
   private readonly footprints = new OccluderFootprintPool();
   /** Footprints near enough to shadow the light being summed. */
   private readonly inReach: OccluderFootprint[] = [];
@@ -102,8 +102,7 @@ export class LightingWorld {
 
   /** Return the combined light level at a world-space point. */
   levelAt(x: number, y: number): number {
-    this.footprints.refresh(this._occluders);
-    const footprintCount = this.footprints.count;
+    let footprintCount: number | undefined;
     let level = this._ambientLevel;
     for (const source of this._sources) {
       const position = source.getPositionInto(this.positionScratch);
@@ -132,6 +131,7 @@ export class LightingWorld {
       }
       let coverage = 1;
       if (source.castShadows) {
+        footprintCount ??= this.footprints.refresh(this._occluders);
         const halfSize = source.size / 2;
         if (halfSize === 0) {
           if (this.shadowed(footprintCount, sourceX, sourceY, x, y)) continue;
@@ -182,8 +182,7 @@ export class LightingWorld {
     const levels = this.ensureAccumulator(cellCount);
     levels.fill(this._ambientLevel, 0, cellCount);
 
-    this.footprints.refresh(this._occluders);
-    const footprintCount = this.footprints.count;
+    let footprintCount: number | undefined;
     for (const source of this._sources) {
       const position = source.getPositionInto(this.positionScratch);
       const sourceX = position.x;
@@ -221,6 +220,7 @@ export class LightingWorld {
       const lamp = this.lamp;
       inReach.length = 0;
       if (source.castShadows) {
+        footprintCount ??= this.footprints.refresh(this._occluders);
         // Rays run from a cell to anywhere on the lamp, so a wide lamp reaches
         // its own half-width past the light's radius.
         const reach = radius + halfSize;
