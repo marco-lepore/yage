@@ -142,9 +142,11 @@ spotlight before gameplay actions fire. A tap step blocks there until
 release. After release, a press outside the spotlight can still dismiss
 an armed card, and the game receives that press too.
 An existing drag keeps its owner. Read unclaimed presses with
-`getPointerPresses()`. Register the coach before other raw pointer listeners
-and have them respect `isPointerConsumed(id)`. The game owns keyboard and
-gamepad focus. Gate any actions that share the continue key.
+`getPointerPresses()`. Mount virtual controls that must stay usable before
+the coach so they can claim their presses first. Register raw gameplay
+listeners after the coach and have them respect `isPointerConsumed(id)`.
+The game owns keyboard and gamepad focus. Gate any actions that share the
+continue key.
 
 Use `input: null` for manual control. Call `session.press(x, y)` on every
 unclaimed pointer down, even after release. Ignore the press in gameplay
@@ -167,9 +169,10 @@ and tries to stay clear of the gesture path and any extra rectangles in
 `avoid`. Use `cardNear` to choose another anchor. The view accounts for a
 cropped viewport. Pass an `insets` getter for extra margins at the edges.
 
-The view creates a screen layer named `coach` at order 1090. Put controls the
-player always needs, such as pause, on a higher layer. Use a consuming
-button there so the same press cannot dismiss a card.
+The view creates a screen layer named `coach` at order 1075, above inventory
+and below virtual controls. Put controls the player always needs, such as
+pause, on a higher layer. Use a consuming button there so the same press
+cannot dismiss a card.
 
 Give `text` a base `text` string and optional `keyboard`, `gamepad` and
 `touch` lines. The last device used selects the extra line. A `gesture`

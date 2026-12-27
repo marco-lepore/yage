@@ -124,14 +124,16 @@ engine.scenes.push(new Intro());
   After release a tap outside the spotlight can still dismiss an armed card
   while returning false to let the game handle the press. Use `blocksAt(x, y)`
   only to decide ownership on down. Preserve existing drags.
-  Use `getPointerPresses()` for unclaimed presses. Install the coach before
-  other raw listeners, which must check `isPointerConsumed(id)`.
+  Use `getPointerPresses()` for unclaimed presses. Install virtual controls
+  that must stay usable before the coach. Register raw gameplay listeners
+  after it and check `isPointerConsumed(id)`.
 - Geometry getters return virtual screen pixels. `target` and `cardNear`
   return `{ x, y, width, height }` or null. `avoid` returns additional
   rectangles. `spotPadding` defaults to 8. `gesture` returns null, tap or hold
   with `from`, or drag or swipe with `from`, `to` and optional `via` points.
   `text` has base `text` plus optional `keyboard`, `gamepad` and `touch` lines.
-- `CoachView` ensures the screen layer `coach` at order 1090. Options include
+- `CoachView` ensures the screen layer `coach` at order 1075, above inventory
+  and below virtual controls. Options include
   `insets()`, `reducedMotion()`, a partial `theme`, `drawHand` and `drawCard`
   (return true to retain labels). Read `cardRect` for the placed bounds.
   A custom `CoachPresenter` implements `mount(host)`, `render(frameOrNull)`,

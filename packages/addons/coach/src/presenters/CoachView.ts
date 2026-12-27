@@ -80,9 +80,10 @@ export class CoachView implements CoachPresenter {
     const { layer } = this.theme;
     const renderer = scene.use(RendererKey);
     const boundary = scene.use(ErrorBoundaryKey);
+    // Keep virtual controls (1080) above the coach and inventory (1070) below it.
     scene
       .tryResolveScoped(SceneRenderTreeKey)
-      ?.ensureLayer({ name: layer, order: 1090 }, { space: "screen" });
+      ?.ensureLayer({ name: layer, order: 1075, space: "screen" });
     // An independent screen origin keeps a moving host's transform out of hit testing.
     const entity = scene.spawn("coach-overlay");
     entity.add(new Transform());

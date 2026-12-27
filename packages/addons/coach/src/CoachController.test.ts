@@ -65,6 +65,21 @@ describe("CoachController", () => {
     expect(input.isPressed("fire")).toBe(true);
   });
 
+  it("ignores presses claimed by an earlier control before and after release", () => {
+    const { entity, context } = createMockEntity();
+    const input = new InputManager();
+    context.register(InputManagerKey, input);
+    input.onPointerDown(({ id }) => input.consumePointer(id));
+    const controller = entity.add(new CoachController());
+    controller.session.show({ ...step, escape: { releaseAfter: 3 } });
+    input.firePointerDown();
+    input.firePointerUp();
+    expect(controller.session.active?.id).toBe(step.id);
+    controller.update(3);
+    input.firePointerDown();
+    expect(controller.session.active?.id).toBe(step.id);
+  });
+
   it("respects arming, pause and explicit actions when accepting keyboard or gamepad input", () => {
     const { scene, input, controller } = setup();
     const s = controller.session;

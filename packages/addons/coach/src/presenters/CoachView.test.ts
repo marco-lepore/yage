@@ -55,6 +55,23 @@ const step: CoachStep = {
 afterEach(() => vi.restoreAllMocks());
 
 describe("CoachView", () => {
+  it("draws above inventory and below virtual controls by default", () => {
+    const { tree } = setup();
+    const inventory = tree.ensureLayer({
+      name: "inventory-overlay",
+      order: 1070,
+      space: "screen",
+    });
+    const controls = tree.ensureLayer({
+      name: "virtual-controls",
+      order: 1080,
+      space: "screen",
+    });
+    const coach = tree.get("coach");
+    expect(coach.order).toBeGreaterThan(inventory.order);
+    expect(coach.order).toBeLessThan(controls.order);
+  });
+
   it("keeps a safe card clear of the gesture, respects viewport changes, and cleans up", () => {
     const { controller, presenter, tree, overlay, viewport } = setup({
       insets: () => ({ top: 20, left: 16, bottom: 0, right: 0 }),
