@@ -869,6 +869,30 @@ describe("createStore (compound)", () => {
     expect(listener).toHaveBeenCalledTimes(3);
   });
 
+  it("shares the current snapshot across independent subscriptions", () => {
+    const game = makeGame();
+    const initial = game.serialize();
+    const seen: (typeof initial)[] = [];
+    const read = () => {
+      seen.push(game.serialize());
+    };
+    const unsubscribe = game.subscribe(read);
+    game.subscribe(read);
+
+    game.settings.set({ lang: "fr" });
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).not.toBe(initial);
+    expect(seen[0]?.settings.lang).toBe("fr");
+    expect(seen[0]).toBe(seen[1]);
+    expect(game.serialize()).toBe(seen[0]);
+
+    unsubscribe();
+    game.settings.set({ lang: "en" });
+    expect(seen).toHaveLength(3);
+    expect(seen[2]?.settings.lang).toBe("en");
+    expect(seen[2]).not.toBe(seen[0]);
+  });
+
   it("per-leaf reactivity — sibling mutations don't fire other leaves' subscribers", () => {
     const game = makeGame();
     const goldListener = vi.fn();

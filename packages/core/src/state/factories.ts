@@ -857,24 +857,19 @@ export function createStore<L extends StoreLeaves>(
     encodedSnapshot = null;
   };
 
+  // Invalidate before aggregate listeners run so they share the next snapshot.
+  for (const { leaf } of internalLeaves) {
+    leaf.subscribe(invalidateSnapshot);
+  }
+
   const subscribeAggregate = (listener: () => void): (() => void) => {
-    const offs = internalLeaves.map((l) =>
-      l.leaf.subscribe(() => {
-        invalidateSnapshot();
-        listener();
-      }),
-    );
+    // Set-backed leaves need a distinct callback for each subscription.
+    const notify = () => listener();
+    const offs = internalLeaves.map(({ leaf }) => leaf.subscribe(notify));
     return () => {
       for (const off of offs) off();
     };
   };
-
-  // Also invalidate the cached snapshot on every leaf change, even when no
-  // external subscriber is attached — otherwise a `serialize()` after a
-  // mutation would still return the stale cached value.
-  for (const { leaf } of internalLeaves) {
-    leaf.subscribe(invalidateSnapshot);
-  }
 
   const serialize = (): EncodedStore<L> => {
     if (encodedSnapshot !== null) return encodedSnapshot;
