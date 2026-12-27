@@ -212,6 +212,27 @@ describe("CoachSession", () => {
     expect(s.press(0, 0)).toBe(true);
   });
 
+  it("keeps a released tap step dismissible without consuming presses", () => {
+    const { session: s, events } = setup({
+      armSeconds: 4,
+      escape: { releaseAfter: 3 },
+    });
+    s.show(tap);
+    s.update(3);
+    expect(s.blocksAt(0, 0)).toBe(false);
+    expect(s.press(0, 0)).toBe(false);
+    expect(s.active).toBe(tap);
+    s.update(1);
+    expect(s.press(0, 0)).toBe(false);
+    expect(s.active).toBeNull();
+    expect(events).toEqual([
+      "show tap",
+      "release tap",
+      "hide tap",
+      "dismiss tap tap",
+    ]);
+  });
+
   it("expires blocking steps only, including zero delay and queued opens", () => {
     const { session: s, events } = setup({
       escape: { releaseAfter: 0, end: true },

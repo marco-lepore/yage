@@ -3,6 +3,7 @@ import { call, checkId, checkNumber } from "./checks.js";
 import {
   dimTakesPointer,
   growRect,
+  inside,
   pathPoints,
   type CoachGesture,
   type CoachInputKind,
@@ -42,7 +43,7 @@ export interface CoachStep extends CoachPacing {
   readonly gesture?: () => CoachGesture | null;
   readonly cardNear?: () => CoachRect | null;
   readonly avoid?: () => readonly CoachRect[];
-  /** Intercept new pointer presses outside the spotlight. A tap step always does this. */
+  /** Intercept new presses outside the spotlight. Tap steps block until release. */
   readonly blocking?: boolean;
   /** Override the presenter's dim opacity. Zero keeps the screen bright. */
   readonly dim?: number;
@@ -224,13 +225,14 @@ export class CoachSession {
     );
   }
 
-  /** Handle a new press. True means the game must ignore this press, even if it closed the card. */
+  /** Return true if the game must ignore the press. Released tap cards can close without claiming it. */
   press(x: number, y: number): boolean {
-    const step = this.active;
-    if (!step || !this.blocksAt(x, y)) return false;
+    if (!this.visible) return false;
+    const { step, spotlight, blocking } = this.visible;
+    if (spotlight && inside(spotlight, x, y)) return false;
     if (step.dismissOn?.kind === "tap") this.advance();
-    else this.emit({ kind: "blocked", step });
-    return true;
+    else if (blocking) this.emit({ kind: "blocked", step });
+    return blocking;
   }
 
   private held(step: CoachStep): boolean {

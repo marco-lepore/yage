@@ -120,7 +120,10 @@ engine.scenes.push(new Intro());
   `session.press(x, y)` and `setInputKind(kind)` manually. A custom
   `CoachInputBinding(host, session)` returns a disposer.
 - `blocking: true` and tap dismissal claim presses outside the padded
-  spotlight. Check `blocksAt(x, y)` on down only and preserve drag ownership.
+  spotlight until release. Forward every unclaimed down to `press(x, y)`.
+  After release a tap outside the spotlight can still dismiss an armed card
+  while returning false to let the game handle the press. Use `blocksAt(x, y)`
+  only to decide ownership on down. Preserve existing drags.
   Use `getPointerPresses()` for unclaimed presses. Install the coach before
   other raw listeners, which must check `isPointerConsumed(id)`.
 - Geometry getters return virtual screen pixels. `target` and `cardNear`

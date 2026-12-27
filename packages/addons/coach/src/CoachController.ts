@@ -49,9 +49,9 @@ export const coachControls: CoachInputBinding = (host, session) => {
     ({ id, type, screenPos: { x, y } }) => {
       if (!live()) return;
       session.setInputKind(type === "touch" ? "touch" : "mouse");
-      if (input.isPointerConsumed(id) || !session.blocksAt(x, y)) return;
-      // Claim before dismissal, even if a dismissal handler removes this host.
-      input.consumePointer(id);
+      if (input.isPointerConsumed(id)) return;
+      // Claim before dismissal can remove the host. A released card just observes.
+      if (session.blocksAt(x, y)) input.consumePointer(id);
       session.press(x, y);
     },
   );

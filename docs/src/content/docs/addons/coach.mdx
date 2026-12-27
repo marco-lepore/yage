@@ -138,14 +138,17 @@ to dismiss on timeout. A release alone gives no lesson credit.
 ## Keep input and time predictable
 
 The default binding consumes new pointer presses outside a blocking
-spotlight before gameplay actions fire. A tap step always blocks there.
+spotlight before gameplay actions fire. A tap step blocks there until
+release. After release, a press outside the spotlight can still dismiss
+an armed card, and the game receives that press too.
 An existing drag keeps its owner. Read unclaimed presses with
 `getPointerPresses()`. Register the coach before other raw pointer listeners
 and have them respect `isPointerConsumed(id)`. The game owns keyboard and
 gamepad focus. Gate any actions that share the continue key.
 
-Use `input: null` for manual control. Call `session.press(x, y)` on pointer
-down and ignore that press when it returns true. The built-in overlay still
+Use `input: null` for manual control. Call `session.press(x, y)` on every
+unclaimed pointer down, even after release. Ignore the press in gameplay
+when the method returns true. The built-in overlay still
 shields visual controls underneath. Supply an input binding to replace the
 default subscriptions.
 

@@ -48,6 +48,23 @@ describe("CoachController", () => {
     },
   );
 
+  it("observes unclaimed touches outside a released spotlight without taking ownership", () => {
+    const { input, controller } = setup();
+    const session = controller.session;
+    session.show({ ...step, escape: { releaseAfter: 3 } });
+    controller.update(3);
+    input.firePointerMove(125, 125, { type: "touch" });
+    input.firePointerDown(0, { type: "touch" });
+    expect(session.active?.id).toBe(step.id);
+    input.firePointerUp();
+    input.firePointerMove(0, 0, { type: "touch" });
+    input.firePointerDown(0, { type: "touch" });
+    expect(session.active).toBeNull();
+    expect(input.getPointerPresses()).toHaveLength(2);
+    expect(input.getPointerPresses({ consumed: "only" })).toHaveLength(0);
+    expect(input.isPressed("fire")).toBe(true);
+  });
+
   it("respects arming, pause and explicit actions when accepting keyboard or gamepad input", () => {
     const { scene, input, controller } = setup();
     const s = controller.session;
