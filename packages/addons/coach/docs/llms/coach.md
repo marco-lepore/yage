@@ -75,7 +75,7 @@ session.dispose();
 import { Engine, Scene } from "@yagejs/core";
 import { InputPlugin } from "@yagejs/input";
 import { RendererPlugin } from "@yagejs/renderer";
-import { CoachController } from "@yagejs-addons/coach";
+import { COACH_ACTION_MAP, CoachController } from "@yagejs-addons/coach";
 import { CoachView } from "@yagejs-addons/coach/presenters";
 
 class Intro extends Scene {
@@ -101,7 +101,7 @@ const engine = new Engine();
 engine.use(
   new RendererPlugin({ width: 400, height: 360, container: document.body }),
 );
-engine.use(new InputPlugin());
+engine.use(new InputPlugin({ actions: COACH_ACTION_MAP }));
 await engine.start();
 engine.scenes.push(new Intro());
 ```
@@ -115,10 +115,16 @@ engine.scenes.push(new Intro());
   `blocked` reports a held press on a blocking action or timed step.
   `release` reports escape. Use `onEvent` for cancellation on destruction,
   since a destroyed entity drops events. Your handler decides lesson credit.
-- `input` omitted uses `coachControls` through InputPlugin. Enter or gamepad A
-  advances tap cards. Game code owns action focus. Set `input: null` to feed
-  `session.press(x, y)` and `setInputKind(kind)` manually. A custom
-  `CoachInputBinding(host, session)` returns a disposer.
+- Omit `input` for `coachControls()`. It polls the `coach-continue` action
+  for tap cards. Merge `COACH_ACTION_MAP` into InputPlugin's actions for
+  Enter and gamepad A. Use `coachControls({ action: "confirm" })` for another
+  action name or `coachControls({ action: null })` for pointers alone.
+  Remapping the action works at runtime. Game code owns action focus.
+- An `InputBinding` replaces the default. Implement
+  `bind(input, session, isInteractive)`, `poll()`, `dispose()` and optionally
+  `actionNames()`. Gate event handlers on `isInteractive()`. Each controller
+  needs its own binding. Set `input: null` to feed `session.press(x, y)` and
+  `setInputKind(kind)` manually without InputPlugin.
 - `blocking: true` and tap dismissal claim presses outside the padded
   spotlight until release. Forward every unclaimed down to `press(x, y)`.
   After release a tap outside the spotlight can still dismiss an armed card

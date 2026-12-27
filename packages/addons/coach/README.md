@@ -33,7 +33,10 @@ lessons, and `reset()` for replay.
 Install `@yagejs/renderer` for the built-in `CoachView` from
 `@yagejs-addons/coach/presenters`. Pass it to a `CoachController` on a HUD
 entity. The controller advances the card clock and listens through
-`InputPlugin`. Call `controller.session.done()` when the action succeeds.
+`InputPlugin`. Merge `COACH_ACTION_MAP` into the plugin's actions to bind
+Enter and gamepad A to `coach-continue`. Use `coachControls({ action: "confirm" })`
+as the controller's `input` to reuse an existing action. Call
+`controller.session.done()` when the player succeeds.
 Use `CoachSession` directly for a custom clock or interface.
 
 The [Coach guide](https://yage.dev/addons/coach/) shows a working switch,

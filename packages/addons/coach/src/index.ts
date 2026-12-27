@@ -27,12 +27,12 @@ export type {
   CoachText,
 } from "./core/layout.js";
 export {
-  CoachController,
-  CoachStepEvent,
+  COACH_ACTION_MAP,
   coachControls,
-} from "./CoachController.js";
+  type InputBinding,
+} from "./controls.js";
+export { CoachController, CoachStepEvent } from "./CoachController.js";
 export type {
   CoachControllerOptions,
-  CoachInputBinding,
   CoachPresenter,
 } from "./CoachController.js";

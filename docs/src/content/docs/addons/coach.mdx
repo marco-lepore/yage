@@ -21,7 +21,7 @@ the hint stays visible and the rest of the screen becomes usable again.
 import { Engine, Entity, ErrorBoundaryKey, Scene, Transform } from "@yagejs/core";
 import { InputPlugin } from "@yagejs/input";
 import { GraphicsComponent, RendererPlugin } from "@yagejs/renderer";
-import { CoachController, createCoach } from "@yagejs-addons/coach";
+import { COACH_ACTION_MAP, CoachController, createCoach } from "@yagejs-addons/coach";
 import { CoachView } from "@yagejs-addons/coach/presenters";
 
 class SwitchPanel extends Entity {
@@ -77,7 +77,7 @@ class Workshop extends Scene {
 
 const engine = new Engine();
 engine.use(new RendererPlugin({ width: 640, height: 360, container: document.body }));
-engine.use(new InputPlugin());
+engine.use(new InputPlugin({ actions: COACH_ACTION_MAP }));
 await engine.start();
 engine.scenes.push(new Workshop());
 ```
@@ -121,7 +121,7 @@ Hide any open card before resetting or restoring the lesson model.
 | What ends the step | Set `dismissOn` to | How it works |
 | --- | --- | --- |
 | The player succeeds | `{ kind: "action" }` (default) | Call `session.done()` on success. |
-| The player continues | `{ kind: "tap" }` | Press outside the spotlight, Enter or gamepad A. |
+| The player continues | `{ kind: "tap" }` | Press outside the spotlight or use the continue action. |
 | Time runs out | `{ kind: "timeout", seconds: 4 }` | Only visible time counts. |
 
 A hint with `dim: 0`, no blocking and a timeout leaves play uninterrupted.
@@ -137,6 +137,25 @@ to dismiss on timeout. A release alone gives no lesson credit.
 
 ## Keep input and time predictable
 
+The default controls poll the `coach-continue` action. Merge
+`COACH_ACTION_MAP` into your `InputPlugin` actions for Enter and gamepad A.
+Players can rebind either through the input manager. To use an action
+your game already maps, pass its name to `coachControls`.
+
+```ts
+import { CoachController, coachControls } from "@yagejs-addons/coach";
+import { CoachView } from "@yagejs-addons/coach/presenters";
+
+const tutorial = new CoachController({
+  presenter: new CoachView(),
+  input: coachControls({ action: "confirm" }),
+});
+```
+
+Only tap cards respond to the continue action. Without a matching action,
+pointer controls still work. For a pointer-only game, use
+`coachControls({ action: null })`.
+
 The default binding consumes new pointer presses outside a blocking
 spotlight before gameplay actions fire. A tap step blocks there until
 release. After release, a press outside the spotlight can still dismiss
@@ -150,9 +169,14 @@ continue key.
 
 Use `input: null` for manual control. Call `session.press(x, y)` on every
 unclaimed pointer down, even after release. Ignore the press in gameplay
-when the method returns true. The built-in overlay still
-shields visual controls underneath. Supply an input binding to replace the
-default subscriptions.
+when the method returns true. The built-in overlay still shields visual
+controls underneath.
+
+To replace the controls, supply an `InputBinding`. The controller calls
+`bind(input, session, isInteractive)` on enable, `poll()` each active frame
+and `dispose()` on disable. Check `isInteractive()` in event listeners.
+Return the action names you poll from `actionNames()` for development
+warnings about missing actions. Use one binding per controller.
 
 The controller uses its entity's scaled update time. If you pause play on
 `show` and resume on `hide`, put the coach in a running overlay scene or

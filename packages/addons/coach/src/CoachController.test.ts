@@ -3,6 +3,9 @@ import { InputManager, InputManagerKey } from "@yagejs/input";
 import { describe, expect, it, vi } from "vitest";
 import {
   CoachController,
+  COACH_ACTION_MAP,
+  coachControls,
+  type InputBinding,
   CoachStepEvent,
   type CoachStep,
   createCoach,
@@ -15,12 +18,18 @@ const step: CoachStep = {
   dismissOn: { kind: "tap" },
 };
 
-function setup() {
+function setup(binding?: InputBinding) {
   const { entity, context, scene } = createMockEntity();
   const input = new InputManager();
-  input.setActionMap({ fire: ["MouseLeft"] });
+  input.setActionMap({
+    ...COACH_ACTION_MAP,
+    fire: ["MouseLeft"],
+    confirm: ["KeyC"],
+  });
   context.register(InputManagerKey, input);
-  const controller = entity.add(new CoachController());
+  const controller = entity.add(
+    new CoachController(binding ? { input: binding } : {}),
+  );
   return { entity, scene, input, controller };
 }
 
@@ -69,6 +78,7 @@ describe("CoachController", () => {
     const { entity, context } = createMockEntity();
     const input = new InputManager();
     context.register(InputManagerKey, input);
+    input.setActionMap(COACH_ACTION_MAP);
     input.onPointerDown(({ id }) => input.consumePointer(id));
     const controller = entity.add(new CoachController());
     controller.session.show({ ...step, escape: { releaseAfter: 3 } });
@@ -85,19 +95,76 @@ describe("CoachController", () => {
     const s = controller.session;
     s.show({ ...step, armSeconds: 0.5 });
     input.fireKeyDown("Enter");
-    input.fireKeyUp("Enter");
     controller.update(0.5);
+    input.fireKeyUp("Enter");
+    input._clearFrameState();
     expect(s.frame?.input).toBe("keyboard");
     scene.paused = true;
     input.fireKeyDown("Enter");
+    controller.update(0);
     input.fireKeyUp("Enter");
+    input._clearFrameState();
     expect(s.active?.id).toBe("button");
     scene.paused = false;
     input.fireGamepadButton("GamepadA", true);
+    expect(s.active?.id).toBe(step.id);
+    controller.update(0);
     expect(s.active).toBeNull();
+    input._clearFrameState();
     s.show({ id: "jump", text: { text: "Jump" } });
     input.fireKeyDown("Enter");
+    controller.update(0);
     expect(s.active?.id).toBe("jump");
+  });
+
+  it("follows keyboard and gamepad rebinding at runtime", () => {
+    const { input, controller } = setup();
+    controller.session.show(step);
+    input.rebind("coach-continue", "KeyJ", { slot: 0 });
+    input.rebind("coach-continue", "GamepadB", { slot: 1 });
+    input.fireKeyDown("Enter");
+    input.fireGamepadButton("GamepadA", true);
+    controller.update(0);
+    expect(controller.session.active).toBe(step);
+    input.fireKeyDown("KeyJ");
+    controller.update(0);
+    expect(controller.session.active).toBeNull();
+    input._clearFrameState();
+    controller.session.show(step);
+    controller.update(0);
+    expect(controller.session.active).toBe(step);
+    input.fireGamepadButton("GamepadB", true);
+    controller.update(0);
+    expect(controller.session.active).toBeNull();
+  });
+
+  it("accepts a game action name and only polls it while active", () => {
+    const binding = coachControls({ action: "confirm" });
+    const { input, controller } = setup(binding);
+    expect(binding.actionNames?.()).toEqual(["confirm"]);
+    controller.session.show(step);
+    input.fireKeyDown("Enter");
+    controller.update(0);
+    expect(controller.session.active).toBe(step);
+    input.fireKeyDown("KeyC");
+    controller.update(0);
+    expect(controller.session.active).toBeNull();
+    controller.enabled = false;
+    controller.enabled = true;
+    controller.session.show(step);
+    input.fireAction("confirm");
+    controller.update(0);
+    expect(controller.session.active).toBeNull();
+  });
+
+  it("can turn off the continue action while keeping pointer controls", () => {
+    const { input, controller } = setup(coachControls({ action: null }));
+    controller.session.show(step);
+    input.fireKeyDown("Enter");
+    controller.update(0);
+    expect(controller.session.active).toBe(step);
+    input.firePointerDown();
+    expect(controller.session.active).toBeNull();
   });
 
   it("cleans up subscriptions and step state across disable, enable and removal", () => {
@@ -140,39 +207,57 @@ describe("CoachController", () => {
     expect(model.begin({})?.id).toBe(step.id);
   });
 
-  it("provides host control without the input plugin and disposes mounted extensions", () => {
-    const { entity } = createMockEntity();
+  it("mounts a custom binding instead of the default and disposes it with the presenter", () => {
+    const { entity, context } = createMockEntity();
+    const input = new InputManager();
+    context.register(InputManagerKey, input);
     const presenter = { mount: vi.fn(), render: vi.fn(), dispose: vi.fn() };
-    const unsubscribe = vi.fn();
-    const bind = vi.fn(() => unsubscribe);
+    const custom = {
+      bind: vi.fn(),
+      poll: vi.fn(),
+      dispose: vi.fn(),
+      actionNames: vi.fn(() => []),
+    };
     const controller = entity.add(
-      new CoachController({ presenter, input: bind }),
+      new CoachController({ presenter, input: custom }),
     );
-    expect(bind).toHaveBeenCalledWith(entity, controller.session);
+    expect(custom.bind).toHaveBeenCalledWith(
+      input,
+      controller.session,
+      expect.any(Function),
+    );
     expect(presenter.mount).toHaveBeenCalledWith(entity);
     controller.session.show(step);
+    input.firePointerDown();
+    controller.update(0);
+    expect(controller.session.active).toBe(step);
+    expect(custom.poll).toHaveBeenCalledOnce();
     expect(presenter.render).toHaveBeenCalledWith(
       expect.objectContaining({ step }),
     );
     controller.destroy();
     expect(presenter.render).toHaveBeenLastCalledWith(null);
     expect(presenter.dispose).toHaveBeenCalledOnce();
-    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(custom.dispose).toHaveBeenCalledOnce();
   });
 
-  it("unsubscribes even if the host is disabled during binding", () => {
-    const { entity } = createMockEntity();
-    const unbind = vi.fn();
+  it("disposes even if the host is disabled during binding", () => {
+    const { entity, context } = createMockEntity();
+    context.register(InputManagerKey, new InputManager());
+    const dispose = vi.fn();
     const c = new CoachController({
-      input: () => {
-        c.enabled = false;
-        return unbind;
+      input: {
+        bind() {
+          c.enabled = false;
+        },
+        poll: vi.fn(),
+        dispose,
       },
     });
     entity.add(c);
-    expect(unbind).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
     c.destroy();
-    expect(unbind).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
   });
 
   it("records the failing callback through the scene error boundary", () => {
