@@ -6,6 +6,7 @@ import {
   readLevel,
 } from "@yagejs/level";
 import type { JsonObject, LevelCatalog, LevelDocument } from "@yagejs/level";
+import { subtreeIds } from "./attachments.js";
 import {
   compose,
   copy,
@@ -370,14 +371,6 @@ export class PlacementLayout implements PlacementModel {
     let nextId = this.state.nextId;
     let finishes = this.state.finishes;
     const issues: PlacementIssue[] = [];
-    const descendants = (id: string): Set<string> => {
-      const ids = new Set([id]);
-      for (let i = 0; i < objects.length; i++)
-        for (const item of objects)
-          if (item.attachment && ids.has(item.attachment.parent))
-            ids.add(item.id);
-      return ids;
-    };
     const allocate = (): string => {
       integer(nextId + 1, "nextId");
       return `p${nextId++}`;
@@ -428,7 +421,7 @@ export class PlacementLayout implements PlacementModel {
         });
         return;
       }
-      const ids = descendants(item.id);
+      const ids = subtreeIds(objects, item.id);
       if (action.kind === "remove") {
         if (ids.size > 1 && !action.cascade)
           issues.push({
@@ -551,12 +544,15 @@ export class PlacementLayout implements PlacementModel {
     return result;
   }
 
-  private changes(after: PlacementSnapshot): PlacementChange[] {
+  private changes(
+    after: PlacementSnapshot,
+    byId: ReadonlyMap<string, PlacedObject>,
+  ): PlacementChange[] {
     const changes: PlacementChange[] = [];
     const oldPoses = this.resolvePoses(this.state),
       newPoses = this.resolvePoses(after);
     for (const before of this.state.objects) {
-      const item = after.objects.find((o) => o.id === before.id);
+      const item = byId.get(before.id);
       if (!item) changes.push({ operation: "remove", before });
       else {
         if (
@@ -573,7 +569,7 @@ export class PlacementLayout implements PlacementModel {
       }
     }
     for (const item of after.objects)
-      if (!this.state.objects.some((o) => o.id === item.id))
+      if (!oldPoses.has(item.id))
         changes.push({ operation: "place", after: item });
     for (const area of Object.keys(this.areas))
       if (!equal(this.state.finishes[area], after.finishes[area]))
@@ -588,10 +584,11 @@ export class PlacementLayout implements PlacementModel {
     policies: boolean,
     rules = policies,
   ): PlacementResult {
-    const issues = this.invariants(after);
+    const byId = new Map(after.objects.map((item) => [item.id, item]));
+    const issues = this.invariants(after, byId);
     const changes = issues.some((i) => i.code === "attachment")
       ? []
-      : this.changes(after);
+      : this.changes(after, byId);
     const evaluation = freeze({ intent, before: this.state, after, changes });
     if (policies) {
       for (const change of changes) {
@@ -647,7 +644,10 @@ export class PlacementLayout implements PlacementModel {
     });
   }
 
-  private invariants(snapshot: PlacementSnapshot): PlacementIssue[] {
+  private invariants(
+    snapshot: PlacementSnapshot,
+    byId: ReadonlyMap<string, PlacedObject>,
+  ): PlacementIssue[] {
     const issues: PlacementIssue[] = [];
     const add = (
       code: string,
@@ -662,7 +662,6 @@ export class PlacementLayout implements PlacementModel {
         ...(other ? { other } : {}),
       });
     };
-    const byId = new Map(snapshot.objects.map((item) => [item.id, item]));
     // Validate links before deriving transforms, so cycles are inspectable refusals.
     for (const item of snapshot.objects) {
       const seen = new Set([item.id]);

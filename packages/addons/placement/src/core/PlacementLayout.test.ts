@@ -326,6 +326,28 @@ describe("PlacementLayout", () => {
     expect(model.snapshot().objects).toHaveLength(2);
   });
 
+  it("reports changes in snapshot order even when batch commands are reordered", () => {
+    const model = layout();
+    model.commit(place("table", 100));
+    model.commit(place("table", 200));
+    const result = model.preview({
+      kind: "batch",
+      commands: [
+        place("table", 400),
+        { kind: "modify", id: "p2", variant: "teal" },
+        { kind: "move", id: "p2", target: target(300) },
+        { kind: "remove", id: "p1" },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.changes).toMatchObject([
+      { operation: "remove", before: { id: "p1" } },
+      { operation: "move", after: { id: "p2" } },
+      { operation: "modify", after: { id: "p2" } },
+      { operation: "place", after: { id: "p3" } },
+    ]);
+  });
+
   it("revalidates undo and redo without losing history after a refusal", () => {
     let locked = false;
     const model = layout({

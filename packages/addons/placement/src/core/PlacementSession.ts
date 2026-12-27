@@ -1,3 +1,4 @@
+import { subtreeIds } from "./attachments.js";
 import { compose, finite, pose, relative } from "./geometry.js";
 import type {
   PlacementCommand,
@@ -91,18 +92,14 @@ export class PlacementSession {
         : undefined;
     const type = command.kind === "place" ? command.type : item?.type;
     if (!type) return;
-    const excluded = new Set<string>();
-    if (item && command.kind === "move") {
-      excluded.add(item.id);
-      for (let i = 0; i < snapshot.objects.length; i++)
-        for (const o of snapshot.objects)
-          if (o.attachment && excluded.has(o.attachment.parent))
-            excluded.add(o.id);
-    }
     let best:
       | { target: PlacementTarget; priority: number; distance: number }
       | undefined;
-    if (options.snap !== false)
+    if (options.snap !== false) {
+      const excluded =
+        command.kind === "move"
+          ? subtreeIds(snapshot.objects, command.id)
+          : new Set<string>();
       for (const parent of snapshot.objects) {
         if (parent.area !== area || excluded.has(parent.id)) continue;
         for (const [socketId, socket] of Object.entries(
@@ -155,6 +152,7 @@ export class PlacementSession {
             best = { target, priority, distance };
         }
       }
+    }
     const target = best?.target ?? {
       area,
       pose: {
