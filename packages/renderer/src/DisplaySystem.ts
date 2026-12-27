@@ -6,17 +6,13 @@ import {
   QueryCacheKey,
   ErrorBoundaryKey,
 } from "@yagejs/core";
-import type {
-  EngineContext,
-  ErrorBoundary,
-  QueryResult,
-  Scene,
-} from "@yagejs/core";
+import type { EngineContext, ErrorBoundary, QueryResult } from "@yagejs/core";
+import type { RenderLayer } from "./RenderLayer.js";
 import type { SceneRenderTreeProvider } from "./SceneRenderTree.js";
 import { SceneRenderTreeProviderKey } from "./SceneRenderTree.js";
 import type { RendererPlugin } from "./RendererPlugin.js";
 import { RendererKey } from "./types.js";
-import { CameraComponent } from "./CameraComponent.js";
+import { type CameraBinding, CameraComponent } from "./CameraComponent.js";
 import { compareCameras } from "./cameraOrder.js";
 import { SortGroupComponent, sortOwnerOf } from "./SortGroupComponent.js";
 import { VisualComponent } from "./VisualComponent.js";
@@ -171,58 +167,35 @@ export class DisplaySystem extends System {
     }
   }
 
-  /**
-   * Apply per-layer camera transforms for every live scene.
-   *
-   * Layers are reset to identity first so disabling or destroying the last
-   * camera cannot leave stale transforms behind on a scene's containers.
-   *
-   * Within a scene, enabled cameras are sorted by ascending `priority`; when
-   * multiple cameras bind the same layer, the later write wins, so the
-   * highest-priority camera fully overwrites translation, scale, and rotation
-   * rather than blending with earlier cameras.
-   *
-   * Each binding's three ratios (`translateRatio`, `rotateRatio`, `scaleRatio`)
-   * independently blend from identity (`0`) to full camera effect (`1`). All
-   * default to `1`, matching the classic "this layer follows the camera"
-   * behavior. Parallax is `translateRatio < 1`; a billboard layer is
-   * `rotateRatio: 0, scaleRatio: 0`.
-   */
+  /** Writing an intermediate camera pose would invalidate the whole layer in Pixi. */
   private applyCameraTransforms(): void {
-    // Reset every live scene's layers to identity. This must cover scenes
-    // even when they have no active camera — otherwise layers keep the last
-    // transform after the final camera is destroyed/disabled.
-    for (const [, tree] of this.treeProvider.allTrees()) {
-      for (const layer of tree.getAll()) {
-        syncCameraTransform(layer.container);
-      }
-    }
-
-    const camerasByScene = new Map<Scene, CameraComponent[]>();
+    const winners = new Map<
+      RenderLayer,
+      { camera: CameraComponent; binding: CameraBinding }
+    >();
     for (const entity of this.cameraQuery) {
-      const cam = entity.get(CameraComponent);
+      const camera = entity.get(CameraComponent);
       const scene = entity.tryScene;
-      if (!scene || !cam.effectiveEnabled) continue;
-      const list = camerasByScene.get(scene);
-      if (list) list.push(cam);
-      else camerasByScene.set(scene, [cam]);
-    }
-
-    for (const [scene, cameras] of camerasByScene) {
+      if (!scene || !camera.effectiveEnabled) continue;
       const tree = this.treeProvider.getTree(scene);
       if (!tree) continue;
 
-      cameras.sort(compareCameras);
-
-      for (const cam of cameras) {
-        const bindings = cam.getResolvedBindings(tree);
-
-        for (const binding of bindings) {
-          const layer = tree.tryGet(binding.layer);
-          if (!layer) continue;
-
-          syncCameraTransform(layer.container, cam, binding);
+      for (const binding of camera.getResolvedBindings(tree)) {
+        const layer = tree.tryGet(binding.layer);
+        if (!layer) continue;
+        const current = winners.get(layer);
+        // A camera may name the same layer more than once. Its last binding wins.
+        if (!current || compareCameras(camera, current.camera) >= 0) {
+          winners.set(layer, { camera, binding });
         }
+      }
+    }
+
+    // Unbound layers return to identity even if the scene lost its last camera.
+    for (const [, tree] of this.treeProvider.allTrees()) {
+      for (const layer of tree.getAll()) {
+        const winner = winners.get(layer);
+        syncCameraTransform(layer.container, winner?.camera, winner?.binding);
       }
     }
   }
