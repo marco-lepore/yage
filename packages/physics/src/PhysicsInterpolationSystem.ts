@@ -4,6 +4,7 @@ import { PhysicsWorldManagerKey } from "./types.js";
 import { RigidBodyComponent } from "./RigidBodyComponent.js";
 import type { PhysicsWorldManager } from "./PhysicsWorldManager.js";
 import { sceneTimeScale } from "./stepSchedule.js";
+import { syncEntities } from "./syncEntities.js";
 
 /**
  * Computes each scene's interpolation alpha, then blends previous and current
@@ -57,10 +58,15 @@ export class PhysicsInterpolationSystem extends System {
 
       const alpha = ctx.alphaRef.value;
 
-      for (const entity of scene.getEntities()) {
+      for (const entity of syncEntities(scene, ctx.world)) {
         if (!entity.isActive) continue;
         const rb = entity.tryGet(RigidBodyComponent);
-        if (!rb || rb._bodyHandle === -1 || rb.type === "static") continue;
+        if (
+          !rb ||
+          rb.type === "static" ||
+          !ctx.world.bodyMap.has(rb._bodyHandle)
+        )
+          continue;
 
         const transform = entity.get(Transform);
         const kinematic = rb.type === "kinematic";

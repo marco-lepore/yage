@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
 // Real physics, not the usual mocks: these tests observe how Rapier decodes a
 // handle it never issued, how it reuses a freed one, and what a body-type
@@ -83,6 +83,78 @@ function systemsFor(ctx: PhysicsTestContext) {
 }
 
 describe("body and collider handles (real Rapier)", () => {
+  it("skips unrelated entities during steps, interpolation and zero-step updates", async () => {
+    const ctx = await createPhysicsTestContext({ gravity: { x: 0, y: 0 } });
+    const { scene } = ctx;
+    const scenery = scene.spawn("scenery");
+    const lookup = vi.spyOn(scenery, "tryGet");
+    const membership = vi.spyOn(scenery, "has");
+    const platform = scene.spawn("platform");
+    const transform = platform.add(new Transform());
+    const rb = platform.add(new RigidBodyComponent({ type: "kinematic" }));
+    scene.spawn("background");
+    const systems = systemsFor(ctx);
+
+    scene.timeScale = 0.5;
+    transform.setPosition(40, 0);
+    systems.tick();
+    expect(rb.positionX).toBeCloseTo(0);
+    systems.tick();
+    expect(rb.positionX).toBeCloseTo(40);
+    expect(transform.position.x).toBeCloseTo(0);
+    systems.tick();
+    expect(transform.position.x).toBeCloseTo(20);
+    expect(lookup).not.toHaveBeenCalledWith(RigidBodyComponent);
+    expect(membership).not.toHaveBeenCalledWith(RigidBodyComponent);
+  });
+
+  it("keeps scene order when the parent gets its body after the child", async () => {
+    const ctx = await createPhysicsTestContext({ gravity: { x: 0, y: 0 } });
+    const { scene } = ctx;
+    const parent = scene.spawn("parent");
+    const transform = parent.add(new Transform());
+    const child = spawnBox(scene, "child", 100, 0);
+    parent.addChild(child.entity);
+    const rb = parent.add(new RigidBodyComponent({ type: "dynamic" }));
+    rb.setVelocityX(600);
+    for (let i = 0; i < 10; i++) scene.spawn("scenery");
+
+    const physics = new PhysicsSystem();
+    physics._setContext(ctx.context);
+    physics.update(DT);
+    expect(transform.position.x).toBeCloseTo(10);
+    expect(child.transform.worldPosition.x).toBeCloseTo(100);
+
+    const interpolation = new PhysicsInterpolationSystem();
+    interpolation._setContext(ctx.context);
+    interpolation.update(DT);
+    expect(transform.position.x).toBeCloseTo(0);
+    expect(child.transform.worldPosition.x).toBeCloseTo(100);
+  });
+
+  it("syncs a component once even with a second low-level body on its entity", async () => {
+    const ctx = await createPhysicsTestContext({ gravity: { x: 0, y: 0 } });
+    const box = spawnBox(ctx.scene, "box", 0, 0);
+    ctx.physicsWorld.createBody(box.entity, { type: "static" });
+    for (let i = 0; i < 10; i++) ctx.scene.spawn("scenery");
+    box.rb.setVelocityX(600);
+
+    systemsFor(ctx).tick();
+    expect(box.rb.positionX).toBeCloseTo(10);
+    expect(box.transform.position.x).toBeCloseTo(0);
+  });
+
+  it("leaves a removed body's transform alone during interpolation", async () => {
+    const ctx = await createPhysicsTestContext();
+    const box = spawnBox(ctx.scene, "box", 0, 0);
+    spawnGround(ctx.scene, 0, 300);
+    ctx.physicsWorld.removeBody(box.rb._bodyHandle);
+    box.transform.setPosition(120, 0);
+
+    systemsFor(ctx).tick();
+    expect(box.transform.position.x).toBe(120);
+  });
+
   it("a destroyed component reads its own Transform and writes nothing", async () => {
     const { scene, physicsWorld } = await createPhysicsTestContext();
     spawnGround(scene, 0, 300);

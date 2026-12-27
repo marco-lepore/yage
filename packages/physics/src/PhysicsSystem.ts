@@ -17,6 +17,7 @@ import { ColliderComponent } from "./ColliderComponent.js";
 import type { PhysicsWorld } from "./PhysicsWorld.js";
 import type { PhysicsWorldManager } from "./PhysicsWorldManager.js";
 import { pendingPhysicsTime, sceneTimeScale } from "./stepSchedule.js";
+import { syncEntities } from "./syncEntities.js";
 
 /**
  * Steps per-scene physics worlds and synchronises Rapier ↔ Transform.
@@ -91,15 +92,15 @@ export class PhysicsSystem extends System {
    * at most 1.
    */
   private preStep(scene: Scene, world: PhysicsWorld, share: number): void {
-    for (const entity of scene.getEntities()) {
+    for (const entity of syncEntities(scene, world)) {
       if (!entity.isActive) continue;
       const rb = entity.tryGet(RigidBodyComponent);
       if (!rb || rb._bodyHandle === -1) continue;
 
-      entity.tryGet(ColliderComponent)?._syncScale();
-
       const body = world.getBody(rb._bodyHandle);
       if (!body) continue;
+
+      entity.tryGet(ColliderComponent)?._syncScale();
 
       // Kinematic bodies move toward the captured target, not toward the
       // Transform itself — the Transform usually holds the interpolated
@@ -137,7 +138,7 @@ export class PhysicsSystem extends System {
 
   /** Post-step: sync Rapier state back for dynamic and kinematic bodies. */
   private postStep(scene: Scene, world: PhysicsWorld): void {
-    for (const entity of scene.getEntities()) {
+    for (const entity of syncEntities(scene, world)) {
       if (!entity.isActive) continue;
       const rb = entity.tryGet(RigidBodyComponent);
       if (!rb || rb._bodyHandle === -1) continue;
@@ -172,7 +173,7 @@ export class PhysicsSystem extends System {
 
   /** Hand every kinematic body's target back to its Transform, for an update with no step. */
   private restoreKinematicTargets(scene: Scene, world: PhysicsWorld): void {
-    for (const entity of scene.getEntities()) {
+    for (const entity of syncEntities(scene, world)) {
       if (!entity.isActive) continue;
       const rb = entity.tryGet(RigidBodyComponent);
       if (!rb || rb._bodyHandle === -1) continue;
