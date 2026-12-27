@@ -196,3 +196,19 @@ export function placeElement(
   }
   transform.place(left, top);
 }
+
+/** Place visible children and apply their subtrees' computed layouts. */
+export function applyChildLayouts(children: readonly UIElement[]): void {
+  for (const child of children) {
+    // Hidden children have zero-size Yoga boxes. Applying one would clamp a
+    // scroll view's offset to zero.
+    if (!child.displayObject.visible) continue;
+    // Read the two edges directly to avoid allocating a layout object per child.
+    placeElement(
+      child,
+      child.yogaNode.getComputedLeft(),
+      child.yogaNode.getComputedTop(),
+    );
+    child.applyLayout?.();
+  }
+}

@@ -45,7 +45,7 @@ import {
 import { runUICallback } from "./error-boundary.js";
 
 import { type ColorBackground, isTextureBackground } from "./types.js";
-import { placeElement } from "./internal/element-transform.js";
+import { applyChildLayouts } from "./internal/element-transform.js";
 
 /** Background a button falls back to when the caller supplies none. */
 const DEFAULT_BG: ColorBackground = { color: 0x444444, alpha: 1, radius: 4 };
@@ -354,17 +354,7 @@ export class UIButton extends UIElementBase implements UIContainerElement {
 
   /** Apply Yoga-computed positions to children and resize background. */
   applyLayout(): void {
-    for (const child of this._children) {
-      // Scalar getters, not `getComputedLayout()`: the Yoga binding returns
-      // that as a value object, allocating a fresh six-field object per child
-      // per frame, and only the two edges below are read.
-      placeElement(
-        child,
-        child.yogaNode.getComputedLeft(),
-        child.yogaNode.getComputedTop(),
-      );
-      child.applyLayout?.();
-    }
+    applyChildLayouts(this._children);
     warnChildOverflow(this.yogaNode, this._children, this._debugLabel);
     this._computedWidth = this.yogaNode.getComputedWidth();
     this._computedHeight = this.yogaNode.getComputedHeight();

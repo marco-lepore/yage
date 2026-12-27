@@ -52,7 +52,10 @@ import {
 } from "./internal/focus-stack-warning.js";
 import { applyFlexContainerProps } from "./internal/flex-container.js";
 import type { FlexContainerDefaults } from "./internal/flex-container.js";
-import { BELOW_ELEMENTS, placeElement } from "./internal/element-transform.js";
+import {
+  applyChildLayouts,
+  BELOW_ELEMENTS,
+} from "./internal/element-transform.js";
 
 /** What a panel's container props fall back to when one is dropped. */
 const PANEL_DEFAULTS: FlexContainerDefaults = {
@@ -306,19 +309,7 @@ export class UIPanel extends UIElementBase implements UIContainerElement {
    * Call this after yogaNode.calculateLayout() on the root.
    */
   applyLayout(): void {
-    for (const child of this._children) {
-      // Scalar getters, not `getComputedLayout()`: the Yoga binding returns
-      // that as a value object, allocating a fresh six-field object per child
-      // per frame, and only the two edges below are read.
-      placeElement(
-        child,
-        child.yogaNode.getComputedLeft(),
-        child.yogaNode.getComputedTop(),
-      );
-
-      child.applyLayout?.();
-    }
-
+    applyChildLayouts(this._children);
     warnChildOverflow(this.yogaNode, this._children, this._debugLabel);
 
     const w = this.yogaNode.getComputedWidth();
