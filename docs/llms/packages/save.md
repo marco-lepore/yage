@@ -188,6 +188,35 @@ await save.listSlots("run", { prefix: `${profile}/` });
 
 Migration runs on read when the stored version is older than the requested version.
 
+### Older records and missing fields
+
+When `restore` or `loadSlot` applies a compound store, any missing leaf gets
+its default. Switching slots cannot carry a later addition across from the
+previous session. Defaults and decoded values apply together. A failed
+migration, default factory or decoder leaves the store intact.
+
+Pass `{ resetMissing: false }` to keep missing leaves as they were.
+Direct `store.hydrate(data)` keeps that partial-update behavior by default.
+Use `store.hydrate(data, { resetMissing: true })` for replacement. A missing
+unslotted document still leaves the entire store alone. Custom serializable
+objects retain their own hydration rules.
+
+### Testing a loader
+
+Import `createSaveFixture` and `saveKey` from `@yagejs/save/testing`. Pass
+`fixture.adapter` to `createSave`. Use `saveKey(id, slot?)` to seed the
+same document your game loads, or supply your own adapter key for a custom format.
+
+1. Call `await fixture.seed(key, raw)` with a saved JSON string, corrupt bytes
+   or a future version. Load it through the game's normal entry point.
+2. Call `fixture.assertRead(key)` to check the loader read an existing record
+   since the last seed or assertion. Inspect bytes with `await fixture.peek(key)`
+   without recording a read.
+3. Save the migrated state and restore into a fresh store. Check a value that
+   differs from its default. Repeat after loading another slot.
+4. Use `fixture.failWrite(2)` to let a backup succeed and reject the next write.
+   The failure fires once. Omitting the argument fails the first write.
+
 ```ts yage-group="save" yage-file="versioning.ts"
 import { createRecord } from "@yagejs/core";
 import { save } from "./persistence/save.js";
