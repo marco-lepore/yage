@@ -114,7 +114,8 @@ interface QueuedPointerState {
   terminalQueued: boolean;
 }
 
-interface FramePointerPress {
+interface FramePointerEdge {
+  kind: "press" | PointerReleaseInfo["reason"];
   info: PointerInfo;
   worldPos: Vec2;
   consumed: boolean;
@@ -348,8 +349,7 @@ export class InputManager {
   private queuedPointers = new Map<number, QueuedPointerState>();
   private nextPointerGeneration = 1;
   /** Pointer-down edges retained until the end of the rendered frame. */
-  private pointerPressesThisFrame: FramePointerPress[] = [];
-  private pointerReleasesThisFrame: PointerReleaseInfo[] = [];
+  private readonly pointerEdgesThisFrame: FramePointerEdge[] = [];
   /** Id of the pointer the browser last marked `isPrimary`, or `null` when none are tracked. */
   private primaryPointerId: number | null = null;
   /**
@@ -1217,7 +1217,8 @@ export class InputManager {
       "getPointerPresses",
     );
     const out: PointerPressInfo[] = [];
-    for (const press of this.pointerPressesThisFrame) {
+    for (const press of this.pointerEdgesThisFrame) {
+      if (press.kind !== "press") continue;
       if (
         options.button !== undefined &&
         press.info.button !== options.button
@@ -1228,6 +1229,7 @@ export class InputManager {
       if (consumed === "only" && !press.consumed) continue;
       out.push({
         ...press.info,
+        buttons: new Set(press.info.buttons),
         worldPos: press.worldPos,
         consumed: press.consumed,
       });
@@ -1246,12 +1248,19 @@ export class InputManager {
       "getPointerReleases",
     );
     const out: PointerReleaseInfo[] = [];
-    for (const edge of this.pointerReleasesThisFrame) {
-      if (options.button !== undefined && edge.button !== options.button)
+    for (const edge of this.pointerEdgesThisFrame) {
+      if (edge.kind === "press") continue;
+      if (options.button !== undefined && edge.info.button !== options.button)
         continue;
       if (consumed === "exclude" && edge.consumed) continue;
       if (consumed === "only" && !edge.consumed) continue;
-      out.push({ ...edge, buttons: new Set(edge.buttons) });
+      out.push({
+        ...edge.info,
+        worldPos: edge.worldPos,
+        reason: edge.kind,
+        consumed: edge.consumed,
+        buttons: new Set(edge.info.buttons),
+      });
     }
     return out;
   }
@@ -1352,14 +1361,9 @@ export class InputManager {
 
   private claimPointerCycle(id: number, generation: number): void {
     this.consumedPointers.set(id, generation);
-    for (const [index, edge] of this.pointerReleasesThisFrame.entries()) {
-      if (edge.id === id && edge.generation === generation && !edge.consumed) {
-        this.pointerReleasesThisFrame[index] = { ...edge, consumed: true };
-      }
-    }
-    for (const press of this.pointerPressesThisFrame) {
-      if (press.info.id === id && press.info.generation === generation) {
-        press.consumed = true;
+    for (const edge of this.pointerEdgesThisFrame) {
+      if (edge.info.id === id && edge.info.generation === generation) {
+        edge.consumed = true;
       }
     }
   }
@@ -2625,8 +2629,7 @@ export class InputManager {
     this.stepHoldRotatedAt = -1;
     this.pointers.clear();
     this.queuedPointers.clear();
-    this.pointerPressesThisFrame.length = 0;
-    this.pointerReleasesThisFrame.length = 0;
+    this.pointerEdgesThisFrame.length = 0;
     this.primaryPointerId = null;
     this.mouseButtonAggregate.clear();
     this.consumedPointers.clear();
@@ -2996,7 +2999,8 @@ export class InputManager {
     if (info.button >= 0 && info.button <= 2) {
       pointer.buttons.add(info.button);
       pointer.isDown = true;
-      this.pointerPressesThisFrame.push({
+      this.pointerEdgesThisFrame.push({
+        kind: "press",
         info: this.toPointerInfo(pointer, info.button),
         worldPos,
         consumed,
@@ -3004,7 +3008,8 @@ export class InputManager {
       this.recomputeMouseAggregate(info.button);
     } else {
       pointer.isDown = pointer.buttons.size > 0;
-      this.pointerPressesThisFrame.push({
+      this.pointerEdgesThisFrame.push({
+        kind: "press",
         info: this.toPointerInfo(pointer, info.button),
         worldPos,
         consumed,
@@ -3028,10 +3033,10 @@ export class InputManager {
       this.recomputeMouseAggregate(info.button);
     }
     pointer.isDown = pointer.buttons.size > 0;
-    this.pointerReleasesThisFrame.push({
-      ...this.toPointerInfo(pointer, info.button),
+    this.pointerEdgesThisFrame.push({
+      info: this.toPointerInfo(pointer, info.button),
       worldPos,
-      reason: "release",
+      kind: "release",
       consumed: this.isClaimed(info.id, generation),
     });
     if (!pointer.isDown) {
@@ -3067,13 +3072,12 @@ export class InputManager {
       this.recomputeMouseAggregate(button, "engine");
     }
     if (hadActivePress) {
-      const edge = {
-        ...this.toPointerInfo(pointer),
+      this.pointerEdgesThisFrame.push({
+        info: this.toPointerInfo(pointer),
         worldPos: this.pointerWorldPosition(pointer),
         consumed: this.isClaimed(id, generation),
-        reason: "cancel" as const,
-      };
-      this.pointerReleasesThisFrame.push(edge);
+        kind: "cancel",
+      });
       this.notifyPointerListeners(
         this.pointerUpListeners,
         pointer,
@@ -3491,8 +3495,7 @@ export class InputManager {
     this.actionPressesThisFrame.clear();
     this.actionReleasesThisFrame.clear();
     this.playerReleasesThisFrame.clear();
-    this.pointerPressesThisFrame.length = 0;
-    this.pointerReleasesThisFrame.length = 0;
+    this.pointerEdgesThisFrame.length = 0;
     const endedPulses = [...this.pulsedSyntheticActions];
     this.pulsedSyntheticActions.clear();
     // Fixed-step windows outlive the frame — a frame can run zero steps —
