@@ -145,6 +145,28 @@ ease-in or ease-out, cubic ease-in-out, back overshoot, or a cubic Bézier. A
 curve changes timing along a straight segment; it does not bend the path.
 Booleans and enums switch at their keys and require hold curves.
 
+## Start from a live pose
+
+An actor who can stop anywhere on screen may jump to the entrance clip's
+first position. Add `start: "current"` beside `targets` in the `play` call
+above to start where the actor is standing. On each track with at least two
+keys, the first segment uses the actor's current value and follows the
+authored curve to the second key. A track with one key still applies that key
+immediately.
+
+For a gradual handoff across all tracks, leave `start` at its default
+`"authored"` and set `blendInFrames: 6` on a clip at least six frames long.
+At frame 3 the player mixes the starting pose equally with the clip's frame-3
+pose. At frame 6 the clip has full control. Both start options affect only
+the first pass, so a loop returns to the authored first key. Markers stay at
+their original frames.
+
+To preview a transition without playing it, pass one clip's samples to
+another with `next.blend(3, previous.sample(12), 0.5)`. The result includes
+the next clip's tracks, matched by target slot and property. The weight runs
+from 0 for the previous pose to 1 for the next. Booleans and enums switch at
+0.5. A new track without a matching source uses its own value throughout.
+
 ## Events and playback controls
 
 The player applies the exact pose at a marker's frame before it dispatches the

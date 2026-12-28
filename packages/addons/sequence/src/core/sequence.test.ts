@@ -202,6 +202,17 @@ describe("sequence contract", () => {
       true,
       "idle",
     ]);
+    const from = clip.sample(0);
+    expect(clip.blend(60, from, 0.5).map((s) => s.value)).toEqual([
+      0x800080,
+      false,
+      "wave",
+    ]);
+    expect(clip.blend(60, from, 0.25).map((s) => s.value)).toEqual([
+      0xbf0040,
+      true,
+      "idle",
+    ]);
     expect(clip.sample(60).map((s) => s.value)).toEqual([
       0x0000ff,
       false,
@@ -498,4 +509,196 @@ describe("position inverse mapping", () => {
       });
     }
   }
+});
+
+describe("pose transitions", () => {
+  it("uses the current value for each first segment in destination space", () => {
+    const s = setup();
+    const clip = new SequenceClip(document("easeInQuad"));
+    s.player.play(clip, {
+      targets: s.targets,
+      rect: { x: 10, y: 20, width: 1600, height: 900 },
+      start: "current",
+      cancel: "restore",
+    });
+    expect(s.events[0]).toMatchObject({ label: "start", x: 17, rotation: 7 });
+    s.player.advance(1);
+    expect(s.state.position).toEqual({
+      x: 17 + (1610 - 17) * 0.25,
+      y: 19 + (470 - 19) * 0.25,
+    });
+    expect(s.state.rotation).toBe(4.5);
+    expect(s.events[1]?.x).toBe(s.state.position.x);
+    s.player.seek(60);
+    expect(s.state.position).toEqual({ x: 1610, y: 470 });
+    s.player.cancel();
+    expect(s.state.position).toEqual({ x: 17, y: 19 });
+    expect(clip.sample(0)[0]?.value).toEqual({ x: 0, y: 300 });
+  });
+
+  it("blends with the moving eased pose independently of first-key replacement", () => {
+    const s = setup();
+    const clip = new SequenceClip(document("easeInQuad"));
+    s.player.play(clip, { targets: s.targets, blendInFrames: 60 });
+    s.player.advance(1);
+    // The clip is at x=200 at frame 30. A half fade mixes that pose with x=17.
+    expect(s.state.position.x).toBe(108.5);
+    expect(s.events[1]?.x).toBe(108.5);
+    s.player.seek(60);
+    expect(s.state.position.x).toBe(800);
+  });
+
+  it("holds current boolean and enum values through the first segment", () => {
+    const { player } = setup();
+    const definitions = {
+      visible: { kind: "boolean" },
+      mood: { kind: "enum", values: ["ready", "idle", "wave"] },
+    } as const;
+    const tracks = [
+      { property: "visible", values: [true, true] },
+      { property: "mood", values: ["idle", "wave"] },
+    ].map(({ property, values }) => ({
+      id: property,
+      target: "actor",
+      property,
+      keys: values.map((value, i) => ({
+        id: property + i,
+        frame: 30 * i,
+        value,
+        curve: "hold",
+      })),
+    }));
+    const clip = new SequenceClip({
+      ...document(),
+      targets: { actor: { properties: definitions, events: {} } },
+      tracks,
+      events: [],
+    });
+    let visible = false;
+    let mood = "ready";
+    const properties = {
+      visible: sequenceProperty(
+        definitions.visible,
+        () => false,
+        (v) => {
+          visible = v;
+        },
+      ),
+      mood: sequenceProperty(
+        definitions.mood,
+        () => "ready",
+        (v) => {
+          mood = v;
+        },
+      ),
+    };
+    player.play(clip, {
+      targets: { actor: { properties, events: {} } },
+      start: "current",
+    });
+    player.seek(29.99);
+    expect([visible, mood]).toEqual([false, "ready"]);
+    player.seek(30);
+    expect([visible, mood]).toEqual([true, "wave"]);
+  });
+
+  it("preserves the captured pose exactly at frame zero with overshoot easing", () => {
+    const s = setup();
+    s.player.play(new SequenceClip(document("easeOutBack")), {
+      targets: s.targets,
+      start: "current",
+    });
+    expect(s.state.position).toEqual({ x: 17, y: 19 });
+  });
+
+  it("fades single-key poses, samples crossed markers and restores on finish", () => {
+    const s = setup();
+    const data = document();
+    const clip = new SequenceClip({
+      ...data,
+      tracks: data.tracks.map((t) => ({ ...t, keys: t.keys.slice(0, 1) })),
+    });
+    s.player.play(clip, {
+      targets: s.targets,
+      blendInFrames: 60,
+      finish: "restore",
+      speed: 2,
+    });
+    expect(s.state.rotation).toBe(7);
+    s.player.seek(15);
+    expect(s.state.rotation).toBe(5.25);
+    s.player.advance(1);
+    expect(s.events.map((e) => e.rotation)).toEqual([7, 3.5, 0]);
+    expect(s.state.rotation).toBe(7);
+    s.player.play(clip, { targets: s.targets, start: "current" });
+    expect(s.state.rotation).toBe(0);
+  });
+
+  it.each([{ start: "current" as const }, { blendInFrames: 15 }])(
+    "starts subsequent loops at the authored pose with %o",
+    (transition) => {
+      const s = setup();
+      s.player.play(new SequenceClip(document()), {
+        targets: s.targets,
+        ...transition,
+        loop: true,
+      });
+      s.player.advance(2);
+      expect(s.events.map((e) => e.x)).toEqual([
+        17,
+        transition.start ? 408.5 : 400,
+        800,
+        0,
+      ]);
+      s.player.seek(0);
+      expect(s.state.rotation).toBe(0);
+    },
+  );
+
+  it("blends mapped samples by slot and property with independent track order", () => {
+    const d = document();
+    const a = new SequenceClip({ ...d, tracks: [...d.tracks].reverse() });
+    const b = new SequenceClip(d);
+    const from = a.sample(0);
+    const rect = { x: 20, y: 10, width: 1600, height: 600 };
+    expect(b.blend(60, from, 0.5, { rect }).map((s) => s.value)).toEqual([
+      { x: 810, y: 305 },
+      1,
+    ]);
+    expect(b.blend(60, from.slice(0, 1), 0).map((s) => s.value)).toEqual([
+      { x: 800, y: 300 },
+      0,
+    ]);
+    expect(b.blend(60, from, 1)).toEqual(b.sample(60));
+    expect(() => b.blend(0, from, NaN)).toThrow(/weight/);
+    expect(() => b.blend(0, from, 1.1)).toThrow(/weight/);
+    expect(() => b.blend(0, [...from, ...from], 0.5)).toThrow(/duplicate/);
+    expect(() =>
+      b.blend(
+        0,
+        [{ target: "actor", property: "rotation", value: "bad" }],
+        0.5,
+      ),
+    ).toThrow(/rotation/);
+  });
+
+  it("rejects ambiguous or invalid transitions before writing", () => {
+    const s = setup();
+    const clip = new SequenceClip(document());
+    for (const blendInFrames of [-1, 61, Infinity]) {
+      expect(() =>
+        s.player.play(clip, { targets: s.targets, blendInFrames }),
+      ).toThrow(/blendInFrames/);
+    }
+    expect(() =>
+      s.player.play(clip, {
+        targets: s.targets,
+        start: "current",
+        blendInFrames: 20,
+      }),
+    ).toThrow(/choose/);
+    expect(s.state.rotation).toBe(7);
+    expect(s.player.state).toBe("idle");
+    expect(s.events).toHaveLength(0);
+  });
 });
