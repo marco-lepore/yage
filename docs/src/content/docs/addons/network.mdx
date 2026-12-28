@@ -269,11 +269,71 @@ const current = await client.score();
 ```
 
 A successful command saves a receipt keyed by API, player and request ID.
-A retry returns the saved result even if the current total has changed.
+By default a retry returns the saved result even if the total has changed.
+The handler does not run again. Check access before dispatch if the saved
+reply contains information a player can lose permission to see.
 Changing the operation or arguments for an existing key returns 409. Errors
 and invalid replies roll back both the writes and the receipt. A failed
 command can run again. Separate request IDs can race. Use row locks,
 conditional updates or unique constraints to enforce game invariants.
+
+### Return a current view with the original reward
+
+A player spends five tickets, spends the last ticket on a second draw, then
+retries the first draw. They should see the original five rewards and a
+balance of zero. Use `projectedCommand` in the server's handler table. The
+client still calls a regular `command`.
+
+```ts
+import { command, defineApi, NetworkError } from "@yagejs-addons/network";
+import { createClient } from "@yagejs-addons/network/http/client";
+import {
+  createDispatcher, createMemoryStore, projectedCommand, type Handlers,
+} from "@yagejs-addons/network/http/server";
+import { z } from "zod";
+
+const rewards = z.array(z.string());
+const shop = defineApi("shop-v1", {
+  draw: command(z.literal([1, 5]), z.strictObject({ rewards, tickets: z.int() })),
+});
+
+type Wallets = Map<string, number>;
+const handlers: Handlers<typeof shop.operations, Wallets> = {
+  draw: projectedCommand({
+    outcome: rewards,
+    execute({ db, playerId }, count) {
+      const tickets = db.get(playerId) ?? 0;
+      if (tickets < count) throw new NetworkError("out_of_tickets", 409);
+      db.set(playerId, tickets - count);
+      return Array.from({ length: count }, () => crypto.randomUUID());
+    },
+    project({ db, playerId }, rewards) {
+      const tickets = db.get(playerId);
+      if (tickets === undefined) throw new NetworkError("no_account", 403);
+      return { rewards, tickets };
+    },
+  }),
+};
+const store = createMemoryStore(new Map([["alice", 6]]));
+const dispatch = createDispatcher(shop, { store, handlers });
+// Local example. A remote host gets the player ID from the verified session.
+const client = createClient(shop, call => dispatch({ ...call, playerId: "alice" }));
+const first = await client.draw(5, { requestId: "one" });
+await client.draw(1, { requestId: "two" });
+const retry = await client.draw(5, { requestId: "one" });
+// retry.rewards matches first.rewards. retry.tickets is 0.
+```
+
+Only `execute` changes the game. It runs once per successful request ID.
+The receipt stores the validated outcome. On every attempt, including the
+first, `project(context, outcome, input)` reads the current state and checks
+access. Keep it free of writes and external effects. Both steps share the
+transaction and one server timestamp. A retry gets a new timestamp.
+
+An invalid first response rolls back the spend and receipt. A failed
+projection on replay leaves the original receipt intact. Version your API
+when changing incompatible outcome formats. Switching between ordinary
+and projected commands with an existing key returns 409.
 
 ### Store durable data
 
@@ -286,12 +346,37 @@ read-only. Keep external effects in a transactional outbox. Define a receipt
 retention policy for the whole retry window. Deleting a receipt permits a
 late retry to execute again.
 
+### Use a synchronous transaction
+
+For a host such as a SQLite-backed Durable Object using `transactionSync`,
+finish reading the request and authenticating the player first. Pass the
+verified request to `createSyncDispatcher(api, { store, handlers })` from
+`@yagejs-addons/network/http/server`. It returns a decoded response directly.
+Use `SyncHandlers` and `SyncStore` for this path. All handlers and store
+callbacks must finish synchronously. A promise returned by a handler causes
+a throw inside the transaction. Code already scheduled by the handler can
+still run, so never let the transaction handle escape.
+
+The [SQLite example](https://github.com/marco-lepore/yage/tree/main/packages/addons/network/examples/sqlite)
+runs both kinds of command and reopens the database before retrying.
+Its store owns the receipt table. For your own store, implement `read(run)`
+for queries and `once(action, run)` for ordinary commands. Compare
+`action.payload` for each API, player and request ID. It contains validated
+input, so apply your game's privacy and retention rules.
+
+Implement `onceProjected(action, run, project)` for projected commands.
+On a new key, save the string from `run(db)` alongside the game writes. On
+a matching retry, load that string. In both cases return
+`project(db, saved)` in the transaction and roll back if it throws. An
+asynchronous `Store` must await these callbacks before committing. The
+built-in memory and PostgreSQL stores support both command types.
+
 ## Use your own infrastructure
 
 | When you already have | Use |
 | --- | --- |
 | A router or authenticated session | `createDispatcher` on the server and `createClient` on the client |
-| A database | Implement `Store<Tx>` with transactional `read` and `once` |
+| A database | Implement `Store<Tx>` for asynchronous transactions or `SyncStore<Tx>` for synchronous ones |
 | A Colyseus server | `server.define(race.name, createRoomType(race, options))` |
 | A clock, worker or different transport | `createSimulation`, `createRoomLink` and `createPrediction` from `/realtime` |
 
