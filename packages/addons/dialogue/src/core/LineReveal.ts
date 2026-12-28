@@ -147,10 +147,12 @@ export class LineReveal {
 
   /** Advance the reveal cursor by `dt` (seconds). Honours armed pauses and
    *  per-run speed; fires completion once the cursor reaches the end. No-op
-   *  after the line is done or before the first {@link begin}. */
-  update(dt: number): void {
+   *  after the line is done or before the first {@link begin}. Supply a pageEnd
+   *  grapheme offset to stop at a page boundary without ending the line. */
+  update(dt: number, pageEnd?: number): void {
     const parsed = this.parsed;
     if (!parsed || this.done) return;
+    const limit = this.limit(parsed, pageEnd);
     if (this.pauseTimer > 0) {
       this.pauseTimer = Math.max(0, this.pauseTimer - dt);
     } else {
@@ -164,7 +166,7 @@ export class LineReveal {
           this.speedMul *
           this.lineSpeed *
           this.runSpeedAt(this.cursor);
-        this.cursor = Math.min(parsed.length, this.cursor + rate * dt);
+        this.cursor = Math.min(limit, this.cursor + rate * dt);
         // Drain tokens up to the new cursor IN SOURCE ORDER: a marker fires, a
         // pause clamps the cursor back to its offset and stops the drain (so a
         // later token waits for the next hold-resume). emitTicks runs AFTER, so
@@ -180,15 +182,39 @@ export class LineReveal {
    *  markers in order so their consequences still happen (`viaSkip=true` lets a
    *  host suppress a loud one-shot) and blows straight through pending pauses (a
    *  skip ignores holds), but DISCARDS pending ticks — replaying dozens of
-   *  typewriter blips at once would machine-gun. Fires completion. */
-  complete(): void {
+   *  typewriter blips at once would machine-gun. Pass a pageEnd offset to
+   *  skip only to that grapheme. Only the end of the line fires completion. */
+  complete(pageEnd?: number): void {
     const parsed = this.parsed;
     if (!parsed) return;
-    this.cursor = parsed.length;
+    this.cursor = this.limit(parsed, pageEnd);
     this.pauseTimer = 0;
     this.drainTokens(true);
-    this.tickCount = parsed.length; // swallow the pending ticks
-    this.finish();
+    this.tickCount = this.cursor; // swallow the pending ticks
+    if (this.cursor === parsed.length) this.finish();
+  }
+
+  private limit(parsed: ParsedText, pageEnd: number | undefined): number {
+    if (pageEnd === undefined) return parsed.length;
+    if (
+      !Number.isInteger(pageEnd) ||
+      pageEnd < this.cursor ||
+      pageEnd > parsed.length
+    )
+      throw new Error(
+        `LineReveal: pageEnd must be an integer between ${this.cursor} and ${parsed.length}, got ${pageEnd}.`,
+      );
+    return pageEnd;
+  }
+
+  /** A pause or marker at the page boundary must drain before the turn. */
+  atPageEnd(end: number): boolean {
+    const next = this.parsed?.tokens[this.tokenIdx];
+    return (
+      this.cursor >= end &&
+      this.pauseTimer === 0 &&
+      (!next || next.atChar > end)
+    );
   }
 
   /** Revealed grapheme count (fractional while typing). The view floors this to

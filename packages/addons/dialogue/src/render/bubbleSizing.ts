@@ -45,7 +45,6 @@ export function bubbleSize(
   plainText: string,
   cfg: BubbleSizeInput,
 ): BubbleSize {
-  const oneLine = cfg.lineHeight + 2 * cfg.padding;
   const font = cfg.bitmapFont ?? cfg.fontFamily;
   const style = {
     fontSize: cfg.textSize,
@@ -61,25 +60,33 @@ export function bubbleSize(
     ...bitmapOpt,
   });
   const wantWidth = natural.width + 2 * cfg.padding;
-  if (wantWidth <= cfg.maxWidth) {
-    return {
-      width: Math.max(cfg.minWidth, wantWidth),
-      height: Math.max(cfg.minHeight, oneLine),
-    };
+  // Measure at exactly the width the view passes to SplitText, even for
+  // a snug bubble. Bitmap word advances can differ from the unwrapped
+  // string by a fraction of a pixel, pushing one word onto another line.
+  let width = Math.max(cfg.minWidth, Math.min(cfg.maxWidth, wantWidth));
+  const measure = () =>
+    measureWrappedText(plainText, {
+      style,
+      wordWrapWidth: width - 2 * cfg.padding,
+      ...bitmapOpt,
+    });
+  let wrapped = measure();
+  if (
+    natural.lineCount === 1 &&
+    wrapped.lineCount > 1 &&
+    width < cfg.maxWidth
+  ) {
+    // Preserve a single line when one extra pixel suffices. Otherwise
+    // reserve height for all the lines actually drawn at the final width.
+    width = Math.min(cfg.maxWidth, width + 1);
+    wrapped = measure();
   }
-
-  // Too wide: cap the width, wrap, and grow the height to the line count.
-  const inner = cfg.maxWidth - 2 * cfg.padding;
-  const wrapped = measureWrappedText(plainText, {
-    style,
-    wordWrapWidth: inner,
-    ...bitmapOpt,
-  });
   return {
-    width: cfg.maxWidth,
+    width,
     height: Math.max(
       cfg.minHeight,
-      wrapped.lineCount * cfg.lineHeight + 2 * cfg.padding,
+      Math.max(wrapped.height, wrapped.lineCount * cfg.lineHeight) +
+        2 * cfg.padding,
     ),
   };
 }

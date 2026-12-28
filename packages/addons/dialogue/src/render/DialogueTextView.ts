@@ -42,11 +42,13 @@ import { MathUtils, Transform, type Entity, type Scene } from "@yagejs/core";
 import { splitGraphemes } from "../core/markup.js";
 import { LineReveal, type RevealBeat } from "../core/LineReveal.js";
 import {
+  measureWrappedText,
   SplitTextComponent,
   type DisplayContainer,
   type SplitTextComponentOptions,
   type TextStyle,
 } from "@yagejs/renderer";
+import { textPages, type TextPage } from "./textPages.js";
 import type { TextPresenter } from "../chrome/DialogueUiAdapter.js";
 import type { FontConfig } from "../chrome/textOptions.js";
 import type { PresentedLine } from "../core/session.js";
@@ -122,6 +124,9 @@ export class DialogueTextView implements TextPresenter {
   private boxX = 0;
   private boxY = 0;
   private wrapWidth = 200;
+  private pageHeight: number | undefined;
+  private pages: TextPage[] = [];
+  private pageIndex = 0;
   /** Top-left the split container sits at (box origin). */
   private layoutOriginX = 0;
   private layoutOriginY = 0;
@@ -180,7 +185,14 @@ export class DialogueTextView implements TextPresenter {
   }
 
   /** Top-left of the text region, in screen px, plus the wrap width. */
-  setBox(x: number, y: number, width: number): void {
+  setBox(x: number, y: number, width: number, pageHeight?: number): void {
+    if (
+      pageHeight !== undefined &&
+      (!Number.isFinite(pageHeight) || pageHeight < 0)
+    )
+      throw new Error(
+        `DialogueTextView.setBox: pageHeight must be finite and nonnegative, got ${pageHeight}`,
+      );
     for (const [name, value] of Object.entries({ x, y, width })) {
       if (!Number.isFinite(value) || (name === "width" && value < 0)) {
         throw new Error(
@@ -188,18 +200,14 @@ export class DialogueTextView implements TextPresenter {
         );
       }
     }
-    const rewrap = this.wrapWidth !== width;
+    const rewrap = this.wrapWidth !== width || this.pageHeight !== pageHeight;
+    this.pageHeight = pageHeight;
     this.boxX = x;
     this.boxY = y;
     this.wrapWidth = width;
     if (rewrap && this.parsed) {
-      this.line?.entity.destroy();
-      this.line = undefined;
-      this.shownCount = -1;
-      if (this.parsed.length > 0) this.buildLine(this.parsed);
-      this.applyReveal();
-      this.reposition();
-      this.applyHidden();
+      this.layoutPages(this.parsed, this.reveal.revealed);
+      this.redraw();
     }
   }
 
@@ -227,15 +235,10 @@ export class DialogueTextView implements TextPresenter {
    */
   replaceVisible(line: PresentedLine): void {
     if (!this.parsed) return;
-    this.line?.entity.destroy();
-    this.line = undefined;
-    this.shownCount = -1;
     this.parsed = line.text;
-    if (line.text.length > 0) this.buildLine(line.text);
     this.reveal.rebase(line.text);
-    this.applyReveal();
-    this.reposition();
-    this.applyHidden();
+    this.layoutPages(line.text, this.reveal.revealed);
+    this.redraw();
   }
 
   /** TextChannel: reveal everything now. */
@@ -286,7 +289,8 @@ export class DialogueTextView implements TextPresenter {
     this.parsed = parsed;
     this.elapsed = 0;
     this.shownCount = -1;
-    if (parsed.length > 0) this.buildLine(parsed);
+    this.layoutPages(parsed, 0);
+    if (parsed.length > 0) this.buildLine(this.pages[0] ?? parsed);
     // Start the reveal clock — an empty line completes (and fires the
     // session-owned listener) synchronously here, the no-typewriter contract.
     // The glyph tree is already built above, so completion observes a
@@ -303,8 +307,70 @@ export class DialogueTextView implements TextPresenter {
     if (this.line) this.line.comp.visible = !this.hidden;
   }
 
+  /** A full page waits for a turn. Only the final page completes the line. */
+  isPageReady(): boolean {
+    const page = this.pages[this.pageIndex];
+    return (
+      !!page &&
+      this.pageIndex + 1 < this.pages.length &&
+      this.reveal.atPageEnd(page.end)
+    );
+  }
+
+  /** Consume an advance on an intermediate page. The final page leaves
+   * input to the normal reveal and line-completion flow. */
+  advancePage(): boolean {
+    const page = this.pages[this.pageIndex];
+    if (!page || this.pageIndex + 1 === this.pages.length) return false;
+    if (this.isPageReady()) {
+      this.pageIndex++;
+      this.redraw();
+    } else {
+      this.reveal.complete(page.end);
+      this.applyReveal();
+    }
+    return true;
+  }
+
+  private layoutPages(parsed: ParsedText, cursor: number): void {
+    const height = this.pageHeight;
+    const start = this.pages[this.pageIndex]?.start ?? 0;
+    this.pages = [];
+    this.pageIndex = 0;
+    if (height === undefined || !parsed.length) return;
+    const { style, bitmap } = this.lineSplitOptions("");
+    this.pages = textPages(parsed, (text) => {
+      const measured = measureWrappedText(text, {
+        style: style ?? {},
+        bitmap: bitmap ?? false,
+      });
+      return measured.width <= this.wrapWidth && measured.height <= height;
+    });
+    // The cursor can sit exactly between two pages just after a turn.
+    // Keep that turn across a resize or translation.
+    const anchor =
+      start === cursor && start < parsed.length ? cursor + 1 : cursor;
+    const index = this.pages.findIndex((page) => page.end >= anchor);
+    if (index >= 0) this.pageIndex = index;
+  }
+
+  private redraw(): void {
+    this.line?.entity.destroy();
+    this.line = undefined;
+    this.shownCount = -1;
+    if (this.parsed?.length)
+      this.buildLine(this.pages[this.pageIndex] ?? this.parsed);
+    this.applyReveal();
+    this.reposition();
+    this.applyHidden();
+  }
+
   /** Reveal everything immediately (jump-to-end on a click/tap). */
   skipToEnd(): void {
+    if (this.pageIndex + 1 < this.pages.length) {
+      this.pageIndex = this.pages.length - 1;
+      this.redraw();
+    }
     this.reveal.complete();
     this.applyReveal();
   }
@@ -315,7 +381,7 @@ export class DialogueTextView implements TextPresenter {
     // Advance the reveal cursor (fires completion exactly once when it lands),
     // then map the new cursor onto glyph visibility. applyReveal is idempotent,
     // so calling it after the line is done costs nothing.
-    this.reveal.update(dt);
+    this.reveal.update(dt, this.pages[this.pageIndex]?.end);
     this.applyReveal();
     this.reposition();
   }
@@ -337,6 +403,8 @@ export class DialogueTextView implements TextPresenter {
     this.line?.entity.destroy(); // destroys the split + glyphs
     this.line = undefined;
     this.parsed = undefined;
+    this.pages = [];
+    this.pageIndex = 0;
     this.shownCount = -1;
   }
 
@@ -347,7 +415,7 @@ export class DialogueTextView implements TextPresenter {
 
   // ── build ───────────────────────────────────────────────────────────────────
 
-  private buildLine(parsed: ParsedText): void {
+  private buildLine(parsed: Pick<ParsedText, "runs">): void {
     if (!this.scene) return;
     const text = parsed.runs.map((r) => r.text).join("");
 
@@ -400,7 +468,7 @@ export class DialogueTextView implements TextPresenter {
    * Segmenting per run matches how markup.ts counted `length`/`atChar`, so
    * the cursor, pauses, and styles all share one basis.
    */
-  private buildRevealTables(parsed: ParsedText): RunStyle[] {
+  private buildRevealTables(parsed: Pick<ParsedText, "runs">): RunStyle[] {
     const styles: RunStyle[] = [];
     const prefix: number[] = [];
     let shown = 0;
@@ -464,7 +532,8 @@ export class DialogueTextView implements TextPresenter {
   private applyReveal(): void {
     if (!this.line) return;
     const cursor = MathUtils.clamp(
-      Math.floor(this.reveal.revealed),
+      Math.floor(this.reveal.revealed) -
+        (this.pages[this.pageIndex]?.start ?? 0),
       0,
       this.nonSpacePrefix.length - 1,
     );

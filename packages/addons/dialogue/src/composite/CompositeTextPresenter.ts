@@ -68,14 +68,15 @@ export class CompositeTextPresenter implements TextPresenter {
     this.bubble.mount(scene);
   }
 
-  present(line: PresentedLine): void {
+  present(line: PresentedLine, context?: "choice"): void {
     const target = lineRoutesToBubble(this.routing.route, line)
       ? this.bubble
       : this.box;
     const other = target === this.box ? this.bubble : this.box;
     other.clear();
     this.active = target;
-    target.present(line);
+    if (context) target.present(line, context);
+    else target.present(line);
     target.setVisible(this.visible); // reflect the master gate immediately
   }
 
@@ -94,6 +95,14 @@ export class CompositeTextPresenter implements TextPresenter {
     this.visible = visible;
     this.box.setVisible(visible);
     this.bubble.setVisible(visible);
+  }
+
+  isPageReady(): boolean {
+    return this.active?.isPageReady?.() ?? false;
+  }
+
+  advancePage(): boolean {
+    return this.active?.advancePage?.() ?? false;
   }
 
   completeReveal(): void {

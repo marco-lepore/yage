@@ -1746,10 +1746,45 @@ Choices start at the content area's top, below the name and prompt when present.
 Labels wrap, and the frame grows to hold them. For the default bottom position,
 the bottom edge stays at the viewport margin while the top moves upward.
 
-Frame height is capped at the viewport minus vertical margins. There is no
-scrolling or pagination: content taller than that continues below the frame.
-Split long passages into lines and large menus into smaller menus. More than
+Frame height is capped at the viewport minus vertical margins. Keep each
+choice prompt and its options short enough to share a frame. More than
 `softMaxChoices` options (default 8) produces an advisory through the engine logger.
+
+### Page through long lines
+
+Pass `{ paginate: true }` to the box or mixed presenter factory to split
+long box lines into pages. The default is off. Speech bubbles and choice
+menus keep their usual layout.
+
+```typescript yage-context="entity"
+import { DialogueController } from "@yagejs-addons/dialogue";
+import { createBoxDialogue } from "@yagejs-addons/dialogue/presenters";
+
+const dialogue = entity.add(new DialogueController({
+  ...createBoxDialogue(undefined, { paginate: true }),
+}));
+dialogue.play({
+  id: "route",
+  start: "notice",
+  nodes: {
+    notice: {
+      id: "notice",
+      steps: [{ kind: "say", text: "The station is closed until the bridge opens." }],
+    },
+  },
+});
+```
+
+The first press finishes the current page. When the continue indicator
+appears, the next press turns the page. Auto-advance uses the same delay
+between pages as between lines. A voice clip can span several pages and
+holds the final advance until it finishes. You still receive one line event
+and one reveal completion for the whole line.
+
+The text breaks at spaces where possible. A word too wide for a page
+breaks between whole characters, keeping combined accents and emoji intact.
+Leave enough room inside the panel for at least one character at the chosen
+size. In a smaller space a single character can extend past the frame.
 
 ## Experimental: radial choices
 

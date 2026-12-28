@@ -30,6 +30,8 @@ import { defaultDialogueTheme } from "./defaultTheme.js";
 import { themeFonts } from "./themeFonts.js";
 
 export interface BoxDialogueOptions {
+  /** Split oversized say lines into pages. Choice prompts stay together. Default false. */
+  readonly paginate?: boolean;
   /**
    * Build an avatar presenter wired to the box's shared {@link BoxLayout} — so
    * a line-driven, reflowing in-box avatar (the reference `InBoxAvatarPresenter`)
@@ -107,6 +109,7 @@ export function createBoxDialogue(
       lineHeight: theme.lineHeight,
       textColor: theme.textColor,
       charsPerSec: theme.charsPerSec,
+      paginate: opts.paginate ?? false,
       layer: theme.layerText,
       layerOrder: theme.layerTextOrder,
       ...fonts,

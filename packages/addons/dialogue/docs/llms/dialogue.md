@@ -104,7 +104,7 @@ a component: `this.listen(this.entity, …)` on the controller's entity, or
 `this.listenScene(…)` on any other entity, since the events bubble to the
 scene. Not with `entity.on(…)` closures in `onEnter`.
 
-`createBoxDialogue(theme?)` — bottom-of-screen box; theme defaults to
+`createBoxDialogue(theme?, opts?)` — bottom-of-screen box; theme defaults to
 `defaultDialogueTheme()`. `createBubbleDialogue(theme?, { worldLayer })` — diegetic
 speech bubble following a `DialogueActor`. `createMixedDialogue(theme?, opts)` —
 routes each line/choice to box or bubble by its `view` hint.
@@ -1534,10 +1534,13 @@ height (default 0). The frame fits the complete wrapped say line or choice
 prompt and rows before reveal begins. It stays stable while characters appear.
 A nameplate band is reserved only for a nonempty speaker name and `nameSize > 0`.
 Choices start at the content top, below the name and prompt when present.
-The frame is capped at the viewport minus vertical margins. There is no
-scrolling or pagination: oversized content continues below the frame. Split
-long content into lines or smaller menus. `softMaxChoices` (default 8) logs an
-advisory when the option count is exceeded.
+The frame is capped at the viewport minus vertical margins. Keep choice prompts and menus small enough to fit together. `softMaxChoices` (default 8) logs an advisory when the option count is exceeded.
+
+**Paging.** `createBoxDialogue(theme, { paginate: true })` and `createMixedDialogue(theme, { worldLayer, paginate: true })` paginate oversized box say lines. The default is false. Bubbles and choice prompts are unaffected. The body uses the space left after the nameplate, portrait and caret. Leave room for at least one grapheme. The page can overflow by one grapheme if even that cannot fit.
+
+- Advance while typing finishes the current page. Advance while the caret shows turns the page. Intermediate pages use the line's auto-advance delay without firing a line event. Voice, markers, ticks, history and completion belong to the whole line. Only the final page waits for a voice clip before auto-advancing.
+- For a custom presenter, `TextChannel.present(line, "choice")` identifies choice prompts. Optional `isPageReady()` reports a finished intermediate page. Optional `advancePage()` returns true if it finished or turned an intermediate page, false for ordinary line handling.
+- `DialogueTextView.setBox(x, y, width, pageHeight?)` enables paging with a nonnegative pixel height. An unmounted clock can use `LineReveal.update(dt, pageEnd)`, `complete(pageEnd)` and `atPageEnd(pageEnd)` with a grapheme offset between the current cursor and the full length. The clock stops at this offset and fires completion only at the end of the line.
 
 ## Experimental radial choice presenter
 
