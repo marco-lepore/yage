@@ -233,10 +233,7 @@ export class SequenceClip {
         amount =
           time === 0 || track.keys[0]?.curve === "hold"
             ? 0
-            : finite(
-                (keys[0]?.easing ?? easeLinear)(time / next.frame),
-                "first segment easing",
-              );
+            : (keys[0]?.easing ?? easeLinear)(time / next.frame);
       } else if (def.kind === "boolean" || def.kind === "enum") {
         value = track.keys[0]!.value;
         for (const key of track.keys) {
