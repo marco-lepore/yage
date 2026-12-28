@@ -128,6 +128,52 @@ with Pixi's `No available renderer for the current environment`. Catch it
 where you start the engine and show the player whatever error page the game
 has.
 
+## Adapting to slow frames
+
+Use `GraphicsBudget` to decide when to draw less. For example, a scene
+can turn off bloom when frames stay slow, then bring it back when the
+frame rate recovers. The game still runs at the same speed.
+
+```typescript yage-context="scene-enter"
+import { Component, GameLoopKey, HostKey } from "@yagejs/core";
+import { GraphicsBudget, SceneRenderTreeKey, type EffectHandle } from "@yagejs/renderer";
+import { bloom } from "@yagejs/effects";
+
+class AdaptiveBloom extends Component {
+  private readonly budget = new GraphicsBudget();
+  private glow!: EffectHandle;
+
+  onAdd() {
+    this.glow = this.use(SceneRenderTreeKey).world.fx.addEffect(bloom({}));
+  }
+
+  update() {
+    const now = this.use(GameLoopKey).lastTickAt;
+    const level = this.budget.sample(now, this.use(HostKey).active);
+    if (this.glow.enabled !== (level > 0)) this.glow.setEnabled(level > 0);
+  }
+
+  onDestroy() {
+    this.glow.remove();
+  }
+}
+
+this.spawn("quality").add(new AdaptiveBloom());
+```
+
+Pass a frame timestamp in milliseconds once per frame. A component's
+`dt` changes during slow motion, so use the loop's `lastTickAt`. Pass
+`false` as the second argument during a pause, load or manual override.
+This discards the samples without changing the level. A gap of 250 ms
+or more also starts a fresh window.
+
+The default levels are 1 (full) and 0 (reduced). Once the last 180 frame
+intervals include at least 60% at 22 ms or longer, the budget recommends
+one step down. It recommends a step up when at least 95% take 18 ms or
+less. Each switch starts a new window and requires five seconds of active
+frames before another switch. For a game capped at 30 fps, try
+`new GraphicsBudget({ fastMs: 35, slowMs: 42 })`.
+
 ## When the graphics context is lost
 
 A browser takes the graphics context away when the system reclaims the GPU: a

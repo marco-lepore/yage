@@ -619,6 +619,12 @@ Frozen is not skipped: under a freeze, `scene.timeScale = 0` or an entity reques
 | `MathUtils`        | `lerp`, `inverseLerp`, `lerpAngle`, `shortestAngleBetween`, `pingPong`, `smoothDamp`, `clamp`, etc.                                                                                                                                                                                                                        |
 | `SmoothDampResult` | `{ value, velocity }` returned by `MathUtils.smoothDamp()`                                                                                                                                                                                                                                                                 |
 
+`solveTwoBone(root: Vec2Like, target: Vec2Like, options: TwoBoneOptions)`
+returns a `TwoBonePose` with `joint` and `tip` vectors and a `reachable` flag.
+Pass positive `upper` and `lower` lengths and an optional `bend` of 1 (default)
+or -1. For a target to the right, 1 bends down. The tip stops at the nearest
+reachable distance. A target at the root uses the positive x axis.
+
 Math signatures:
 
 ```ts

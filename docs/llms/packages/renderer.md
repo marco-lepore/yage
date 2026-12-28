@@ -233,6 +233,34 @@ graphics?.capabilities(); // the same object renderer.capabilities returns
 graphics?.contextLost();
 ```
 
+## Graphics budget
+
+`new GraphicsBudget(options?: GraphicsBudgetOptions)` recommends a quality
+level from frame times. The game applies it to its own effects or detail.
+It leaves the game clock and rendering settings alone.
+
+- `level: number` starts at `levels - 1` (highest). Zero is the cheapest.
+- `sample(nowMs: number, active = true): number` returns the level. Call once
+  per frame with `this.use(GameLoopKey).lastTickAt` from a component. Supply
+  a finite, nonnegative, nondecreasing timestamp in ms. Duplicate times
+  are ignored. The first call sets a baseline.
+- Pass `false` when `!this.use(HostKey).active`, paused, loading or using
+  manual settings. This clears the window and baseline, preserving level
+  and remaining cooldown. A gap of at least `gapMs` clears the window and
+  sets a new baseline. Both exclude the gap from the cooldown.
+- `reset(level = this.level): void` starts a fresh window and clock at
+  the chosen integer level, with no cooldown.
+
+Options default to `{ levels: 2, windowFrames: 180, fastMs: 18, slowMs: 22,
+gapMs: 250, cooldownMs: 5000 }`. Use a safe integer ≥ 2 for `levels`, an
+integer from 2 to 65536 for `windowFrames`, and finite durations with
+`0 < fastMs < slowMs < gapMs` and `cooldownMs >= 0`.
+
+Each full rolling window with at least 60% of intervals ≥ `slowMs` lowers
+the level by one. At least 95% ≤ `fastMs` raises it by one. Each change
+requires a new full window and at least `cooldownMs` of active frame time
+before the next change. Sampling takes constant time and allocates nothing.
+
 ## Responsive fit
 
 The canvas is **responsive by default** — it tracks a host element and re-maps the virtual rectangle on every resize. Without an explicit `fit` config, the renderer defaults to `{ mode: "letterbox" }` against the configured `container`, falling back to `canvas.parentElement`. There is no `document.body` fallback: a `ResizeObserver` on `body` fires on any page layout change, not just viewport resizes. With no host element to observe, the fit applies once against `config.width × config.height`. Pass `fit: { target: document.body }` to opt in explicitly. `setFit({ mode })` changes the mode and keeps the current target. Fixed-size canvases are achieved via fixed CSS dimensions on the container.
@@ -940,6 +968,16 @@ entity.add(new TextComponent({ text: "GAME OVER", style }));
 - `bitmap?: boolean` — measure through the baked bitmap atlas named by `style.fontFamily` (emphasis variants included).
 
 The `RendererPlugin` `defaultTextStyle` applies under `style`, as it does when drawing. The `UIPlugin` `defaultTextStyle` does not: to measure a `UIText` that relies on it, include those fields in `style`. Canvas measuring needs a DOM canvas (the browser).
+
+### Fitting text to a box
+
+`fitText(text: string, options: FitTextOptions): FittedText` finds the largest whole-pixel size that fits. Use the returned `style` to draw the source text. The result also contains `fontSize`, `width`, `height`, `lineCount` and `overflow`. If nothing fits, `overflow` is true and the style and metrics describe the text at `minFontSize`. The string stays intact.
+
+- `maxWidth` and optional `maxHeight` are finite, nonnegative pixel limits inside the padding.
+- `TextFit` supplies `minFontSize` and `maxFontSize` (positive integers, inclusive, at most 256 sizes), optional `maxLines` (positive integer) and `wrap` (default true). `wrap: false` or `maxLines: 1` disables automatic wrapping. Explicit newlines still count.
+- `style` and `bitmap` work as in `measureWrappedText`. The fitted style sets `fontSize`, `wordWrap` and `wordWrapWidth`. An explicit `lineHeight` stays in pixels.
+
+Keep the result until the string, style, bounds or available font changes. Refit on `fonts:loaded` for late canvas faces. Use a baked atlas with `bitmap: true`.
 
 ### SplitTextComponent
 

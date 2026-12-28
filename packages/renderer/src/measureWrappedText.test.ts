@@ -183,6 +183,7 @@ import {
 } from "pixi.js";
 import type { TextStyle } from "./public-types.js";
 import { measureWrappedText } from "./assets.js";
+import { fitText } from "./fitText.js";
 import {
   registerBitmapFontVariant,
   unregisterBitmapFontVariants,
@@ -485,5 +486,44 @@ describe("measureWrappedText metrics cache key", () => {
     } finally {
       probe.restore();
     }
+  });
+});
+
+describe("fitText using the drawing metrics", () => {
+  it("checks drawn bitmap units at every size", () => {
+    const fit = fitText("abcdefgh", {
+      minFontSize: 12,
+      maxFontSize: 20,
+      maxWidth: 35,
+      maxLines: 2,
+      bitmap: true,
+      style: { fontFamily: "Pixel" },
+    });
+    expect(fit).toMatchObject({
+      fontSize: 17,
+      lineCount: 2,
+      width: 34,
+      overflow: false,
+    });
+    expect(fit).toMatchObject(
+      measureWrappedText("abcdefgh", { style: fit.style, bitmap: true }),
+    );
+  });
+
+  it("wraps unspaced text and respects an explicit line height", () => {
+    setDefaultTextStyle({ breakWords: true, lineHeight: 16 });
+    const fit = fitText("あいうえお", {
+      minFontSize: 12,
+      maxFontSize: 16,
+      maxWidth: 24,
+      maxHeight: 31,
+    });
+    expect(fit).toMatchObject({
+      fontSize: 12,
+      lineCount: 2,
+      width: 24,
+      height: 32,
+      overflow: true,
+    });
   });
 });

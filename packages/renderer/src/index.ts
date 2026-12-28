@@ -247,6 +247,8 @@ export { SceneRenderTreeProviderImpl } from "./SceneRenderTreeProvider.js";
 export * from "./transitions/index.js";
 
 // Fonts
+export { fitText } from "./fitText.js";
+export type { FittedText, FitTextOptions, TextFit } from "./fitText.js";
 export { fontFamilyNames } from "./internal/fontFaces.js";
 
 // Asset factories
@@ -300,6 +302,8 @@ export type {
 } from "./RenderTarget.js";
 
 // Graphics context
+export { GraphicsBudget } from "./GraphicsBudget.js";
+export type { GraphicsBudgetOptions } from "./GraphicsBudget.js";
 export type {
   GraphicsBackend,
   GraphicsCapabilities,
