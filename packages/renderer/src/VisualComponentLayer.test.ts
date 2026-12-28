@@ -128,6 +128,30 @@ describe("VisualComponent.setLayer", () => {
     );
   });
 
+  it("can reinsert a visual after its peers without changing depth", () => {
+    const { scene, tree } = createRendererTestContext();
+    const addSprite = (name: string, zIndex = 0) => {
+      const entity = spawnEntityInScene(scene, name);
+      entity.add(new Transform());
+      return entity.add(new SpriteComponent({ texture: {} as never, zIndex }));
+    };
+    const reused = addSprite("reused");
+    const peer = addSprite("peer");
+    const higher = addSprite("higher", 2);
+    const parent = tree.defaultLayer.container;
+    parent.sortableChildren = true;
+    parent.sortDirty = false;
+
+    reused.setLayer("default", { reinsert: true });
+    expect(parent.sortDirty).toBe(true);
+    parent.sortChildren();
+    expect(parent.children).toEqual([
+      peer.renderObject,
+      reused.renderObject,
+      higher.renderObject,
+    ]);
+  });
+
   it("does nothing when the name is the one it already has", () => {
     const { scene, tree } = createRendererTestContext();
     const entity = spawnEntityInScene(scene, "crate");

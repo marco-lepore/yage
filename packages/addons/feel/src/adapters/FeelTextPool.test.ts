@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Transform } from "@yagejs/core";
-import { TextComponent } from "@yagejs/renderer";
+import { ContainerComponent, TextComponent } from "@yagejs/renderer";
 import { Feel } from "../Feel.js";
 import { createRenderedHost } from "./renderedHost.js";
 import { FeelTextPool } from "./FeelTextPool.js";
@@ -53,6 +53,44 @@ describe("FeelTextPool", () => {
     feel.update(1);
     expect(pool.active).toBe(0);
     expect(pool.dropped).toBe(0);
+  });
+
+  it("draws in front of equal-depth visuals added after prewarming and between plays", () => {
+    const { entity, scene, layers } = createRenderedHost();
+    const pool = new FeelTextPool(scene, { capacity: 1 });
+    const feel = entity.add(
+      new Feel({ hit: feelDamageNumber({ pool, value: 3 }) }),
+    );
+    const children = layers.defaultLayer.container.children;
+    for (let i = 0; i < 2; i++) {
+      const enemy = scene.spawn("enemy" + i);
+      enemy.add(new Transform());
+      const sprite = enemy.add(new ContainerComponent());
+      expect(children.at(-1)).toBe(sprite.renderObject);
+      const play = feel.play("hit");
+      const label = scene
+        .findEntities()
+        .find((e) => e.has(TextComponent))
+        ?.get(TextComponent);
+      expect(children.at(-1)).toBe(label?.renderObject);
+      play?.stop();
+    }
+  });
+
+  it("leaves a failed acquisition leased as required by EntityPool", () => {
+    const { entity, scene } = createRenderedHost();
+    const pool = new FeelTextPool(scene, { capacity: 1 });
+    const feel = entity.add(
+      new Feel({ hit: feelDamageNumber({ pool, value: 3 }) }),
+    );
+    const setText = vi
+      .spyOn(TextComponent.prototype, "setText")
+      .mockImplementationOnce(() => {
+        throw new Error("failed text update");
+      });
+    expect(() => feel.play("hit")).toThrow(/failed text update/);
+    setText.mockRestore();
+    expect(pool.active).toBe(1);
   });
 
   it("bounds a burst across hosts, keeping skipped plays on the cue clock", () => {

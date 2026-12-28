@@ -330,7 +330,10 @@ from `@yagejs-addons/feel/renderer` in `onEnter`. Supply it as `pool` to
 `feelDamageNumber`, `feelFloatingText` or `damageImpact({ number: { pool }, ... })`
 on any host in that scene. Set cue `overlap: "allow"` for concurrent plays.
 `FeelTextPoolOptions.capacity` is a positive integer (default 32). The pool
-prewarms that many text entities. Completion and cancellation return labels.
+prewarms that many text entities. Each play uses
+`label.setLayer(name, { reinsert: true })` to draw the label after existing
+siblings at the same depth, even when reusing its current layer. Completion
+and cancellation return labels.
 When `pool.active === pool.size`, a new play skips only the label, increments
 `pool.dropped` and keeps the configured timing. Scene exit disposes the pool.
 `pool.dispose()` retires it early and removes its labels.
