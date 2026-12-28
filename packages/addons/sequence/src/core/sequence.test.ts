@@ -536,6 +536,18 @@ describe("pose transitions", () => {
     expect(clip.sample(0)[0]?.value).toEqual({ x: 0, y: 300 });
   });
 
+  it("blends with the moving eased pose independently of first-key replacement", () => {
+    const s = setup();
+    const clip = new SequenceClip(document("easeInQuad"));
+    s.player.play(clip, { targets: s.targets, blendInFrames: 60 });
+    s.player.advance(1);
+    // The clip is at x=200 at frame 30. A half fade mixes that pose with x=17.
+    expect(s.state.position.x).toBe(108.5);
+    expect(s.events[1]?.x).toBe(108.5);
+    s.player.seek(60);
+    expect(s.state.position.x).toBe(800);
+  });
+
   it("holds current boolean and enum values through the first segment", () => {
     const { player } = setup();
     const definitions = {

@@ -74,6 +74,14 @@ function mix(
   return interpolate(from as number | Point, to as number | Point, weight);
 }
 
+type PoseValue = Pick<SequenceSample, "value">;
+type SampleMode =
+  | { kind: "authored" }
+  | { kind: "current"; from: readonly PoseValue[] }
+  | { kind: "blend"; from: readonly (PoseValue | undefined)[]; weight: number };
+
+const AUTHORED = { kind: "authored" } as const;
+
 interface CompiledTrack {
   track: SequenceTrack;
   def: SequenceProperty;
@@ -159,7 +167,7 @@ export class SequenceClip {
     frame: number,
     options: SequenceSampleOptions = {},
   ): readonly SequenceSample[] {
-    return this._sample(frame, options);
+    return this._sample(frame, options, AUTHORED);
   }
 
   /** Mix destination-space samples with this clip, matching by slot and property. */
@@ -197,25 +205,28 @@ export class SequenceClip {
         );
       return sample;
     });
-    return this._sample(frame, options, aligned, weight);
+    return this._sample(frame, options, {
+      kind: "blend",
+      from: aligned,
+      weight,
+    });
   }
 
   /** @internal The player already captures validated properties in track order. */
   _sample(
     frame: number,
     options: SequenceSampleOptions,
-    from?: readonly (Pick<SequenceSample, "value"> | undefined)[],
-    weight?: number,
+    mode: SampleMode,
   ): readonly SequenceSample[] {
     finite(frame, "sample.frame");
     this.positionSpace({ position: { mode: "proportional" } }, options);
     const time = Math.max(0, Math.min(this.document.duration, frame));
     return this.compiled.map(({ track, def, keys }, index) => {
       let value: SequenceValue;
-      const source = from?.[index];
+      const source = mode.kind === "authored" ? undefined : mode.from[index];
       const next = track.keys[1];
-      let amount = weight;
-      if (source && amount === undefined && next && time < next.frame) {
+      let amount = mode.kind === "blend" ? mode.weight : 1;
+      if (mode.kind === "current" && next && time < next.frame) {
         // Map the destination key before mixing. The captured starting point
         // is already in destination pixels, including any placement offset.
         value = next.value;
@@ -260,8 +271,7 @@ export class SequenceClip {
           y: space.y + p.y * space.height,
         };
       }
-      if (source && amount !== undefined)
-        value = mix(def, source.value, value, amount);
+      if (source && amount !== 1) value = mix(def, source.value, value, amount);
       // Core vector interpolation returns Vec2; the public data stays plain JSON.
       if (typeof value === "object") value = { x: value.x, y: value.y };
       validateSequenceValue(

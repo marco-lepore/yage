@@ -242,16 +242,19 @@ export class SequencePlayer {
     const options = this.options!;
     if (!this.checkTargets(options.targets, revision)) return false;
     const fade = this.firstPass ? (options.blendInFrames ?? 0) : 0;
-    const transition =
-      frame < fade || (this.firstPass && options.start === "current");
-    const samples = transition
-      ? clip._sample(
-          frame,
-          options,
-          this.captured,
-          fade > 0 ? frame / fade : undefined,
-        )
-      : clip.sample(frame, options);
+    const samples =
+      frame < fade
+        ? clip._sample(frame, options, {
+            kind: "blend",
+            from: this.captured,
+            weight: frame / fade,
+          })
+        : this.firstPass && options.start === "current"
+          ? clip._sample(frame, options, {
+              kind: "current",
+              from: this.captured,
+            })
+          : clip.sample(frame, options);
     this.position = frame;
     const writes = samples.map((sample) => ({
       binding: options.targets[sample.target]!.properties[sample.property]!,
