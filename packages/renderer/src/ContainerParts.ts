@@ -9,7 +9,7 @@ import {
   assertFiniteNumber,
   assertPositiveNumber,
 } from "./internal/validate.js";
-import { attachMask } from "./masks/attachMask.js";
+import { attachMask, visualLocalBounds } from "./masks/attachMask.js";
 import type { MaskFactory } from "./masks/MaskFactory.js";
 import type { MaskHandle } from "./masks/MaskHandle.js";
 import type {
@@ -290,7 +290,7 @@ export abstract class VisualPart {
    */
   get localBounds(): VisualBounds {
     const object = this.object;
-    const bounds = object.getLocalBounds();
+    const bounds = visualLocalBounds(object);
     return {
       x: bounds.x - object.pivot.x,
       y: bounds.y - object.pivot.y,

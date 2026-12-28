@@ -1,8 +1,38 @@
+import { Bounds, Container as MaskSpace, ViewContainer } from "pixi.js";
 import type { Component } from "@yagejs/core";
 import type { DisplayContainer as Container } from "../public-types.js";
 import type { MaskHandle } from "./MaskHandle.js";
 import type { MaskFactory } from "./MaskFactory.js";
 import { attributed, boundaryFor } from "../internal/attribution.js";
+
+const leafMasks = new WeakMap<
+  Container,
+  { node: Container; inverse: boolean }
+>();
+
+/**
+ * @internal Pixi measures a mask by walking its parents up to the measured
+ * root. A leaf's sibling mask never reaches that root, so Pixi includes the
+ * layer and leaf transforms. Intersect the two local boxes instead, using
+ * only the mask's own offset, anchor and scale.
+ */
+export function visualLocalBounds(target: Container): Bounds {
+  const mask = leafMasks.get(target);
+  if (!mask || !(target instanceof ViewContainer))
+    return target.getLocalBounds();
+
+  const bounds = new Bounds();
+  if (target.boundsArea) bounds.addRect(target.boundsArea);
+  else bounds.addBounds(target.bounds);
+  if (!mask.inverse) {
+    const clip = new Bounds();
+    mask.node.updateLocalTransform();
+    clip.addBounds(mask.node.getLocalBounds(), mask.node.localTransform);
+    bounds.addBoundsMask(clip);
+    if (bounds.isEmpty()) bounds.set(0, 0, 0, 0);
+  }
+  return bounds;
+}
 
 /**
  * Apply a mask to any pixi `Container`. Returns a {@link MaskHandle} that
@@ -58,6 +88,31 @@ export function createMask(
   let removed = false;
   let suspended = true;
 
+  // Sprite, Graphics and Text are Pixi leaves. Keep the factory's own
+  // position and scale (texture masks in particular) inside a sibling
+  // container that follows the leaf before Pixi updates world transforms.
+  const space =
+    mask.attachToTarget && target.allowChildren === false
+      ? new MaskSpace()
+      : undefined;
+  const sync = (): void => {
+    if (!space || target.destroyed) return;
+    target.updateLocalTransform();
+    space.setFromMatrix(target.localTransform);
+  };
+  const followParent = (): void => {
+    if (!space || !target.parent) return;
+    sync();
+    target.parent.addChild(space);
+  };
+  const detach = (): void => {
+    space?.removeFromParent();
+  };
+  if (space) {
+    space.eventMode = "none";
+    space.onRender = sync;
+  }
+
   const apply = (): void => {
     // Pixi retains the previous mask's options on this target.
     target.setMask({
@@ -65,10 +120,16 @@ export function createMask(
       inverse,
       channel: mask.channel ?? "red",
     });
+    if (space) leafMasks.set(target, { node: mask.node, inverse });
   };
   const put = (): void => {
     suspended = false;
-    if (mask.attachToTarget) target.addChild(mask.node);
+    if (space) {
+      space.addChild(mask.node);
+      target.on("added", followParent);
+      target.on("removed", detach);
+      followParent();
+    } else if (mask.attachToTarget) target.addChild(mask.node);
     apply();
   };
   // Pixi v8 quirk: `setMask({ mask: null, inverse: false })` only updates
@@ -79,7 +140,13 @@ export function createMask(
   // `MaskEffectManager.returnMaskEffect()` — which is what we want.
   const take = (): void => {
     suspended = true;
-    target.mask = null;
+    if (space) {
+      leafMasks.delete(target);
+      target.off("added", followParent);
+      target.off("removed", detach);
+      detach();
+    }
+    if (!target.destroyed) target.mask = null;
   };
   if (attached) put();
 
@@ -98,6 +165,7 @@ export function createMask(
         mask.node.removeFromParent();
         mask.node.destroy();
       }
+      space?.destroy();
     },
     setInverse(on: boolean): void {
       if (removed) return;

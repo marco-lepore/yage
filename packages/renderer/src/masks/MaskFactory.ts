@@ -17,7 +17,7 @@ export interface Mask {
    */
   readonly owned: boolean;
   /**
-   * `true` → `attachMask` parents `node` under the target via `addChild`
+   * `true` → `attachMask` places `node` in the target’s local space
    * (Pixi requires the mask to be in the display tree).
    * `false` → assumes the caller already placed `node` somewhere
    * appropriate.
