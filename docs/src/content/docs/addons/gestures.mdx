@@ -33,7 +33,7 @@ class MapInput extends Component {
     const input = this.use(InputManagerKey);
     const renderer = this.use(RendererKey);
     this.addCleanup(input.onPointerDown(p => {
-      if (!this.effectiveEnabled || input.isPointerConsumed(p.id)) return;
+      if (!this.acceptsInput() || input.isPointerConsumed(p.id)) return;
       const rect = renderer.virtualCanvasRect;
       const size = renderer.virtualSize;
       this.send(this.gestures.down(p, {
@@ -42,10 +42,12 @@ class MapInput extends Component {
       }));
     }));
     this.addCleanup(input.onPointerMove(p => {
+      if (!this.acceptsInput()) return;
       this.send(input.isPointerConsumed(p.id)
         ? this.gestures.cancel(p) : this.gestures.move(p));
     }));
     this.addCleanup(input.onPointerUp(p => {
+      if (!this.acceptsInput()) return;
       this.send(input.isPointerConsumed(p.id)
         ? this.gestures.cancel(p) : this.gestures.up(p));
     }));
@@ -60,11 +62,31 @@ class MapInput extends Component {
     this.send(this.gestures.cancel());
   }
 
+  interrupt(): void {
+    this.gestures.cancel();
+  }
+
+  private acceptsInput(): boolean {
+    if (this.effectiveEnabled && !this.scene.isPaused) return true;
+    this.interrupt();
+    return false;
+  }
+
   private send(events: readonly GestureEvent[]): void {
-    for (const event of events) this.entity.emit(MapGesture, event);
+    for (const event of events) {
+      if (this.scene.isPaused) {
+        this.interrupt();
+        break;
+      }
+      this.entity.emit(MapGesture, event);
+    }
   }
 }
 ```
+
+Call `mapInput.interrupt()` in the owning scene's `onPause()` to drop a held
+finger even if the pointer never moves while paused. The listeners ignore
+input during the pause. Resume with a fresh press.
 
 The example uses scene time for holds and swipes. To keep gestures active
 while gameplay is paused, run the map on a clock that continues to advance.
