@@ -49,8 +49,11 @@ sprite.layerName; // "characters"
 sprite.setLayer("fx"); // now drawn on the fx layer
 ```
 
-The visual joins its new layer last, so on a layer with no `sort` it draws in
-front of everything already there. A
+The visual joins its new layer last among siblings of equal depth.
+Passing the current layer keeps the visual in place. To draw a reused
+visual as if you just added it, call
+`sprite.setLayer(sprite.layerName, { reinsert: true })`.
+Explicit `zIndex` and depth sorting still apply. A
 [`SortGroupComponent`](#keeping-multi-part-entities-together-sortgroupcomponent)
 on the new layer claims it, the same way it would on the first add.
 

@@ -41,10 +41,9 @@ export abstract class MaterialVisualComponent extends VisualComponent {
     super.onAdd();
   }
 
-  override setLayer(name: string): void {
-    if (name === this.layerName) return;
-    this.binding.setLayer(name);
-    super.setLayer(name);
+  override setLayer(name: string, options?: { reinsert?: boolean }): void {
+    if (name !== this.layerName) this.binding.setLayer(name);
+    super.setLayer(name, options);
   }
 
   override inspectRender(): RenderFacetSnapshot<{

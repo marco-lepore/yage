@@ -52,24 +52,18 @@ export class PooledLabel extends Entity {
   }
 
   onAcquire(spec: TextSpec): void {
-    try {
-      this.transform.setPosition(spec.position.x, spec.position.y);
-      this.label.setLayer(spec.layer ?? "default");
-      if (spec.style !== this.style) {
-        this.label.setStyle(
-          this.font === undefined
-            ? spec.style
-            : { ...spec.style, fontFamily: this.font },
-        );
-        this.style = spec.style;
-      }
-      this.label.setText(spec.text);
-      this.opacity.setFactor(1);
-    } catch (error) {
-      // A failed layer or style assignment must not consume a slot.
-      this.destroy();
-      throw error;
+    this.transform.setPosition(spec.position.x, spec.position.y);
+    this.label.setLayer(spec.layer ?? "default", { reinsert: true });
+    if (spec.style !== this.style) {
+      this.label.setStyle(
+        this.font === undefined
+          ? spec.style
+          : { ...spec.style, fontFamily: this.font },
+      );
+      this.style = spec.style;
     }
+    this.label.setText(spec.text);
+    this.opacity.setFactor(1);
   }
 }
 
