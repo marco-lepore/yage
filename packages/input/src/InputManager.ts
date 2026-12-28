@@ -2979,15 +2979,10 @@ export class InputManager {
     );
   }
 
-  private edgeWorldPosition(screen: Vec2): Vec2 {
-    const world = this.pointerCamera()?.screenToWorld(screen.x, screen.y);
-    return world ? new Vec2(world.x, world.y) : screen;
-  }
-
   private drainPointerDown(info: PointerEventInfo, generation: number): void {
     const pointer = this.upsertPointer(info, generation);
     pointer.screenPos = new Vec2(info.screenX, info.screenY);
-    const worldPos = this.edgeWorldPosition(pointer.screenPos);
+    const worldPos = this.pointerWorldPosition(pointer);
     if (this.renderer?.hitTestUI?.(info.screenX, info.screenY)) {
       this.claimPointerCycle(info.id, generation);
     }
@@ -3021,7 +3016,7 @@ export class InputManager {
     const pointer = this.pointers.get(info.id);
     if (!pointer || pointer.generation !== generation) return;
     pointer.screenPos = new Vec2(info.screenX, info.screenY);
-    const worldPos = this.edgeWorldPosition(pointer.screenPos);
+    const worldPos = this.pointerWorldPosition(pointer);
     this.notifyPointerListeners(
       this.pointerUpListeners,
       pointer,
@@ -3074,7 +3069,7 @@ export class InputManager {
     if (hadActivePress) {
       const edge = {
         ...this.toPointerInfo(pointer),
-        worldPos: this.edgeWorldPosition(pointer.screenPos),
+        worldPos: this.pointerWorldPosition(pointer),
         consumed: this.isClaimed(id, generation),
         reason: "cancel" as const,
       };
