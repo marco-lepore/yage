@@ -226,7 +226,7 @@ export class FitController {
     if (followDevicePixelRatio) this.armRatioQuery();
     else this.releaseRatioQuery();
     if (this.app.renderer.resolution !== resolution) {
-      this.app.renderer.resize(this.canvasW, this.canvasH, resolution);
+      this.resizeCanvas(this.canvasW, this.canvasH, resolution);
     }
   }
 
@@ -519,6 +519,26 @@ export class FitController {
     };
   }
 
+  private resizeCanvas(
+    width: number,
+    height: number,
+    resolution?: number,
+  ): void {
+    const { renderer } = this.app;
+    if (resolution === undefined) renderer.resize(width, height);
+    else renderer.resize(width, height, resolution);
+
+    // Pixi autoDensity divides the rounded backing dimensions by resolution
+    // when it writes the CSS size (801px at 0.5 becomes 802px). Restore the
+    // box used by fit and input before a content-sized host can observe it.
+    if (!renderer.view?.autoDensity) return;
+    const style = this.app.canvas?.style;
+    if (style) {
+      style.width = `${width}px`;
+      style.height = `${height}px`;
+    }
+  }
+
   private apply(hostW: number, hostH: number): void {
     const vW = this.virtualWidth;
     const vH = this.virtualHeight;
@@ -548,7 +568,7 @@ export class FitController {
       offsetY = (hostH - vH * scale) / 2;
     }
 
-    this.app.renderer.resize(hostW, hostH);
+    this.resizeCanvas(hostW, hostH);
     this.stage.scale.set(scaleX, scaleY);
     this.stage.position.set(offsetX, offsetY);
 

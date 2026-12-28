@@ -84,16 +84,21 @@ class MockContainer {
 
 class MockApp {
   stage = new MockContainer();
+  canvas = { style: { width: "", height: "" } };
   renderer = {
+    view: { autoDensity: true },
+    resolution: 1,
     width: 800,
     height: 600,
-    resize: vi.fn(function (
-      this: { width: number; height: number },
-      w: number,
-      h: number,
-    ) {
-      this.width = w;
-      this.height = h;
+    resize: vi.fn((w: number, h: number, resolution?: number) => {
+      const d = resolution ?? this.renderer.resolution;
+      this.renderer.resolution = d;
+      this.renderer.width = Math.round(w * d);
+      this.renderer.height = Math.round(h * d);
+      if (this.renderer.view.autoDensity) {
+        this.canvas.style.width = `${this.renderer.width / d}px`;
+        this.canvas.style.height = `${this.renderer.height / d}px`;
+      }
     }),
   };
 }
@@ -990,6 +995,31 @@ describe("FitController", () => {
         },
       };
     }
+
+    it("keeps CSS and input aligned when Pixi rounds an odd backing size", () => {
+      const { fit, app } = makeFit("stretch", 400, 300, 801, 603);
+      fit.start();
+      fit.setResolution(0.5, false);
+      expect(app.renderer.width).toBe(401);
+      expect(app.renderer.height).toBe(302);
+      expect(app.canvas.style).toEqual({ width: "801px", height: "603px" });
+      const corner = fit.canvasToVirtual(801, 603);
+      expect(corner.x).toBeCloseTo(400);
+      expect(corner.y).toBeCloseTo(300);
+
+      fit.reconfigure("stretch", makeTarget(805, 607));
+      expect(app.canvas.style).toEqual({ width: "805px", height: "607px" });
+      expect(fit.canvasSize).toEqual({ width: 805, height: 607 });
+    });
+
+    it("leaves developer CSS alone with autoDensity disabled", () => {
+      const { fit, app } = makeFit("stretch", 400, 300, 801, 603);
+      app.renderer.view.autoDensity = false;
+      app.canvas.style.width = "100%";
+      fit.start();
+      fit.setResolution(0.5, false);
+      expect(app.canvas.style).toEqual({ width: "100%", height: "" });
+    });
 
     it("resizes at the same canvas size with the new ratio", () => {
       const win = stubWindow(1);
