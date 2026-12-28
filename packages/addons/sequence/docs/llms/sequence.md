@@ -95,6 +95,14 @@ returns `{target, property, value}[]` without writes or events.
 `SequenceRect` is `{x, y, width, height}` in pixels. Sample time is clamped to
 `0..duration`. The default `rect` is the document's `size` at 0,0.
 
+`clip.blend(frame, fromPose, weight, options?)` returns the clip's tracks
+in clip order. Pass another clip's `sample` result as `fromPose`. Samples
+match by target slot and property. Missing source values use the clip value,
+extra source values are ignored and duplicate source keys throw. Both poses
+use destination coordinates. Weight runs from 0 (source) to 1 (clip). Numbers,
+points and RGB channels interpolate linearly. Booleans and enums switch to
+the clip at 0.5. Like `sample`, this operation has no side effects.
+
 `clip.unmapPosition(trackId, point, options?)` converts a position in `rect`
 back to an authored key value, using the same options as `sample`. It requires
 an existing position track and finite inputs and results. Use it to author a
@@ -158,11 +166,20 @@ class Greeter extends Entity {
 }
 ```
 
-`player.play(clip, {targets, rect?, fit?, speed?, loop?, finish?, cancel?})`
+`player.play(clip, {targets, rect?, fit?, speed?, loop?, finish?, cancel?, start?, blendInFrames?})`
 checks bindings and liveness, evaluates frame 0 and captures every tracked
 starting value before writing. Speed is positive and finite, default 1. Policies
 are `"retain"` (default) or `"restore"`. Restore writes the captured starting
 values.
+
+- `start: "authored"` (default) writes the first pose. `start: "current"`
+  replaces each multi-key track's first value with its captured value and
+  keeps its curve and subsequent keys. Single-key tracks stay authored.
+- `blendInFrames` (0 through clip duration, default 0) linearly blends
+  captured values into the moving clip pose, including single-key tracks.
+  A positive fade requires an authored start.
+- Both options affect only the first pass, including seeks and crossed
+  markers. They leave the event timeline, clip asset and restore values intact.
 
 `advance(dtSeconds)`, `pause()`, `resume()`, `seek(frame)`, `cancel(policy?)`;
 read `frame` and `state` (`idle`, `playing`, `paused`, `completed`, `cancelled`).
@@ -185,8 +202,8 @@ Binding callbacks run through `ErrorBoundary`. A throw ends the operation;
 remaining writes and events do not run, and earlier callbacks are not rolled
 back. A dead required target throws before the next pose. Playback assumes
 exclusive use of tracked properties: the game must suspend conflicting writes.
-There is no ownership registry, blending, reverse playback or resumable playback
-snapshot. Store the clip or its ID in controlled save state.
+Players do not coordinate writes. Reverse playback and resumable playback
+snapshots are unsupported. Store the clip or its ID in controlled save state.
 
 ## Entity and renderer targets
 

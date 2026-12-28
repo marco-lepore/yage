@@ -32,6 +32,10 @@ export interface SequenceTarget {
 export type SequenceTargets = Readonly<Record<string, SequenceTarget>>;
 export interface SequencePlayOptions extends SequenceSampleOptions {
   readonly targets: SequenceTargets;
+  /** Use each live value as the first key on multi-key tracks. First pass only. */
+  readonly start?: "authored" | "current";
+  /** Crossfade from the starting pose over this many clip frames. First pass only. */
+  readonly blendInFrames?: number;
   readonly speed?: number;
   readonly loop?: boolean;
   readonly finish?: "retain" | "restore";
@@ -119,6 +123,7 @@ export class SequencePlayer {
   private advancing = false;
   private bindingDepth = 0;
   private position = 0;
+  private firstPass = true;
   private playbackState: SequencePlaybackState = "idle";
   get frame(): number {
     return this.position;
@@ -159,6 +164,18 @@ export class SequencePlayer {
     const speed = options.speed ?? 1;
     finite(speed, "speed");
     if (speed <= 0) throw new Error("SequencePlayer.play: speed must be > 0");
+    const start = options.start ?? "authored";
+    if (start !== "authored" && start !== "current")
+      throw new Error(`SequencePlayer.play: unknown start ${start}`);
+    const blendInFrames = finite(options.blendInFrames ?? 0, "blendInFrames");
+    if (blendInFrames < 0 || blendInFrames > clip.document.duration)
+      throw new Error(
+        `SequencePlayer.play: blendInFrames must be in 0..${clip.document.duration}, got ${blendInFrames}`,
+      );
+    if (start === "current" && blendInFrames > 0)
+      throw new Error(
+        "SequencePlayer.play: choose start current or blendInFrames",
+      );
     validateTargets("SequencePlayer.play", clip, options.targets);
     const targets: Record<string, SequenceTarget> = {};
     for (const id of Object.keys(clip.document.targets)) {
@@ -177,6 +194,8 @@ export class SequencePlayer {
     const rect = options.rect;
     const played: SequencePlayOptions = {
       ...options,
+      start,
+      blendInFrames,
       targets,
       ...(rect
         ? {
@@ -206,6 +225,7 @@ export class SequencePlayer {
       );
       captured.push({ binding, value: cloneValue(value), label });
     }
+    this.firstPass = true;
     this.clip = clip;
     this.options = played;
     this.captured = captured;
@@ -221,7 +241,17 @@ export class SequencePlayer {
     const clip = this.clip!;
     const options = this.options!;
     if (!this.checkTargets(options.targets, revision)) return false;
-    const samples = clip.sample(frame, options);
+    const fade = this.firstPass ? (options.blendInFrames ?? 0) : 0;
+    const transition =
+      frame < fade || (this.firstPass && options.start === "current");
+    const samples = transition
+      ? clip._sample(
+          frame,
+          options,
+          this.captured,
+          fade > 0 ? frame / fade : undefined,
+        )
+      : clip.sample(frame, options);
     this.position = frame;
     const writes = samples.map((sample) => ({
       binding: options.targets[sample.target]!.properties[sample.property]!,
@@ -301,6 +331,7 @@ export class SequencePlayer {
           return;
         }
         this.cursor = 0;
+        this.firstPass = false;
         if (!this.apply(0, revision)) return;
         if (!this.eventsUntil(0, revision)) return;
       } while (remaining > 0);

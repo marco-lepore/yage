@@ -1,5 +1,6 @@
 import {
   sampleKeyframes,
+  interpolate,
   easeLinear,
   easeInQuad,
   easeOutQuad,
@@ -12,6 +13,7 @@ import type {
   Point,
   SequenceCurve,
   SequenceDocument,
+  SequenceProperty,
   SequenceSample,
   SequenceSampleOptions,
   SequenceTrack,
@@ -47,8 +49,34 @@ function easing(curve: SequenceCurve): EasingFunction {
     return cubic((lo + hi) / 2, y1, y2);
   };
 }
+function mix(
+  def: SequenceProperty,
+  from: SequenceValue,
+  to: SequenceValue,
+  weight: number,
+): SequenceValue {
+  if (weight === 0) return from;
+  if (weight === 1) return to;
+  if (def.kind === "boolean" || def.kind === "enum")
+    return weight < 0.5 ? from : to;
+  if (def.kind === "color") {
+    let rgb = 0;
+    for (const shift of [16, 8, 0]) {
+      const channel = interpolate(
+        ((from as number) >> shift) & 255,
+        ((to as number) >> shift) & 255,
+        weight,
+      );
+      rgb |= Math.round(Math.max(0, Math.min(255, channel))) << shift;
+    }
+    return rgb;
+  }
+  return interpolate(from as number | Point, to as number | Point, weight);
+}
+
 interface CompiledTrack {
   track: SequenceTrack;
+  def: SequenceProperty;
   keys: Keyframe<number | Point>[];
 }
 /** A validated immutable asset with reusable curve evaluation. */
@@ -59,6 +87,7 @@ export class SequenceClip {
     this.document = parseSequence(input);
     this.compiled = this.document.tracks.map((track) => ({
       track,
+      def: this.document.targets[track.target]!.properties[track.property]!,
       keys: track.keys.map((k) => ({
         time: k.frame,
         data: k.value as number | Point,
@@ -130,14 +159,74 @@ export class SequenceClip {
     frame: number,
     options: SequenceSampleOptions = {},
   ): readonly SequenceSample[] {
+    return this._sample(frame, options);
+  }
+
+  /** Mix destination-space samples with this clip, matching by slot and property. */
+  blend(
+    frame: number,
+    from: readonly SequenceSample[],
+    weight: number,
+    options: SequenceSampleOptions = {},
+  ): readonly SequenceSample[] {
+    finite(weight, "blend.weight");
+    if (weight < 0 || weight > 1)
+      throw new Error(
+        `SequenceClip.blend: weight must be in 0..1, got ${weight}`,
+      );
+    const slots = new Map<string, Map<string, SequenceSample>>();
+    for (const sample of from) {
+      let slot = slots.get(sample.target);
+      if (!slot) {
+        slot = new Map();
+        slots.set(sample.target, slot);
+      }
+      if (slot.has(sample.property))
+        throw new Error(
+          `SequenceClip.blend: duplicate ${sample.target}.${sample.property}`,
+        );
+      slot.set(sample.property, sample);
+    }
+    const aligned = this.compiled.map(({ track, def }) => {
+      const sample = slots.get(track.target)?.get(track.property);
+      if (sample)
+        validateSequenceValue(
+          sample.value,
+          def,
+          `blend source ${track.target}.${track.property}`,
+        );
+      return sample;
+    });
+    return this._sample(frame, options, aligned, weight);
+  }
+
+  /** @internal The player already captures validated properties in track order. */
+  _sample(
+    frame: number,
+    options: SequenceSampleOptions,
+    from?: readonly (Pick<SequenceSample, "value"> | undefined)[],
+    weight?: number,
+  ): readonly SequenceSample[] {
     finite(frame, "sample.frame");
     this.positionSpace({ position: { mode: "proportional" } }, options);
     const time = Math.max(0, Math.min(this.document.duration, frame));
-    return this.compiled.map(({ track, keys }) => {
-      const def =
-        this.document.targets[track.target]!.properties[track.property]!;
+    return this.compiled.map(({ track, def, keys }, index) => {
       let value: SequenceValue;
-      if (def.kind === "boolean" || def.kind === "enum") {
+      const source = from?.[index];
+      const next = track.keys[1];
+      let amount = weight;
+      if (source && amount === undefined && next && time < next.frame) {
+        // Map the destination key before mixing. The captured starting point
+        // is already in destination pixels, including any placement offset.
+        value = next.value;
+        amount =
+          time === 0
+            ? 0
+            : finite(
+                (keys[0]?.easing ?? easeLinear)(time / next.frame),
+                "first segment easing",
+              );
+      } else if (def.kind === "boolean" || def.kind === "enum") {
         value = track.keys[0]!.value;
         for (const key of track.keys) {
           if (key.frame > time) break;
@@ -171,6 +260,8 @@ export class SequenceClip {
           y: space.y + p.y * space.height,
         };
       }
+      if (source && amount !== undefined)
+        value = mix(def, source.value, value, amount);
       // Core vector interpolation returns Vec2; the public data stays plain JSON.
       if (typeof value === "object") value = { x: value.x, y: value.y };
       validateSequenceValue(
