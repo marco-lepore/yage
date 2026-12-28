@@ -320,6 +320,7 @@ for (const pointer of input.getPointers()) {
 // Down edges retained for the current rendered frame. Claimed presses are
 // excluded unless `consumed` is `"include"` or `"only"`.
 input.getPointerPresses({ button: 0 }); // readonly PointerPressInfo[]
+input.getPointerReleases(); // readonly PointerReleaseInfo[]
 
 // Per-pointer events. Each returns a disposer.
 const off = input.onPointerDown((p: PointerInfo) => {
@@ -335,6 +336,8 @@ off();
 ```
 
 `PointerInfo` carries `{ id, generation, screenPos: Vec2, type: "mouse" | "pen" | "touch", isPrimary: boolean, buttons: ReadonlySet<number>, isDown: boolean, button: number }`. `generation` changes when the browser reuses an id for a new press cycle. Treat the object as an immutable snapshot.
+
+`getPointerReleases(options?)` keeps button releases and cancellations for the same frame, in order, with the same button and consumption filters as presses. Match `id` and `generation`. Each `PointerReleaseInfo` carries the final `screenPos`, `worldPos`, `consumed`, and button state after the edge. For `reason: "release"`, another button can still be down. For `reason: "cancel"`, the cycle ended at its last known point with `button: -1`. Omit the button filter to see cancellations.
 
 `PointerPressInfo` adds `worldPos` and `consumed`. `getPointerPresses()` is the polling API for tap-driven gameplay and addons. It preserves a down edge even when its up or cancel arrives before the frame runs. `screenPos`, `worldPos`, `buttons`, and `isDown` describe the applied down edge; a later pointer move or camera move does not alter the record. The default query excludes consumed presses; a `consumed` value other than `"exclude"`, `"include"` or `"only"` throws.
 

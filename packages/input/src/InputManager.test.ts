@@ -2899,3 +2899,49 @@ describe("InputManager", () => {
     });
   });
 });
+
+describe("pointer release polling", () => {
+  const touch = { id: 8, type: "touch", isPrimary:true, screenX: 2, screenY: 3, button: 0 } as const;
+
+  it("keeps the final point and camera even for a whole tap between polls",()=>{
+    const input = new InputManager();
+    let x = 10;
+    input.setCamera({screenToWorld:(sx,sy)=>new Vec2(x+sx,sy)});
+    input._enqueuePointerDown(touch);
+    input._enqueuePointerUp({...touch,screenX:7});
+    input._drainInputQueue();
+    x = 200;
+    expect(input.getPointerReleases()).toMatchObject([{reason:"release", generation:input.getPointerPresses()[0]?.generation, screenPos:new Vec2(7,3),worldPos:new Vec2(17,3),isDown:false,button:0}]);
+    expect(input.getPointerReleases({button:1})).toEqual([]);
+    input._clearFrameState();
+    expect(input.getPointerReleases()).toEqual([]);
+  });
+
+  it("tracks consumed cycles and cancellation across id reuse",()=>{
+    const input = new InputManager();
+    input._applyPointerDown(touch);
+    input.consumePointer(8);
+    input._applyPointerMove({...touch, screenY:9});
+    input._applyPointerCancel(8);
+    input._applyPointerDown(touch);
+    input._applyPointerUp(touch);
+    expect(input.getPointerReleases({consumed:"include"})).toMatchObject([
+      {generation:1,reason:"cancel",consumed:true,button:-1, screenPos:new Vec2(2,9)},
+      {generation:2,reason:"release",consumed:false,button:0},
+    ]);
+    expect(input.getPointerReleases({consumed:"only"})).toHaveLength(1);
+    expect(input.getPointerReleases()).toHaveLength(1);
+  });
+
+  it("captures held buttons after a chord release and guards later reads",()=>{
+    const input = new InputManager();
+    input.firePointerDown(0);
+    input.firePointerDown(2);
+    input.firePointerUp(0);
+    const [edge]=input.getPointerReleases();
+    expect(edge?.isDown).toBe(true);
+    (edge?.buttons as Set<number>).clear();
+    input.clearPointerButtons();
+    expect(input.getPointerReleases()).toMatchObject([{buttons:new Set([2])},{reason:"cancel",isDown:false}]);
+  });
+});

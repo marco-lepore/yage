@@ -233,11 +233,11 @@ export interface PointerInfo {
   readonly button: number;
 }
 
-/** Filter for {@link InputManager.getPointerPresses}. */
+/** Filter for {@link InputManager.getPointerPresses} and {@link InputManager.getPointerReleases}. */
 export interface PointerPressOptions {
   /** Button edge to include. Omit to include every button. */
   button?: number;
-  /** Whether claimed presses are returned. Default: `"exclude"`; any other value throws. */
+  /** Whether claimed edges are returned. Default: `"exclude"`; any other value throws. */
   consumed?: "exclude" | "include" | "only";
 }
 
@@ -251,6 +251,16 @@ export interface PointerPositionOptions {
    * until its button is released. Default: `"include"`.
    */
   consumed?: "include" | "exclude";
+}
+
+/** Button release or interrupted press retained for the current rendered frame. */
+export interface PointerReleaseInfo extends PointerInfo {
+  /** Last known world position at release or cancellation. */
+  readonly worldPos: Vec2;
+  /** Whether the press cycle was claimed. */
+  readonly consumed: boolean;
+  /** A cancel ends the entire cycle without a player lift. */
+  readonly reason: "release" | "cancel";
 }
 
 /** Pointer-down edge retained for the current rendered frame. */

@@ -13,6 +13,7 @@ import type {
   InputClock,
   InputActionSource,
   PointerPressInfo,
+  PointerReleaseInfo,
   PointerPressOptions,
   PointerPositionOptions,
   PointerEventInfo,
@@ -348,6 +349,7 @@ export class InputManager {
   private nextPointerGeneration = 1;
   /** Pointer-down edges retained until the end of the rendered frame. */
   private pointerPressesThisFrame: FramePointerPress[] = [];
+  private pointerReleasesThisFrame: PointerReleaseInfo[] = [];
   /** Id of the pointer the browser last marked `isPrimary`, or `null` when none are tracked. */
   private primaryPointerId: number | null = null;
   /**
@@ -1229,6 +1231,19 @@ export class InputManager {
         worldPos: press.worldPos,
         consumed: press.consumed,
       });
+    }
+    return out;
+  }
+
+  /** Applied releases in order. Cancel ends the whole cycle with button -1. */
+  getPointerReleases(options: PointerPressOptions = {}): readonly PointerReleaseInfo[] {
+    const consumed = consumedOption(options.consumed, "exclude", ["exclude", "include", "only"], "getPointerReleases");
+    const out: PointerReleaseInfo[] = [];
+    for (const edge of this.pointerReleasesThisFrame) {
+      if (options.button !== undefined && edge.button !== options.button) continue;
+      if (consumed === "exclude" && edge.consumed) continue;
+      if (consumed === "only" && !edge.consumed) continue;
+      out.push({...edge, buttons: new Set(edge.buttons)});
     }
     return out;
   }
@@ -2594,6 +2609,7 @@ export class InputManager {
     this.pointers.clear();
     this.queuedPointers.clear();
     this.pointerPressesThisFrame.length = 0;
+    this.pointerReleasesThisFrame.length = 0;
     this.primaryPointerId = null;
     this.mouseButtonAggregate.clear();
     this.consumedPointers.clear();
@@ -2946,14 +2962,15 @@ export class InputManager {
     );
   }
 
+  private edgeWorldPosition(screen: Vec2): Vec2 {
+    const world = this.pointerCamera()?.screenToWorld(screen.x, screen.y);
+    return world ? new Vec2(world.x,world.y) : screen;
+  }
+
   private drainPointerDown(info: PointerEventInfo, generation: number): void {
     const pointer = this.upsertPointer(info, generation);
     pointer.screenPos = new Vec2(info.screenX, info.screenY);
-    const world = this.pointerCamera()?.screenToWorld(
-      info.screenX,
-      info.screenY,
-    );
-    const worldPos = world ? new Vec2(world.x, world.y) : pointer.screenPos;
+    const worldPos = this.edgeWorldPosition(pointer.screenPos);
     if (this.renderer?.hitTestUI?.(info.screenX, info.screenY)) {
       this.consumedPointers.set(info.id, generation);
     }
@@ -2987,6 +3004,7 @@ export class InputManager {
     const pointer = this.pointers.get(info.id);
     if (!pointer || pointer.generation !== generation) return;
     pointer.screenPos = new Vec2(info.screenX, info.screenY);
+    const worldPos = this.edgeWorldPosition(pointer.screenPos);
     this.notifyPointerListeners(
       this.pointerUpListeners,
       pointer,
@@ -2998,6 +3016,9 @@ export class InputManager {
       this.recomputeMouseAggregate(info.button);
     }
     pointer.isDown = pointer.buttons.size > 0;
+    this.pointerReleasesThisFrame.push({
+      ...this.toPointerInfo(pointer,info.button), worldPos, reason: "release", consumed: this.isClaimed(info.id, generation),
+    });
     if (!pointer.isDown) {
       // End of event cycle — clear the consume mark so the next press starts
       // unmarked. Touch / pen pointers also vanish here (mouse persists for
@@ -3031,6 +3052,8 @@ export class InputManager {
       this.recomputeMouseAggregate(button, "engine");
     }
     if (hadActivePress) {
+      const edge = {...this.toPointerInfo(pointer),worldPos:this.edgeWorldPosition(pointer.screenPos),consumed:this.isClaimed(id,generation),reason:"cancel" as const};
+      this.pointerReleasesThisFrame.push(edge);
       this.notifyPointerListeners(
         this.pointerUpListeners,
         pointer,
@@ -3449,6 +3472,7 @@ export class InputManager {
     this.actionReleasesThisFrame.clear();
     this.playerReleasesThisFrame.clear();
     this.pointerPressesThisFrame.length = 0;
+    this.pointerReleasesThisFrame.length = 0;
     const endedPulses = [...this.pulsedSyntheticActions];
     this.pulsedSyntheticActions.clear();
     // Fixed-step windows outlive the frame — a frame can run zero steps —

@@ -536,6 +536,13 @@ also includes `screenPos`, `worldPos`, `generation`, and `consumed`. The
 positions and held-button state describe the applied down edge. A pointer or
 camera move later in the frame does not alter the press record.
 
+To finish a swipe, read `input.getPointerReleases()` in the same update.
+Match each edge to the original press by both `id` and `generation`. Use the
+final `worldPos` for `reason === "release"`. For `"cancel"`, discard the
+stroke. The browser can take a finger away without the player lifting it.
+A cancellation uses button `-1`, so omit the button filter when tracking
+interruptions. The same `consumed` filters apply as for presses.
+
 Per-pointer events let you track a single finger across its lifetime (down →
 move → up). Each subscriber returns a disposer:
 
