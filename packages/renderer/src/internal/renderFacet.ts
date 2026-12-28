@@ -1,5 +1,6 @@
 import { Point } from "pixi.js";
 import type { Container } from "pixi.js";
+import { visualLocalBounds } from "../masks/attachMask.js";
 
 /**
  * Derived, read-only rendered-geometry and visibility facet for a graphical
@@ -101,7 +102,7 @@ export function computeRenderFacet(
 function computeWorldBounds(
   displayObject: Container,
 ): RenderFacetSnapshot["bounds"] {
-  const local = displayObject.getLocalBounds();
+  const local = visualLocalBounds(displayObject);
   if (
     !isFiniteBox(local.x, local.y, local.width, local.height) ||
     local.width === 0 ||

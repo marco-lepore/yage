@@ -1,9 +1,38 @@
-import { Container as MaskSpace } from "pixi.js";
+import { Bounds, Container as MaskSpace, ViewContainer } from "pixi.js";
 import type { Component } from "@yagejs/core";
 import type { DisplayContainer as Container } from "../public-types.js";
 import type { MaskHandle } from "./MaskHandle.js";
 import type { MaskFactory } from "./MaskFactory.js";
 import { attributed, boundaryFor } from "../internal/attribution.js";
+
+const leafMasks = new WeakMap<
+  Container,
+  { node: Container; inverse: boolean }
+>();
+
+/**
+ * @internal Pixi measures a mask by walking its parents up to the measured
+ * root. A leaf's sibling mask never reaches that root, so Pixi includes the
+ * layer and leaf transforms. Intersect the two local boxes instead, using
+ * only the mask's own offset, anchor and scale.
+ */
+export function visualLocalBounds(target: Container): Bounds {
+  const mask = leafMasks.get(target);
+  if (!mask || !(target instanceof ViewContainer))
+    return target.getLocalBounds();
+
+  const bounds = new Bounds();
+  if (target.boundsArea) bounds.addRect(target.boundsArea);
+  else bounds.addBounds(target.bounds);
+  if (!mask.inverse) {
+    const clip = new Bounds();
+    mask.node.updateLocalTransform();
+    clip.addBounds(mask.node.getLocalBounds(), mask.node.localTransform);
+    bounds.addBoundsMask(clip);
+    if (bounds.isEmpty()) bounds.set(0, 0, 0, 0);
+  }
+  return bounds;
+}
 
 /**
  * Apply a mask to any pixi `Container`. Returns a {@link MaskHandle} that
@@ -91,6 +120,7 @@ export function createMask(
       inverse,
       channel: mask.channel ?? "red",
     });
+    if (space) leafMasks.set(target, { node: mask.node, inverse });
   };
   const put = (): void => {
     suspended = false;
@@ -111,6 +141,7 @@ export function createMask(
   const take = (): void => {
     suspended = true;
     if (space) {
+      leafMasks.delete(target);
       target.off("added", followParent);
       target.off("removed", detach);
       detach();

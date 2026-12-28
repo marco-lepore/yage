@@ -1,9 +1,93 @@
 import { describe, expect, it, vi } from "vitest";
-import { Container, Graphics, Sprite } from "pixi.js";
+import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import { attachMask, createMask } from "./attachMask.js";
 import { rectMask } from "./rectMask.js";
+import { graphicsMask } from "./graphicsMask.js";
+import { textureMask } from "./textureMask.js";
+import { registerTexture, unregisterTexture } from "../assets.js";
+import { GraphicsComponent } from "../GraphicsComponent.js";
+import { ContainerComponent } from "../ContainerComponent.js";
 
 describe("leaf masks", () => {
+  it("measures a translated leaf in its own pixels and applies placement just once in the Inspector", () => {
+    const layer = new Container();
+    layer.position.set(100, 200);
+    const graphic = new GraphicsComponent().draw((g) =>
+      g.rect(0, 0, 100, 80).fill(0xffffff),
+    );
+    const target = layer.addChild(graphic.renderObject);
+    target.position.set(50, 25);
+    let width = 20;
+    const mask = graphic.setMask(
+      graphicsMask((g) => g.clear().rect(0, 0, width, 15).fill(0xffffff)),
+    );
+    const space = (target.mask as Graphics).parent;
+    space?.onRender?.({} as never);
+    expect(target.children).toHaveLength(0);
+    expect(graphic.localBounds).toEqual({ x: 0, y: 0, width: 20, height: 15 });
+    expect(graphic.inspectRender().bounds).toEqual({
+      x: 50,
+      y: 25,
+      width: 20,
+      height: 15,
+    });
+
+    target.rotation = 0.4;
+    target.scale.set(-2, 3);
+    graphic.pivot = { x: 3, y: 5 };
+    width = 12;
+    mask.redraw();
+    expect(graphic.localBounds).toEqual({
+      x: -3,
+      y: -5,
+      width: 12,
+      height: 15,
+    });
+    mask.setInverse(true);
+    expect(graphic.localBounds).toEqual({
+      x: -3,
+      y: -5,
+      width: 100,
+      height: 80,
+    });
+    mask.setInverse(false);
+    mask.remove();
+    expect(graphic.localBounds).toEqual({
+      x: -3,
+      y: -5,
+      width: 100,
+      height: 80,
+    });
+    layer.destroy({ children: true });
+  });
+
+  it("measures a part through its own anchored texture mask before rendering", () => {
+    const figure = new ContainerComponent();
+    const part = figure.addDrawing({
+      position: { x: 60, y: 40 },
+      draw: (g) => g.rect(0, 0, 100, 80).fill(0xffffff),
+    });
+    registerTexture("part-mask", Texture.WHITE);
+    try {
+      part.setMask(
+        textureMask("part-mask", {
+          x: 10,
+          y: 25,
+          width: 40,
+          height: 10,
+          anchor: { x: 0.5, y: 0.5 },
+        }),
+      );
+      expect(part.localBounds).toEqual({ x: 0, y: 20, width: 30, height: 10 });
+      part.setMask(rectMask({ x: 120, y: 0, width: 5, height: 8 }));
+      expect(part.localBounds).toEqual({ x: 0, y: 0, width: 0, height: 0 });
+    } finally {
+      part.clearMask();
+      unregisterTexture("part-mask", Texture.WHITE);
+      figure.renderObject.destroy({ children: true });
+    }
+  });
+
   it.each([new Sprite(), new Graphics()])(
     "follows a leaf without giving it children",
     (target) => {
