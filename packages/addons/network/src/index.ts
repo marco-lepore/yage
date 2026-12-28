@@ -1,4 +1,7 @@
-/** Use a synchronous validator that accepts its own output. Throw for invalid data. */
+/**
+ * Both peers validate each value. Parse synchronously, reject invalid data
+ * and preserve the same JSON value across repeated parses.
+ */
 export interface Codec<T> {
   parse(data: unknown): T;
 }

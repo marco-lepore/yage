@@ -24,7 +24,8 @@ class Paddle extends Component {
   onPlayerJoin(player: Player<Input>) {
     this.player = player;
   }
-  onPlayerLeave() {
+  onPlayerLeave(player: Player<Input>) {
+    if (player !== this.player) return;
     this.player = undefined;
   }
   fixedUpdate() {
@@ -179,4 +180,45 @@ test("allows a custom transport to deliver the confirmation inside send", () => 
   expect(driver.reconcile()).toBe(true);
   expect(driver.pending).toBe(0);
   expect(driver.acknowledged).toBe(1);
+});
+
+test("retires admitted seats once even if the room closes before the next tick", async () => {
+  const events: string[] = [];
+  const game = new Paddle();
+  const host = await createSimulation(paddle, { create: () => game });
+  vi.spyOn(game, "onPlayerLeave").mockImplementation((player) => {
+    events.push(player.id);
+  });
+  host.engine.events.on("engine:stopped", () => {
+    events.push("destroy");
+  });
+  const a = host.join("a");
+  const b = host.join("b");
+  host.tick(17);
+  a.leave();
+  host.tick(17);
+  expect(events).toEqual(["a"]);
+  b.leave();
+  host.join("waiting");
+  host.destroy();
+  host.destroy();
+  expect(events).toEqual(["a", "b", "destroy"]);
+  expect(host.players.size).toBe(0);
+});
+
+test("a failing leave hook does not skip other players or engine teardown", async () => {
+  const game = new Paddle();
+  const host = await createSimulation(paddle, { create: () => game });
+  const teardown = vi.spyOn(host.engine, "destroy");
+  vi.spyOn(host.engine.logger, "error").mockImplementation(() => {});
+  const leave = vi.spyOn(game, "onPlayerLeave").mockImplementationOnce(() => {
+    throw new Error("cleanup failed");
+  });
+  host.join("a");
+  host.join("b");
+  host.tick(17);
+  expect(() => host.destroy()).toThrow("cleanup failed");
+  expect(leave).toHaveBeenCalledTimes(2);
+  expect(teardown).toHaveBeenCalledOnce();
+  expect(host.players.size).toBe(0);
 });

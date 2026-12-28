@@ -24,6 +24,7 @@ export interface RoomContext<I> {
 
 export interface RoomHooks<I, V> {
   onPlayerJoin?(player: Player<I>): void;
+  /** Invoked once per admitted player, before engine teardown even without another tick. */
   onPlayerLeave?(player: Player<I>): void;
   viewFor(playerId: string): V;
 }
@@ -114,24 +115,28 @@ export async function createSimulation<I, V>(
   const players = new Map<string, Slot<I>>();
   let elapsed = 0;
   let running = true;
+  let destroyed = false;
   let game: (Component | Scene) & RoomHooks<I, V>;
+  let scene: Scene;
+  function retire(p: Slot<I>) {
+    players.delete(p.id);
+    boundary.wrapCallback(() => game.onPlayerLeave?.(p), {
+      kind: "Network onPlayerLeave",
+      scene: scene.name,
+    });
+  }
   try {
     await invoke(boundary, "configure", () => options.configure?.(engine));
     await engine.start();
     game = invoke(boundary, "create", () =>
       options.create({ players, engine }),
     );
-    const scene = game instanceof Scene ? game : new MatchScene(game);
+    scene = game instanceof Scene ? game : new MatchScene(game);
     scheduler.add(
       new RoomInputSystem(() => {
         if (!engine.scenes.activeScenes.includes(scene)) return;
         for (const [id, p] of players) {
-          if (connected.get(id) === p) continue;
-          players.delete(id);
-          boundary.wrapCallback(() => game.onPlayerLeave?.(p), {
-            kind: "Network onPlayerLeave",
-            scene: scene.name,
-          });
+          if (connected.get(id) !== p) retire(p);
         }
         for (const [id, p] of connected) {
           if (!players.has(id)) {
@@ -226,10 +231,28 @@ export async function createSimulation<I, V>(
       }
     },
     destroy() {
+      if (destroyed) return;
+      destroyed = true;
       running = false;
       connected.clear();
-      engine.destroy();
-      players.clear();
+      // An empty room can be disposed before the next fixed step. Drain
+      // admitted seats while the scene is still usable, even if a hook fails.
+      const errors: unknown[] = [];
+      for (const player of players.values()) {
+        try {
+          retire(player);
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      try {
+        engine.destroy();
+      } catch (error) {
+        errors.push(error);
+      }
+      if (errors.length === 1) throw errors[0];
+      if (errors.length)
+        throw new AggregateError(errors, "Failed to destroy simulation");
     },
   };
 }

@@ -8,13 +8,15 @@ must survive a disconnect, such as spending currency or submitting a turn.
 A game can use both with the same account identity.
 
 ```sh
-npm install @yagejs-addons/network @yagejs/core
+npm install @yagejs-addons/network @yagejs/core zod@4
 ```
 
-The examples use Zod 4. Any synchronous `parse(unknown)` validator works.
-Use strict schemas for plain JSON data. Keep inputs in their final form so
-the same input drives both simulations. Change the contract name when an
-older client would interpret the same data differently.
+The examples use Zod 4. You can substitute your own synchronous
+`parse(unknown)` validator. Both peers validate the same plain JSON values.
+Repeated parses must preserve those values. For example, a transform that
+increments a number would run twice. Put that change in the game rules.
+Reject unexpected fields and version the contract name when older clients
+would interpret the same data differently.
 
 ## Run a realtime game
 
@@ -77,28 +79,47 @@ class Drive extends Component {
   }
 }
 
-class Race extends Scene {
-  readonly name = "race";
+class Roster extends Component {
   private runners = new Map<string, Runner>();
   private nextId = 0;
 
-  onPlayerJoin(player: Player<Axis>) {
-    const runner = this.spawn(Runner, { key: "runner-" + ++this.nextId });
+  join(player: Player<Axis>) {
+    const runner = this.scene.spawn(Runner, { key: "runner-" + ++this.nextId });
     runner.add(new Drive(runner, player));
     this.runners.set(player.id, runner);
   }
-  onPlayerLeave(player: Player<Axis>) {
-    const runner = this.runners.get(player.id)!;
+  leave(player: Player<Axis>) {
+    const runner = this.runners.get(player.id);
+    if (!runner) return;
     this.runners.delete(player.id);
     runner.setActive(false);
     runner.destroy();
   }
   viewFor(id: string) {
-    const me = this.runners.get(id)!;
+    const me = this.runners.get(id);
+    if (!me) throw new Error("Unknown runner");
     return {
       x: me.motor.x,
       rivals: [...this.runners.values()].filter(r => r !== me).map(r => r.motor.x),
     };
+  }
+}
+
+class Race extends Scene {
+  readonly name = "race";
+  private roster!: Roster;
+
+  onEnter() {
+    this.roster = this.spawn("Roster", { key: "roster" }).add(new Roster());
+  }
+  onPlayerJoin(player: Player<Axis>) {
+    this.roster.join(player);
+  }
+  onPlayerLeave(player: Player<Axis>) {
+    this.roster.leave(player);
+  }
+  viewFor(id: string) {
+    return this.roster.viewFor(id);
   }
 }
 
@@ -118,7 +139,8 @@ Call `await server.close()` during shutdown. The host listens on loopback by
 default. Supply a bind address as the second argument to `listen` if needed.
 For a small game, `create` can return a component with `viewFor`. The host
 mounts it on a keyed entity. Use `configure(engine)` to install plugins
-before the room starts.
+before the room starts. The host calls `onPlayerLeave` for every admitted
+player before tearing down the engine, including the last player to leave.
 
 ### Predict on the client
 

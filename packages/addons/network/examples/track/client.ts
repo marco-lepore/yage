@@ -86,7 +86,7 @@ class Roster extends Component {
   private ghosts = new Map<string, Ghost>();
   private tick = -1;
   constructor(
-    private readonly world: ClientTrack,
+    private readonly pad: Entity,
     private readonly link: Link,
   ) {
     super();
@@ -96,7 +96,7 @@ class Roster extends Component {
     const { tick, view } = this.link.frame;
     if (tick <= this.tick) return;
     this.tick = tick;
-    this.world.pad.setActive(view.padOwner === null);
+    this.pad.setActive(view.padOwner === null);
     const present = new Set(view.others.map((p) => p.key));
     for (const [key, ghost] of this.ghosts) {
       if (present.has(key)) continue;
@@ -105,7 +105,7 @@ class Roster extends Component {
       ghost.destroy();
     }
     for (const { key, x } of view.others) {
-      const ghost = this.ghosts.get(key) ?? this.world.spawn(Ghost, { key });
+      const ghost = this.ghosts.get(key) ?? this.scene.spawn(Ghost, { key });
       this.ghosts.set(key, ghost);
       ghost.pose.push(tick, x);
     }
@@ -131,7 +131,9 @@ export class ClientTrack extends Scene {
       new LocalDriver(this.link, this.local, this.read),
     );
     this.local.add(new LocalPose(this.local, this.local.add(new Transform())));
-    this.spawn("Roster", { key: "roster" }).add(new Roster(this, this.link));
+    this.spawn("Roster", { key: "roster" }).add(
+      new Roster(this.pad, this.link),
+    );
   }
   onExit() {
     void this.link.leave().catch(console.error);

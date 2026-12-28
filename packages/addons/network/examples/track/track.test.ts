@@ -113,7 +113,9 @@ test("latches one sample per fixed step and grants a contested pad only once", a
     host.tick(17);
     expect(replacement.snapshot()?.view.self.key).not.toBe(first.view.self.key);
     expect(replacement.snapshot()?.ack).toBe(0);
-    expect(server.runners.size).toBe(2);
+    expect(server.viewFor("a").others).toEqual([
+      { key: second.view.self.key, x: 3 },
+    ]);
   } finally {
     host.destroy();
   }

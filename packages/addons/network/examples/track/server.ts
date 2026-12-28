@@ -50,22 +50,22 @@ class ClaimPad extends Component {
   }
 }
 
-export class ServerTrack extends Scene {
-  readonly name = "server-track";
-  readonly runners = new Map<string, Runner>();
-  private pad!: Pad;
+class RaceRoster extends Component {
+  private readonly runners = new Map<string, Runner>();
   private spawnId = 0;
 
-  onEnter() {
-    this.pad = this.spawn(Pad, { key: "boost" });
+  constructor(private readonly pad: Pad) {
+    super();
   }
-  onPlayerJoin(player: Player<Drive>) {
-    const runner = this.spawn(Runner, { key: "runner:" + ++this.spawnId });
+  join(player: Player<Drive>) {
+    const runner = this.scene.spawn(Runner, {
+      key: "runner:" + ++this.spawnId,
+    });
     runner.add(new ServerDriver(runner, player));
     runner.add(new ClaimPad(runner, this.pad));
     this.runners.set(player.id, runner);
   }
-  onPlayerLeave(player: Player<Drive>) {
+  leave(player: Player<Drive>) {
     const runner = this.runners.get(player.id);
     if (!runner) return;
     this.runners.delete(player.id);
@@ -82,6 +82,27 @@ export class ServerTrack extends Scene {
         .map((r) => ({ key: r.networkKey, x: r.motor.state.x })),
       padOwner: this.pad.boost.owner,
     };
+  }
+}
+
+export class ServerTrack extends Scene {
+  readonly name = "server-track";
+  private roster!: RaceRoster;
+
+  onEnter() {
+    const pad = this.spawn(Pad, { key: "boost" });
+    this.roster = this.spawn("Roster", { key: "roster" }).add(
+      new RaceRoster(pad),
+    );
+  }
+  onPlayerJoin(player: Player<Drive>) {
+    this.roster.join(player);
+  }
+  onPlayerLeave(player: Player<Drive>) {
+    this.roster.leave(player);
+  }
+  viewFor(playerId: string) {
+    return this.roster.viewFor(playerId);
   }
 }
 
