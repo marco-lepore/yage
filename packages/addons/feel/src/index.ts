@@ -45,3 +45,10 @@ export type {
   FeelTargetFreezeOptions,
   FeelTargetSlowMotionOptions,
 } from "./effects/core.js";
+export { CombatTextQueue } from "./core/CombatTextQueue.js";
+export type {
+  CombatTextHit,
+  CombatTextLabel,
+  CombatTextOccupant,
+  CombatTextQueueOptions,
+} from "./core/CombatTextQueue.js";
