@@ -123,7 +123,13 @@ export interface PresentedChoice {
  * `present(){ draw(); this.revealListener?.() }` with `replaceVisible(){ draw() }`.
  */
 export interface TextChannel {
-  present(line: PresentedLine): void;
+  present(line: PresentedLine, context?: "choice"): void;
+  /** A non-final page is fully shown and ready to turn. */
+  isPageReady?(): boolean;
+  /** Finish a page or turn it. Return false on the last page to advance normally. */
+  advancePage?(): boolean;
+  /** Restore the entire played line when a choice keeps it as its prompt. */
+  showFullPrompt?(): void;
   /**
    * Swap the line on screen for a re-resolved version of the same line (a
    * translation) without restarting the typewriter: the revealed count and
@@ -409,6 +415,7 @@ export class DialogueSession {
   private choosingStep: ChoiceStep | undefined;
   /** Countdown to the next auto-advance, in seconds. `undefined` = disarmed. */
   private autoTimer: number | undefined;
+  private waitingForPage = false;
   /** Default auto-advance delay (seconds) applied to lines without their own
    *  `autoAdvance`. `null` = off (manual advance). Set via {@link setAutoAdvance}. */
   private autoAdvanceDefault: number | null = null;
@@ -861,6 +868,19 @@ export class DialogueSession {
     }
     this.tickWaits(dt);
     if (!this.runner || this.mode !== "saying") return;
+    const wasWaiting = this.waitingForPage;
+    this.syncPage();
+    if (this.waitingForPage) {
+      // Do not charge the time spent typing against a newly armed delay.
+      if (!wasWaiting) return;
+      // A voice belongs to the whole line and can span several pages. Only
+      // the final page waits for it or emits a line-level auto-advance.
+      if (this.autoTimer !== undefined) {
+        this.autoTimer -= dt;
+        if (this.autoTimer <= 0) this.advance();
+      }
+      return;
+    }
     if (this.autoTimer !== undefined && this.allRevealsComplete()) {
       this.autoTimer -= dt;
       // Consume the timer only when advance() can actually act — a blocking
@@ -993,11 +1013,51 @@ export class DialogueSession {
 
   // ── input-agnostic API ────────────────────────────────────────────────────
 
-  /** Primary action. Saying → reveal-all if typing, else next line. Choosing → confirm. */
+  private syncPage(): void {
+    if (!this.channels.text.isPageReady) return;
+    if (this.opts.errorBoundary) {
+      this.opts.errorBoundary.wrapCallback(this.checkPage, {
+        kind: "dialogue text.isPageReady",
+      });
+    } else this.checkPage();
+  }
+
+  private readonly checkPage = (): void => {
+    const ready = this.channels.text.isPageReady?.() ?? false;
+    if (this.waitingForPage === ready) return;
+    this.waitingForPage = ready;
+    // A resize can remove the boundary just before an input finishes the
+    // line. The final reveal owns its own timer, independent of page waits.
+    if (this.channels.text.isRevealComplete()) return;
+    this.channels.avatar?.setSpeaking(!ready);
+    this.channels.chrome?.setContinueVisible(ready);
+    this.autoTimer = ready
+      ? (this.saying?.autoAdvance ?? this.autoAdvanceDefault ?? undefined)
+      : undefined;
+  };
+
+  /** Primary action. Finish the current page before turning it or advancing the line. */
   advance(): void {
     if (this.paused) return; // frozen: input is inert
     if (this.lineBlocked || this.advancing) return; // a line-command is in flight
     if (this.mode === "saying") {
+      const gen = this.generation;
+      let consumed = false;
+      if (this.channels.text.advancePage) {
+        const turn = (): void => {
+          consumed = this.channels.text.advancePage?.() ?? false;
+        };
+        if (this.opts.errorBoundary)
+          this.opts.errorBoundary.wrapCallback(turn, {
+            kind: "dialogue text.advancePage",
+          });
+        else turn();
+      }
+      if (gen !== this.generation) return;
+      if (consumed) {
+        this.syncPage();
+        return;
+      }
       if (this.channels.text.isRevealing()) {
         this.channels.text.completeReveal();
         // The player skipped the typewriter — let extras cut in step (a voice
@@ -1311,7 +1371,7 @@ export class DialogueSession {
     if (
       this.mode === "saying" &&
       this.saying?.autoAdvance === undefined &&
-      this.channels.text.isRevealComplete()
+      (this.waitingForPage || this.channels.text.isRevealComplete())
     ) {
       this.autoTimer = seconds ?? undefined;
     }
@@ -1322,6 +1382,7 @@ export class DialogueSession {
   private handleSay(step: SayStep, speaker: LoadedSpeaker | undefined): void {
     this.expressionValues.clear();
     this.mode = "saying";
+    this.waitingForPage = false;
     this.saying = step;
     this.autoTimer = undefined;
     this.advanceFired = false;
@@ -1471,7 +1532,9 @@ export class DialogueSession {
       this.channels.chrome?.present?.(undefined);
       this.channels.text.clear();
     } else if (keptLine) {
-      // The line stays in the chrome and body exactly as it played.
+      // A retained question needs the whole prompt above the options, even
+      // if the line was paged or skipped. Never replay markers or voice.
+      this.channels.text.showFullPrompt?.();
     } else {
       // Always set (undefined when no speaker) so a stale nameplate doesn't linger.
       this.channels.chrome?.setNameplate(
@@ -1482,7 +1545,7 @@ export class DialogueSession {
       // Prompt (optional) types into the body region above the options. A
       // skipped line appears whole, as the rest of the skip did.
       if (step.text || skippedLine) {
-        this.channels.text.present(line);
+        this.channels.text.present(line, "choice");
         if (skippedLine) this.channels.text.completeReveal();
       } else this.channels.text.clear();
     }
@@ -1519,6 +1582,7 @@ export class DialogueSession {
       this.channels.chrome?.setNameplate(name, speaker?.color);
       this.channels.chrome?.present?.(line);
       this.channels.text.replaceVisible(line);
+      this.syncPage();
       return;
     }
     if (this.mode !== "choosing" || !this.choosingStep) return;
@@ -1674,6 +1738,8 @@ export class DialogueSession {
 
   private async handleRevealComplete(): Promise<void> {
     if (this.mode !== "saying") return;
+    this.waitingForPage = false;
+    this.autoTimer = undefined;
     const gen = this.generation;
     this.channels.avatar?.setSpeaking(false);
     // `afterReveal` commands run before the continue caret invites advancing.

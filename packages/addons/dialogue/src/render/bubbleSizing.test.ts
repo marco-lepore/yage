@@ -9,7 +9,9 @@ const calls: Array<{ text: string; options: Record<string, unknown> }> = [];
 vi.mock("@yagejs/renderer", () => ({
   measureWrappedText: (text: string, options: Record<string, unknown>) => {
     calls.push({ text, options });
-    const charW = 8;
+    // A snug atlas line can measure a little wider when laid out
+    // word-by-word than when measured as one string (issue #435).
+    const charW = text === "fraction" && options.wordWrapWidth ? 8.01 : 8;
     const wrap = typeof options.wordWrapWidth === "number";
     const perLine = wrap
       ? Math.max(1, Math.floor((options.wordWrapWidth as number) / charW))
@@ -41,6 +43,24 @@ beforeEach(() => {
 });
 
 describe("bubbleSize", () => {
+  it("sizes the bubble for the final wrapped bitmap layout at the exact inner width", () => {
+    const size = bubbleSize("fraction", {
+      ...CFG,
+      bitmapFont: "Pixel",
+      maxWidth: 84,
+    });
+    expect(calls.at(-1)?.options).toMatchObject({
+      bitmap: true,
+      wordWrapWidth: 64,
+    });
+    expect(size).toEqual({ width: 84, height: 60 });
+  });
+
+  it("keeps a short line together when a pixel of slack is available", () => {
+    const size = bubbleSize("fraction", { ...CFG, bitmapFont: "Pixel" });
+    expect(size).toEqual({ width: 85, height: 40 });
+  });
+
   it("widens to a short line (snug bubble) above minWidth", () => {
     const size = bubbleSize("hello world", CFG); // 11 chars → 88px + padding
     expect(size).toEqual({ width: 108, height: 40 });

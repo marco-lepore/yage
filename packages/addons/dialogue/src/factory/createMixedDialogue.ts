@@ -44,6 +44,8 @@ export interface MixedDialogueOptions extends Omit<
    * choices, and avatar always agree per line.
    */
   readonly route?: CompositeRoute;
+  /** Paginate oversized box lines. Bubbles are unaffected. Default false. */
+  readonly paginate?: boolean;
   /**
    * Wire avatar presenters per side. `box` gets the box's {@link BoxLayout} (an
    * in-box reflowing avatar); `bubble` gets the bubble's {@link BubbleLayout} (a
@@ -60,10 +62,10 @@ export function createMixedDialogue(
   theme: DialogueTheme = defaultDialogueTheme(),
   opts: MixedDialogueOptions,
 ): DialogueBundle {
-  const box = createBoxDialogue(
-    theme,
-    opts.avatar?.box ? { avatar: opts.avatar.box } : {},
-  );
+  const box = createBoxDialogue(theme, {
+    paginate: opts.paginate ?? false,
+    ...(opts.avatar?.box ? { avatar: opts.avatar.box } : {}),
+  });
   const bubble = createBubbleDialogue(theme, {
     worldLayer: opts.worldLayer,
     ...(opts.bubble !== undefined ? { bubble: opts.bubble } : {}),
