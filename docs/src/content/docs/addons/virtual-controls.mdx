@@ -230,8 +230,9 @@ The stick mirrors three ways at once:
   travels past full deflection, so deflection holds while the hand drifts.
 
 Under `expand` fit, set `viewport: "visible-canvas"` to place controls
-in the extra space outside the design rectangle. The overlay remaps the
-canvas corners each frame. Keep the default for letterboxing so controls
+in the extra space outside the design rectangle. The overlay reads the
+optional `RendererAdapter.visibleCanvasRect` each frame. Renderers without
+that property fall back to mapping both canvas corners. Keep the default for letterboxing so controls
 stay out of the masked bars.
 
 When a menu closes, a finger may already be resting over a stick. Call

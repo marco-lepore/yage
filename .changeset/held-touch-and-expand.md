@@ -1,4 +1,5 @@
 ---
+"@yagejs/core": patch
 "@yagejs-addons/virtual-controls": patch
 ---
 

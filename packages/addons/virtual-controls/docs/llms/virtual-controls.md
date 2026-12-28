@@ -267,8 +267,9 @@ release events (entity events no-op mid-destroy) — don't rely on balanced
 engage/release pairs across a destroy.
 
 Under `expand` fit, set `viewport: "visible-canvas"` to place controls
-in the extra space outside the design rectangle. The overlay remaps the
-canvas corners each frame. Keep the default for letterboxing so controls
+in the extra space outside the design rectangle. The overlay reads the
+optional `RendererAdapter.visibleCanvasRect` each frame. Renderers without
+that property fall back to mapping both canvas corners. Keep the default for letterboxing so controls
 stay out of the masked bars.
 
 When a menu closes, a finger may already be resting over a stick. Call

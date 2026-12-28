@@ -430,7 +430,7 @@ export class VirtualControls extends Component {
   private adapterViewport(fullCanvas = false): ViewportRect | undefined {
     const a = this.adapter;
     if (!a) return undefined;
-    const rect = fullCanvas ? undefined : a.visibleVirtualRect;
+    const rect = fullCanvas ? a.visibleCanvasRect : a.visibleVirtualRect;
     if (rect) {
       // Copy: the model stores + diffs the rect across frames, so a foreign
       // adapter recycling one mutable object must not alias our snapshot.

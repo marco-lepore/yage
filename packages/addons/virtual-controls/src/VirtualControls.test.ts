@@ -798,6 +798,32 @@ describe("held touches and extra space", () => {
     expect(input.isPressed("jump")).toBe(false);
     expect(controls.stick()?.active).toBe(false);
   });
+  it("uses the adapter's full canvas before falling back to corner conversion", () => {
+    const parts = createMockEntity("controls-host");
+    parts.context.register(InputManagerKey, new InputManager());
+    const rect = { x: -0.5, y: 0, width: 801, height: 600 };
+    parts.context.register(RendererAdapterKey, {
+      canvas: { clientWidth: 800, clientHeight: 600 } as HTMLCanvasElement,
+      visibleVirtualRect: VIEWPORT,
+      visibleCanvasRect: rect,
+      canvasToVirtual: () => {
+        throw new Error("unexpected conversion");
+      },
+    });
+    const controls = parts.entity.add(
+      new VirtualControls({
+        visible: true,
+        stick: {},
+        viewport: "visible-canvas",
+        presenter: null,
+      }),
+    );
+    expect(controls.model.viewport).toEqual(rect);
+    rect.width = 803;
+    expect(controls.model.viewport.width).toBe(801);
+    controls.update(0);
+    expect(controls.model.viewport.width).toBe(803);
+  });
   it("follows the unclamped canvas corners after resize on request", () => {
     const parts = createMockEntity("controls-host");
     const canvas = { clientWidth: 1000, clientHeight: 600 };
