@@ -139,8 +139,9 @@ Call `await server.close()` during shutdown. The host listens on loopback by
 default. Supply a bind address as the second argument to `listen` if needed.
 For a small game, `create` can return a component with `viewFor`. The host
 mounts it on a keyed entity. Use `configure(engine)` to install plugins
-before the room starts. The host calls `onPlayerLeave` for every admitted
-player before tearing down the engine, including the last player to leave.
+before the room starts. On normal shutdown the host calls `onPlayerLeave` for
+each remaining player before destroying the engine. A throwing hook stops
+that sequence. YAGE records the failure on the engine's error boundary.
 
 ### Predict on the client
 

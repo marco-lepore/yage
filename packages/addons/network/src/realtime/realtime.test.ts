@@ -1,4 +1,4 @@
-import { Component } from "@yagejs/core";
+import { Component, ErrorBoundaryKey } from "@yagejs/core";
 import { expect, test, vi } from "vitest";
 import { z } from "zod";
 import { defineRoom } from "../index.js";
@@ -146,21 +146,27 @@ test("transport refusal does not consume sequence numbers or predict an unsent s
   expect(send).toHaveBeenCalledTimes(2);
 });
 
-test("rejects bad rates and cleans up a failed startup", async () => {
+test("rejects bad rates and attributes a failed configuration before starting the game", async () => {
   await expect(
     createSimulation(paddle, { tickRate: 0, create: () => new Paddle() }),
   ).rejects.toThrow("tickRate");
-  const release = vi.fn();
+  const create = vi.fn(() => new Paddle());
+  const log = vi.fn();
   await expect(
     createSimulation(paddle, {
       configure(engine) {
-        vi.spyOn(engine, "destroy").mockImplementation(release);
+        vi.spyOn(engine.logger, "error").mockImplementation(log);
         return Promise.reject(new Error("setup"));
       },
-      create: () => new Paddle(),
+      create,
     }),
   ).rejects.toThrow("setup");
-  expect(release).toHaveBeenCalledOnce();
+  expect(log).toHaveBeenCalledWith(
+    "core",
+    expect.stringContaining("Network configure"),
+    expect.anything(),
+  );
+  expect(create).not.toHaveBeenCalled();
 });
 
 test("allows a custom transport to deliver the confirmation inside send", () => {
@@ -206,7 +212,7 @@ test("retires admitted seats once even if the room closes before the next tick",
   expect(host.players.size).toBe(0);
 });
 
-test("a failing leave hook does not skip other players or engine teardown", async () => {
+test("attributes a throwing leave hook and stops teardown immediately", async () => {
   const game = new Paddle();
   const host = await createSimulation(paddle, { create: () => game });
   const teardown = vi.spyOn(host.engine, "destroy");
@@ -218,7 +224,10 @@ test("a failing leave hook does not skip other players or engine teardown", asyn
   host.join("b");
   host.tick(17);
   expect(() => host.destroy()).toThrow("cleanup failed");
-  expect(leave).toHaveBeenCalledTimes(2);
-  expect(teardown).toHaveBeenCalledOnce();
-  expect(host.players.size).toBe(0);
+  host.destroy();
+  expect(leave).toHaveBeenCalledTimes(1);
+  expect(teardown).not.toHaveBeenCalled();
+  expect(
+    host.engine.context.resolve(ErrorBoundaryKey).getCallbackErrors(),
+  ).toMatchObject([{ kind: "Network onPlayerLeave", error: "cleanup failed" }]);
 });

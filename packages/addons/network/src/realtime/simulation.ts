@@ -24,7 +24,7 @@ export interface RoomContext<I> {
 
 export interface RoomHooks<I, V> {
   onPlayerJoin?(player: Player<I>): void;
-  /** Invoked once per admitted player, before engine teardown even without another tick. */
+  /** Also runs on normal shutdown, before engine teardown. A throw stops the sequence. */
   onPlayerLeave?(player: Player<I>): void;
   viewFor(playerId: string): V;
 }
@@ -115,9 +115,23 @@ export async function createSimulation<I, V>(
   const players = new Map<string, Slot<I>>();
   let elapsed = 0;
   let running = true;
-  let destroyed = false;
-  let game: (Component | Scene) & RoomHooks<I, V>;
-  let scene: Scene;
+  const configuring = invoke(boundary, "configure", () =>
+    options.configure?.(engine),
+  );
+  if (configuring) {
+    try {
+      await configuring;
+    } catch (error) {
+      boundary.reportLifecycleError(error, { kind: "Network configure" });
+      throw error;
+    }
+  }
+  await engine.start();
+  const game = invoke(boundary, "create", () =>
+    options.create({ players, engine }),
+  );
+  const scene = game instanceof Scene ? game : new MatchScene(game);
+
   function retire(p: Slot<I>) {
     players.delete(p.id);
     boundary.wrapCallback(() => game.onPlayerLeave?.(p), {
@@ -125,42 +139,31 @@ export async function createSimulation<I, V>(
       scene: scene.name,
     });
   }
-  try {
-    await invoke(boundary, "configure", () => options.configure?.(engine));
-    await engine.start();
-    game = invoke(boundary, "create", () =>
-      options.create({ players, engine }),
-    );
-    scene = game instanceof Scene ? game : new MatchScene(game);
-    scheduler.add(
-      new RoomInputSystem(() => {
-        if (!engine.scenes.activeScenes.includes(scene)) return;
-        for (const [id, p] of players) {
-          if (connected.get(id) !== p) retire(p);
+  scheduler.add(
+    new RoomInputSystem(() => {
+      if (!engine.scenes.activeScenes.includes(scene)) return;
+      for (const [id, p] of players) {
+        if (connected.get(id) !== p) retire(p);
+      }
+      for (const [id, p] of connected) {
+        if (!players.has(id)) {
+          players.set(id, p);
+          boundary.wrapCallback(() => game.onPlayerJoin?.(p), {
+            kind: "Network onPlayerJoin",
+            scene: scene.name,
+          });
         }
-        for (const [id, p] of connected) {
-          if (!players.has(id)) {
-            players.set(id, p);
-            boundary.wrapCallback(() => game.onPlayerJoin?.(p), {
-              kind: "Network onPlayerJoin",
-              scene: scene.name,
-            });
-          }
-          if (fixed) {
-            const next = p.queue.shift();
-            p.input = next?.input;
-            if (next) p.consumed = next.seq;
-          } else
-            p.input =
-              elapsed - p.receivedAt < inputTimeoutMs ? p.latest : undefined;
-        }
-      }),
-    );
-    await engine.scenes.push(scene);
-  } catch (error) {
-    engine.destroy();
-    throw error;
-  }
+        if (fixed) {
+          const next = p.queue.shift();
+          p.input = next?.input;
+          if (next) p.consumed = next.seq;
+        } else
+          p.input =
+            elapsed - p.receivedAt < inputTimeoutMs ? p.latest : undefined;
+      }
+    }),
+  );
+  await engine.scenes.push(scene);
 
   function join(id: string): Seat<V> {
     if (!running) throw new Error("Cannot join a stopped simulation");
@@ -231,28 +234,13 @@ export async function createSimulation<I, V>(
       }
     },
     destroy() {
-      if (destroyed) return;
-      destroyed = true;
+      if (!running) return;
       running = false;
       connected.clear();
-      // An empty room can be disposed before the next fixed step. Drain
-      // admitted seats while the scene is still usable, even if a hook fails.
-      const errors: unknown[] = [];
-      for (const player of players.values()) {
-        try {
-          retire(player);
-        } catch (error) {
-          errors.push(error);
-        }
-      }
-      try {
-        engine.destroy();
-      } catch (error) {
-        errors.push(error);
-      }
-      if (errors.length === 1) throw errors[0];
-      if (errors.length)
-        throw new AggregateError(errors, "Failed to destroy simulation");
+      // Colyseus may dispose the last seat before the next fixed step.
+      // Run the same leave hook while its scene is still available.
+      for (const player of players.values()) retire(player);
+      engine.destroy();
     },
   };
 }
