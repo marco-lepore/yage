@@ -352,6 +352,21 @@ renderer.visibleCanvasRect; // full canvas extent in virtual px
 renderer.extendedVirtualRects; // parts of canvas OUTSIDE virtual (bars)
 ```
 
+### Runtime resolution
+
+`renderer.resolution: number` reads the current density.
+`renderer.setResolution(value: number | "auto"): void` fixes the number of
+backing pixels per CSS pixel, or immediately follows the display's pixel
+ratio again. Call after install and before engine destruction. A fixed
+value must be finite and positive, and the canvas rounded to whole pixels
+must fit between 1×1 and the device's maximum viewport. Switching fit modes
+or targets preserves the choice.
+
+CSS size, fit and pointer transforms stay the same. Render-target layers,
+lighting and buffers created with `followResolution: true` keep their
+`resolutionScale` and redraw on the next frame. Fixed buffers and textures
+baked with `createTexture` keep their current density.
+
 ### `visibleVirtualRect`
 
 Sub-rectangle of the declared virtual space that's actually on-screen, clamped to virtual bounds. Anchor HUD / UI that must stay inside the play area to this rect; keep gameplay queries on `virtualSize`. Critical under `cover` for competitive games where a wider viewport must not grant a gameplay advantage: the play area stays `virtualSize`, but HUDs align to the visible sub-rect.
