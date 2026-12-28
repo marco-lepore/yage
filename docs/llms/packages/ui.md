@@ -253,6 +253,14 @@ parent's cross-axis stretch cannot squash the picture.
 - `maxWidth` / `maxHeight` shrink both axes when one axis is sized: a 100 × 50
   texture at `height: 50, maxWidth: 40` computes 40 × 20.
 
+## Fitting text in a layout box
+
+`UITextProps.fit?: TextFit` and `UIButtonProps.fit?: TextFit` use the renderer's `fitText` with the space Yoga assigns. The builder's `panel.text` accepts `fit` in its third argument. On a button it applies to the string label.
+
+- `{ minFontSize, maxFontSize, maxLines?, wrap? }`. The two font sizes are positive whole pixels with at most 256 choices inclusive. Wrapping defaults to true. A line limit of 1 disables it.
+- `UIText.fitResult` returns the last `FittedText` or `undefined` before fitting or when disabled. Its `overflow` reports whether the full text exceeded the box or line limit even at the minimum. The text stays whole unless you also set `truncate`, which fits on one line then cuts to width at the minimum.
+- `update({ fit: undefined })` restores the authored font size. A change to the box, source, style, fit options or loaded canvas font triggers fitting again.
+
 ## UIText: bitmap & resolution
 
 `UIText` (and the `panel.text(...)` builder's third argument, `UIButton` labels, the React `<Text>`) accept two extra props for crisp pixel-art text. Yoga measurement — the default word-wrap and the `truncate?: "clip" | "ellipsis"` modes — is unchanged on the bitmap path.
@@ -319,7 +327,7 @@ title.setText("YOU WIN"); // destroys + recreates chars, then onSplit
 
 API: `chars` / `words` / `lines` getters, `segments`, `setText`, `setStyle`, `resplit()`, `charAnchor` / `wordAnchor` / `lineAnchor` (get/set), `onSplit(cb) → unsubscribe`. Animate the segments with the engine's `Tween` / `Process` — the element doesn't impose an animation API. Each segment is a `TextSegment` (see `renderer.md`, SplitTextComponent): its `x` / `y` / `position` / `rotation` / `scale` / `alpha` / `tint` / `visible` are the game's, and the engine writes none of them. Every re-split replaces the segment objects, so re-read `chars` after `setText` / `setStyle` / `resplit()`.
 
-**React:** `<SplitText>` (props mirror `<Text>` minus `truncate`, plus the three anchors + `autoSplit`) and the `useSplitText()` hook. The hook returns a `[ref, controls]` tuple — `controls` has live `chars` / `words` / `lines` / `segments` getters, `resplit()`, and `run(process | process[])`. `run` enqueues on a scene-scoped process queue (pauses with the scene; cancelled on unmount and on re-split, so a tween never writes to a destroyed glyph) and returns `{ cancel() }` for that batch. Animate imperatively from any handler — pair `run` with `Tween.stagger(items, factory, stepSeconds)` to cascade a tween across the segments.
+**React:** `<SplitText>` (props mirror `<Text>` minus `fit` and `truncate`, plus the three anchors + `autoSplit`) and the `useSplitText()` hook. The hook returns a `[ref, controls]` tuple — `controls` has live `chars` / `words` / `lines` / `segments` getters, `resplit()`, and `run(process | process[])`. `run` enqueues on a scene-scoped process queue (pauses with the scene; cancelled on unmount and on re-split, so a tween never writes to a destroyed glyph) and returns `{ cancel() }` for that batch. Animate imperatively from any handler — pair `run` with `Tween.stagger(items, factory, stepSeconds)` to cascade a tween across the segments.
 
 ```tsx
 import { Tween } from "@yagejs/core";

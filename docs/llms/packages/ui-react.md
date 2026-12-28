@@ -101,6 +101,8 @@ const iconTex = texture("icons/save.png");
 
 `<Text>` takes a single string child. Pre-join interpolated content into one template string (`` `Boats: ${count}/3` ``); mixing text and expressions (`Boats: {count}/3`) produces a `(string | number)[]` and fails typechecking. `<Button>`, by contrast, accepts arbitrary `ReactNode` children.
 
+`<Text>` and the string or number label of `<Button>` accept `fit={{ minFontSize: 14, maxFontSize: 22, maxLines: 2 }}`. The largest readable size that fits the layout wins. Add `wrap: false` to disable wrapping. With `truncate="ellipsis"`, the label shrinks on one line before it cuts the string. Remove `fit` to restore the authored style. For a button with composed children put `fit` on each `<Text>` you want to resize.
+
 `<ProgressBar>` forwards a `ref` to its `UIProgressBar` node, so `ref.current.value` reads the fraction it last drew.
 
 PixiUI wrappers: `PixiFancyButton`, `PixiCheckbox`, `PixiProgressBar`, `PixiSlider`, `PixiInput`, `PixiSelect`, `PixiRadioGroup`.

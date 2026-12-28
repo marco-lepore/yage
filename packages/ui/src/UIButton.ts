@@ -1,5 +1,6 @@
 import { Container } from "pixi.js";
 import { devWarn } from "@yagejs/core";
+import { validateTextFit } from "@yagejs/renderer";
 import type { DisplayContainer, TextStyle } from "@yagejs/renderer";
 import type { Node as YogaNode } from "yoga-layout";
 import { Display, Edge } from "yoga-layout";
@@ -105,6 +106,7 @@ export class UIButton extends UIElementBase implements UIContainerElement {
   private _label: UIText | undefined;
   private _labelStyle: Partial<TextStyle> | undefined;
   private _labelBitmap: boolean | undefined;
+  private _fit: UITextProps["fit"];
   private _truncate: "clip" | "ellipsis" | undefined;
   private _truncateWith: string | undefined;
   private _disabled = false;
@@ -143,6 +145,10 @@ export class UIButton extends UIElementBase implements UIContainerElement {
 
   constructor(p: UIButtonProps) {
     super();
+    if (p.fit) {
+      validateTextFit(p.fit);
+      this._fit = { ...p.fit };
+    }
     this.yogaNode = createYogaNode();
 
     this._hasExplicitWidth = isExplicitSize(p.width);
@@ -479,6 +485,7 @@ export class UIButton extends UIElementBase implements UIContainerElement {
     const props: UITextProps = { children };
     if (this._labelStyle) props.style = this._labelStyle;
     if (this._labelBitmap !== undefined) props.bitmap = this._labelBitmap;
+    if (this._fit) props.fit = this._fit;
     if (this._truncate) props.truncate = this._truncate;
     if (this._truncateWith !== undefined) {
       props.truncateWith = this._truncateWith;
@@ -526,6 +533,11 @@ export class UIButton extends UIElementBase implements UIContainerElement {
   }
 
   update(p: Partial<UIButtonProps>): void {
+    if ("fit" in p) {
+      if (p.fit) validateTextFit(p.fit);
+      this._fit = p.fit && { ...p.fit };
+      this._label?.update({ fit: this._fit });
+    }
     // `bitmap` is construction-only for the label (Pixi v8 can't morph
     // Text↔BitmapText in place). Refresh the cached value while the label
     // hasn't been promoted yet, so a `setText` in this same update() builds
@@ -550,7 +562,7 @@ export class UIButton extends UIElementBase implements UIContainerElement {
     // resets the label to its default style.
     if ("textStyle" in p) {
       this._labelStyle = p.textStyle;
-      this._label?.setStyle(p.textStyle ?? {});
+      this._label?.update({ style: p.textStyle ?? {} });
     }
     if (p.children !== undefined && typeof p.children === "string") {
       this.setText(p.children);

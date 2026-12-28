@@ -419,6 +419,18 @@ describe("reconciler", () => {
     expect(btn.yogaNode.getChildCount()).toBe(2);
   });
 
+  it("forwards fit to a button label and removes it on the next render", () => {
+    const root = createRoot(columnOf(container));
+    const fit = { minFontSize: 12, maxFontSize: 20 };
+    root.render(createElement(Button, { fit, width: 80 }, "Label"));
+    const btn = getRootInstances(container)?.[0] as unknown as {
+      children: Array<{ _fit?: typeof fit }>;
+    };
+    expect(btn.children[0]?._fit).toEqual(fit);
+    root.render(createElement(Button, { width: 80 }, "Label"));
+    expect(btn.children[0]?._fit).toBeUndefined();
+  });
+
   it("Button forwards `truncate` into the auto-wrapped Text", () => {
     // Composes with @yagejs/ui's UIText truncation: a fixed-width Button
     // with a long string label can ellipsize instead of wrapping.

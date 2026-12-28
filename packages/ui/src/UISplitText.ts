@@ -32,7 +32,7 @@ import {
   requestHoverFocus,
   requestPressFocus,
 } from "./focus/pointer-request.js";
-import { getUIDefaultTextStyle } from "./text-defaults.js";
+import { getUIDefaultTextStyle, sameTextProps } from "./text-defaults.js";
 import { runUICallback } from "./error-boundary.js";
 
 /** The per-character / per-word / per-line segments of a split text. */
@@ -47,27 +47,6 @@ export interface TextSegments {
 
 /** Listener invoked after the text (re)splits into fresh segments. */
 export type SplitListener = (segments: TextSegments) => void;
-
-/**
- * Top-level shallow equality for two style objects. A new style literal of the
- * same shape (the common React re-render case) compares equal, so we skip the
- * expensive re-split; a nested object passed by fresh reference (e.g. a new
- * `dropShadow` literal) compares unequal and re-splits, which is correct-but-
- * conservative.
- */
-function shallowEqualStyle(
-  a: Partial<TextStyle> | undefined,
-  b: Partial<TextStyle> | undefined,
-): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  const ak = Object.keys(a);
-  const bk = Object.keys(b);
-  if (ak.length !== bk.length) return false;
-  const ar = a as Record<string, unknown>;
-  const br = b as Record<string, unknown>;
-  return ak.every((k) => ar[k] === br[k]);
-}
 
 /**
  * UI element that renders text split into per-character / per-word / per-line
@@ -333,7 +312,7 @@ export class UISplitText extends UIElementBase {
     // `{}` (default style) like any other reset.
     if ("style" in p) {
       const nextStyle = p.style ?? {};
-      if (!shallowEqualStyle(nextStyle, this._appliedStyle)) {
+      if (!sameTextProps(nextStyle, this._appliedStyle)) {
         this.setStyle(nextStyle);
       }
     }

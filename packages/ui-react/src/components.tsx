@@ -389,6 +389,7 @@ export function Button(props: ButtonProps): React.JSX.Element {
     hoverBg,
     pressBg,
     textStyle,
+    fit,
     truncate,
     truncateWith,
     bitmap,
@@ -399,6 +400,7 @@ export function Button(props: ButtonProps): React.JSX.Element {
   const content = isPrimitiveLabel ? (
     <UIText
       {...(textStyle ? { style: textStyle } : {})}
+      {...(fit ? { fit } : {})}
       {...(truncate ? { truncate } : {})}
       {...(truncateWith !== undefined ? { truncateWith } : {})}
       {...(bitmap !== undefined ? { bitmap } : {})}

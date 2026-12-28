@@ -4,6 +4,7 @@ import type {
   DisplaySprite,
   PointLike,
   SegmentAnchor,
+  TextFit,
   TextStyle,
   TextureHandle,
   TextureInput,
@@ -510,6 +511,12 @@ export interface UITextProps
   children?: string;
   style?: Partial<TextStyle>;
   /**
+   * Fit the full string to the layout box within this range of font sizes.
+   * With truncate, try a single line first and cut only at the minimum.
+   * Pass undefined to restore the authored style.
+   */
+  fit?: TextFit | undefined;
+  /**
    * Overflow behavior when the rendered text is wider than the layout slot:
    *   - omitted: wrap to the layout width (default)
    *   - `"clip"`: render a single line; visible overflow is cut by the
@@ -580,6 +587,8 @@ export interface UIButtonProps
    */
   focusBackground?: BackgroundOptions;
   textStyle?: Partial<TextStyle>;
+  /** Forwarded to the button's string label. For composed content set fit on its UIText. */
+  fit?: TextFit | undefined;
   /**
    * Bitmap font for the auto-wrapped string label (forwarded to the inner
    * `UIText`). No effect when `children` is a composed element — set `bitmap`
