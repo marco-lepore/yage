@@ -81,16 +81,12 @@ class MapInput extends Component {
   }
 }
 
-class MapScene extends Scene {
-  readonly name = "map";
-  private mapInput: MapInput | undefined;
+class MapZoom extends Component {
   zoom = 1;
   previewZoom: number | undefined;
 
-  override onEnter(): void {
-    const map = this.spawn("map");
-    this.mapInput = map.add(new MapInput());
-    map.on(MapGesture, event => {
+  override onAdd(): void {
+    this.listen(this.entity, MapGesture, event => {
       if (event.type === "pinchStart" || event.type === "pinch") {
         this.previewZoom = this.zoom * event.scale;
       } else if (event.type === "pinchEnd") {
@@ -101,14 +97,23 @@ class MapScene extends Scene {
       }
     });
   }
+}
+
+class MapScene extends Scene {
+  readonly name = "map";
+
+  override onEnter(): void {
+    const map = this.spawn("map", { key: "map" });
+    map.add(new MapZoom());
+    map.add(new MapInput());
+  }
 
   override onPause(): void {
-    this.mapInput?.interrupt();
+    this.findByKey("map")?.get(MapInput).interrupt();
   }
 
   override onExit(): void {
-    this.mapInput?.interrupt();
-    this.mapInput = undefined;
+    this.findByKey("map")?.get(MapInput).interrupt();
   }
 }
 
@@ -119,7 +124,8 @@ await engine.start();
 engine.scenes.push(new MapScene());
 ```
 
-Draw at `previewZoom ?? zoom`. Pausing or leaving the scene drops held
+Read `map.get(MapZoom)` to draw at `previewZoom ?? zoom`. The component
+owns the zoom and its temporary preview. Pausing or leaving the scene drops held
 contacts and closes the preview without committing a zoom. A fresh press
 starts a new gesture after resume.
 
