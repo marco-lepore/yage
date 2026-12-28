@@ -872,6 +872,19 @@ describe("UIButton", () => {
     });
   });
 
+  it("forwards fitting to promoted labels, including updates and removal", () => {
+    const fit = { minFontSize: 12, maxFontSize: 20 };
+    const btn = new UIButton({ fit });
+    btn.setText("Label");
+    const label = btn.children[0] as unknown as { _fit?: typeof fit };
+    expect(label._fit).toEqual(fit);
+    btn.update({ fit: { ...fit, maxFontSize: 14 } });
+    expect(label._fit?.maxFontSize).toBe(14);
+    btn.update({ fit: undefined });
+    expect(label._fit).toBeUndefined();
+    btn.destroy();
+  });
+
   describe("label truncate", () => {
     const truncateOf = (t: UIText): string | undefined =>
       (t as unknown as { _truncate?: "clip" | "ellipsis" })._truncate;

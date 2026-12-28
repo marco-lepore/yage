@@ -33,7 +33,8 @@ export interface FittedText extends MeasuredText {
   readonly overflow: boolean;
 }
 
-function validateTextFit(fit: TextFit): void {
+/** @internal Validate a UI text or button fit policy before changing its state. */
+export function validateTextFit(fit: TextFit): void {
   const { minFontSize, maxFontSize, maxLines } = fit;
   assertCount("fitText", "minFontSize", minFontSize);
   assertCount("fitText", "maxFontSize", maxFontSize);

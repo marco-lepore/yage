@@ -1,12 +1,18 @@
 import { devWarn } from "@yagejs/core";
 import {
   buildTextOptions,
+  fitText,
+  validateTextFit,
   fontFamilyNames,
-  resolveTextStyle,
 } from "@yagejs/renderer";
-import type { DisplayContainer, TextStyle } from "@yagejs/renderer";
-import { getUIDefaultTextStyle } from "./text-defaults.js";
-import { BitmapText, Text } from "pixi.js";
+import type {
+  DisplayContainer,
+  FittedText,
+  TextFit,
+  TextStyle,
+} from "@yagejs/renderer";
+import { getUIDefaultTextStyle, sameTextProps } from "./text-defaults.js";
+import { BitmapText, CanvasTextMetrics, Text } from "pixi.js";
 import type { Node as YogaNode } from "yoga-layout";
 import { MeasureMode } from "yoga-layout";
 import { Display } from "yoga-layout";
@@ -29,6 +35,9 @@ export class UIText extends UIElementBase {
   readonly displayObject: DisplayContainer;
   readonly yogaNode: YogaNode;
   private readonly text: Text | BitmapText;
+  private _fit: TextFit | undefined;
+  private _fitResult: FittedText | undefined;
+  private _appliedHeight: number | undefined;
   private _truncate: "clip" | "ellipsis" | undefined;
   private _truncateWith: string;
   /**
@@ -63,6 +72,10 @@ export class UIText extends UIElementBase {
 
   constructor(props: UITextProps) {
     super();
+    if (props.fit) {
+      validateTextFit(props.fit);
+      this._fit = { ...props.fit };
+    }
     this.yogaNode = createYogaNode();
 
     this._source = props.children ?? "";
@@ -112,7 +125,24 @@ export class UIText extends UIElementBase {
       requestPressFocus(this);
     });
 
-    this.yogaNode.setMeasureFunc((width, widthMode) => {
+    this.yogaNode.setMeasureFunc((width, widthMode, height, heightMode) => {
+      if (this._fit) {
+        const maxWidth =
+          widthMode === MeasureMode.Undefined ? Number.MAX_SAFE_INTEGER : width;
+        const maxHeight =
+          heightMode === MeasureMode.Undefined ? undefined : height;
+        this.applyFit(this._fit, maxWidth, maxHeight);
+        return {
+          width:
+            widthMode === MeasureMode.Exactly
+              ? width
+              : Math.min(this.text.width, maxWidth),
+          height:
+            heightMode === MeasureMode.Exactly
+              ? height
+              : Math.min(this.text.height, maxHeight ?? Infinity),
+        };
+      }
       this._measured = true;
 
       // `clip` / `ellipsis` are single-line, so wordWrap stays off and the
@@ -157,9 +187,50 @@ export class UIText extends UIElementBase {
     });
   }
 
+  /** Full-string metrics at the last layout, before any truncation. */
+  get fitResult(): FittedText | undefined {
+    return this._fitResult;
+  }
+
+  private applyFit(
+    fit: TextFit,
+    maxWidth: number,
+    maxHeight: number | undefined,
+  ): void {
+    if (
+      this._fitResult &&
+      this._appliedWidth === maxWidth &&
+      this._appliedHeight === maxHeight
+    )
+      return;
+    const result = fitText(this._source, {
+      ...fit,
+      ...(this._truncate ? { maxLines: 1 } : {}),
+      maxWidth,
+      ...(maxHeight === undefined ? {} : { maxHeight }),
+      style: { ...getUIDefaultTextStyle(), ...this._styleOptions },
+      bitmap: this._drawsBitmap,
+    });
+    this.text.style.fontSize = result.fontSize;
+    this.text.style.wordWrap = result.style.wordWrap ?? false;
+    this.text.style.wordWrapWidth = maxWidth;
+    this.text.text = this._source;
+    if (result.overflow && this._truncate) {
+      this.applyTruncate(
+        maxWidth,
+        this._truncate === "ellipsis" ? this._truncateWith : "",
+      );
+    }
+    this._fitResult = result;
+    this._appliedWidth = maxWidth;
+    this._appliedHeight = maxHeight;
+  }
+
   setText(s?: string): void {
+    if (this._fit && (s ?? "") === this._source) return;
     this._source = s ?? "";
     this.text.text = this._source;
+    this._fitResult = undefined;
     this._appliedWidth = Number.NaN;
     this.yogaNode.markDirty();
   }
@@ -181,6 +252,12 @@ export class UIText extends UIElementBase {
   applyLayout(): void {
     this._focusOutline.refresh();
     const width = this.yogaNode.getComputedWidth();
+    if (this._fit) {
+      // Yoga can skip measurement entirely, or assign a different box
+      // after flex distribution. The final box owns the drawn size.
+      this.applyFit(this._fit, width, this.yogaNode.getComputedHeight());
+      return;
+    }
     if (this._measured) {
       // The callback already wrapped or truncated this text to the constraint
       // it was given. Record the width it produced so the next pass, which
@@ -215,8 +292,16 @@ export class UIText extends UIElementBase {
     // so an omitted prop would otherwise drop to Pixi's bare default.
     // The whole style object goes, so any wrap `applyLayout` had switched on
     // goes with it.
-    this.text.style = resolveTextStyle(s, getUIDefaultTextStyle()) ?? s;
+    const { options } = buildTextOptions(
+      this._source,
+      s,
+      this._bitmap,
+      this._resolution,
+      getUIDefaultTextStyle(),
+    );
+    this.text.style = options.style ?? s;
     this._styleOptions = { ...s };
+    this._fitResult = undefined;
     this._appliedWidth = Number.NaN;
     this.applyTruncateStyle();
     this.yogaNode.markDirty();
@@ -243,11 +328,23 @@ export class UIText extends UIElementBase {
   }
 
   update(p: Partial<UITextProps>): void {
+    if ("fit" in p && !sameTextProps(p.fit, this._fit)) {
+      if (p.fit) validateTextFit(p.fit);
+      this._fit = p.fit && { ...p.fit };
+      this._measured = false;
+      this.relayoutFromSource();
+      // Revert the fitted font size when a caller removes the policy.
+      if (!this._fit && !("style" in p))
+        this.setStyle(this._styleOptions ?? {});
+    }
     if ("children" in p) {
       const next = p.children ?? "";
       if (next !== this._source) this.setText(next);
     }
-    if ("style" in p) {
+    if (
+      "style" in p &&
+      (!this._fit || !sameTextProps(p.style, this._styleOptions))
+    ) {
       this.setStyle(p.style ?? {});
     }
     // Use `"truncateWith" in p` rather than `!== undefined` so an explicit
@@ -340,6 +437,7 @@ export class UIText extends UIElementBase {
    */
   private relayoutFromSource(): void {
     this.text.text = this._source;
+    this._fitResult = undefined;
     this._appliedWidth = Number.NaN;
     this.applyTruncateStyle();
     this.yogaNode.markDirty();
@@ -358,18 +456,23 @@ export class UIText extends UIElementBase {
 
   /**
    * Truncate `_source` to the longest prefix whose width + `suffix` fits
-   * within `maxWidth`, then write the result into `text.text`. A non-finite
-   * width means the text is unconstrained, so it renders whole, as it does
-   * when it already fits. Uses a binary search since each width measurement
-   * traverses the Pixi text pipeline.
+   * within `maxWidth`, then write the result into `text.text`. Truncation
+   * always draws one line, even with unlimited width. Use a binary search
+   * since each width measurement traverses the Pixi text pipeline.
    *
    * `"ellipsis"` mode passes `"…"` as the suffix; `"clip"` mode passes the
    * empty string and so simply cuts at the character boundary — the text
    * stays bounded by its yoga slot rather than relying on a parent mask.
    */
   private applyTruncate(maxWidth: number, suffix: string): void {
+    // Disabling word wrap still honors explicit line breaks. The width
+    // of a multiline block is only its widest line, so a width-only test
+    // would leave later lines in the single-line slot.
+    const lineBreak = this._source.search(/[\r\n\u2028\u2029]/);
+    const line =
+      lineBreak < 0 ? this._source : this._source.slice(0, lineBreak);
     if (!Number.isFinite(maxWidth)) {
-      this.text.text = this._source;
+      this.text.text = lineBreak < 0 ? line : line + suffix;
       return;
     }
     // A slot with no room gets what the search settles on when not even one
@@ -379,15 +482,26 @@ export class UIText extends UIElementBase {
       return;
     }
 
-    this.text.text = this._source;
+    this.text.text = lineBreak < 0 ? line : line + suffix;
     if (this.text.width <= maxWidth) return;
 
+    // Only an overflowing non-ASCII label needs segmentation. Use Pixi's
+    // graphemes and build offsets once, keeping each probe a single slice.
+    let ends: number[] | undefined;
+    if (/[\u0080-\uffff]/.test(line)) {
+      ends = [0];
+      let offset = 0;
+      for (const glyph of CanvasTextMetrics.graphemeSegmenter(line)) {
+        offset += glyph.length;
+        ends.push(offset);
+      }
+    }
     let lo = 0;
-    let hi = this._source.length;
+    let hi = ends ? ends.length - 1 : line.length;
     let best = "";
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      const candidate = this._source.slice(0, mid) + suffix;
+      const candidate = line.slice(0, ends?.[mid] ?? mid) + suffix;
       this.text.text = candidate;
       if (this.text.width <= maxWidth) {
         best = candidate;

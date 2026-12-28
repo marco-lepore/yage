@@ -1,4 +1,12 @@
-import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeAll,
+  beforeEach,
+  afterEach,
+} from "vitest";
 
 const { mocks } = vi.hoisted(() => {
   class MockContainer {
@@ -132,10 +140,19 @@ vi.mock("pixi.js", () => ({
   Container: mocks.MockContainer,
   Text: mocks.MockText,
   BitmapText: mocks.MockBitmapText,
+  CanvasTextMetrics: {
+    graphemeSegmenter: (s: string) =>
+      Array.from(new Intl.Segmenter().segment(s), ({ segment }) => segment),
+  },
 }));
 
 import Yoga, { Align, Direction, FlexDirection } from "yoga-layout";
-import { setDefaultTextStyle } from "@yagejs/renderer";
+vi.mock(import("@yagejs/renderer"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  fitText: vi.fn(),
+}));
+
+import { fitText, setDefaultTextStyle } from "@yagejs/renderer";
 import { setYoga } from "./yoga-helpers.js";
 import { setUIDefaultTextStyle } from "./text-defaults.js";
 import { UIText } from "./UIText.js";
@@ -882,6 +899,183 @@ describe("UIText when its face loads", () => {
     layoutInContainer(t, undefined);
     t._fontsLoaded(["inter"]);
     expect(t.yogaNode.isDirty()).toBe(false);
+    t.destroy();
+  });
+});
+
+describe("UIText fitting", () => {
+  const fit = { minFontSize: 10, maxFontSize: 20 };
+  const measure = vi.mocked(fitText);
+  beforeEach(() => {
+    measure.mockReset();
+    // Deterministic single-line measurements. The renderer tests cover
+    // actual reflow, here we exercise the Yoga constraints and invalidation.
+    measure.mockImplementation((text, options) => {
+      const lines = text.split(/\r\n?|\n/);
+      const capacity =
+        lines.length > (options.maxLines ?? Infinity)
+          ? 0
+          : Math.floor(
+              Math.min(
+                options.maxWidth / text.length,
+                options.maxHeight ?? Infinity,
+              ),
+            );
+      const fontSize = Math.max(
+        options.minFontSize,
+        Math.min(capacity, options.maxFontSize),
+      );
+      return {
+        width: text.length * fontSize,
+        height: fontSize * lines.length,
+        lineCount: lines.length,
+        style: {
+          ...options.style,
+          fontSize,
+          wordWrap: options.maxLines !== 1,
+          wordWrapWidth: options.maxWidth,
+        },
+        fontSize,
+        overflow: capacity < options.minFontSize,
+      };
+    });
+  });
+  function layout(t: UIText): void {
+    t.yogaNode.calculateLayout(undefined, undefined, Direction.LTR);
+    t.applyLayout();
+  }
+
+  it("uses the final box on both axes and reuses an unchanged result", () => {
+    const t = new UIText({
+      children: "1234",
+      width: 60,
+      height: 24,
+      fit,
+      style: { fontSize: 18 },
+    });
+    layout(t);
+    expect(t.fitResult?.fontSize).toBe(15);
+    t.update({ fit: { ...fit }, style: { fontSize: 18 }, children: "1234" });
+    layout(t);
+    expect(measure).toHaveBeenCalledTimes(1);
+    t.update({ height: 12 });
+    layout(t);
+    expect(t.fitResult?.fontSize).toBe(12);
+    t.update({ width: 100, height: 30 });
+    layout(t);
+    expect(t.fitResult?.fontSize).toBe(20);
+    t.update({ fit: undefined });
+    layout(t);
+    expect(t.fitResult).toBeUndefined();
+    expect(
+      (t.displayObject as unknown as { style: { fontSize: number } }).style
+        .fontSize,
+    ).toBe(18);
+    t.destroy();
+  });
+
+  it.each([
+    ["A\nB", "ellipsis", "A…"],
+    ["A\r\nB", "clip", "A"],
+    ["\nB", "ellipsis", "…"],
+    ["1234567890\nB", "ellipsis", "123456789…"],
+  ] as const)(
+    "truncates %j to one line with %s",
+    (source, truncate, expected) => {
+      const t = new UIText({
+        children: source,
+        width: 100,
+        height: 10,
+        fit,
+        truncate,
+      });
+      layout(t);
+      expect(t.fitResult?.overflow).toBe(true);
+      expect(renderedText(t)).toBe(expected);
+      t.update({ truncate: undefined });
+      layout(t);
+      expect(renderedText(t)).toBe(source);
+      t.destroy();
+    },
+  );
+
+  it.each([
+    ["A🔥BC", 30, "A…"],
+    ["A👨‍👩‍👧‍👦BC", 60, "A…"],
+    ["Ae\u0301BC", 30, "A…"],
+    ["Ae\u0301BC", 40, "Ae\u0301…"],
+  ] as const)(
+    "keeps graphemes intact in %j at %i px",
+    (source, width, expected) => {
+      const t = new UIText({
+        children: source,
+        width,
+        height: 10,
+        fit,
+        truncate: "ellipsis",
+      });
+      layout(t);
+      expect(renderedText(t)).toBe(expected);
+      t.destroy();
+    },
+  );
+
+  it("refits from the full source after truncation, text edits and font load", () => {
+    const t = new UIText({
+      children: "123456",
+      fit,
+      width: 40,
+      height: 20,
+      style: { fontFamily: "Inter" },
+      truncate: "ellipsis",
+    });
+    layout(t);
+    expect(t.fitResult?.overflow).toBe(true);
+    expect(renderedText(t)).toBe("123…");
+    expect(measure).toHaveBeenCalledWith(
+      "123456",
+      expect.objectContaining({ maxLines: 1 }),
+    );
+    t.update({ width: 80 });
+    layout(t);
+    expect(renderedText(t)).toBe("123456");
+    expect(t.fitResult?.fontSize).toBe(13);
+    t.setText("123");
+    layout(t);
+    expect(t.fitResult?.fontSize).toBe(20);
+    t._fontsLoaded(["inter"]);
+    layout(t);
+    expect(measure).toHaveBeenCalledTimes(4);
+    t.destroy();
+  });
+
+  it("receives UI defaults and bitmap choice in an auto-height label", () => {
+    setUIDefaultTextStyle({ fontFamily: "Pixel", fill: 0x112233 });
+    const t = new UIText({
+      children: "abcd",
+      bitmap: true,
+      style: { fill: 0xffffff },
+      fit,
+    });
+    layoutInContainer(t, 60);
+    expect(measure).toHaveBeenCalledWith(
+      "abcd",
+      expect.objectContaining({
+        bitmap: true,
+        maxWidth: 60,
+        style: { fontFamily: "Pixel", fill: 0xffffff },
+      }),
+    );
+    expect(t.fitResult?.fontSize).toBe(15);
+    t.destroy();
+  });
+
+  it("rejects invalid limits before changing the source", () => {
+    const t = new UIText({ children: "abc" });
+    expect(() =>
+      t.update({ children: "new", fit: { ...fit, minFontSize: 30 } }),
+    ).toThrow(/fitText/);
+    expect(renderedText(t)).toBe("abc");
     t.destroy();
   });
 });

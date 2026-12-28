@@ -403,7 +403,10 @@ its own `width`. To keep a label on one line, set `truncate`:
 - `"clip"` cuts the text after the last character that fits.
 - `"ellipsis"` cuts the text so that it fits with `"…"` appended.
 
-Both modes leave a text that already fits unchanged. `truncateWith` sets the
+Both modes leave a single line unchanged when it fits. An explicit line break
+always ends the label, even with unlimited width. For example, `"A\nB"`
+becomes `"A"` with clipping and `"A…"` with ellipsis if there is room.
+Both modes cut at grapheme boundaries, keeping joined emoji and accents intact. `truncateWith` sets the
 string `"ellipsis"` appends. The default `"…"` is a single character (U+2026)
 that not every pixel font includes, so pass `"..."` for a font without it. A
 button passes `truncate` and `truncateWith` on to its label.
@@ -421,6 +424,36 @@ When not even one character fits, `"clip"` shows nothing and `"ellipsis"`
 shows only its `truncateWith` string. That includes a slot with no width at
 all. A label that shows only `…` is in a slot too narrow for its first
 character plus the `…`.
+
+### Fit a label before cutting it
+
+Use `fit` when a panel has room for only a few lines. The label starts
+at `maxFontSize`, wraps to the available width and tries smaller sizes
+until it fits. It always stops at `minFontSize`. Choose a minimum you can
+read on the smallest screen you support.
+
+```typescript yage-group="panel" yage-context="entity,scene-enter"
+const route = panel.text(
+  "Copper Mountain Station",
+  { fontWeight: "bold" },
+  {
+    width: 180,
+    height: 52,
+    fit: { minFontSize: 16, maxFontSize: 24, maxLines: 2 },
+  },
+);
+```
+
+After layout, `route.fitResult?.overflow` tells you if the full label
+still needs more space. The label keeps its full text. Set `wrap: false`
+in `fit` to turn off automatic wrapping. For a single line with a fallback,
+use `truncate: "ellipsis"` alongside `fit`. This tries smaller sizes on
+one line before shortening the label at the minimum.
+
+The same options work on a button's string label and on React's
+`<Text>` and `<Button>`. Use positive whole-pixel sizes with at most
+256 choices including both endpoints. Without `fit`, the label uses
+the font size from its style.
 
 ### Pixel-art text & the `resolution` gotcha
 
