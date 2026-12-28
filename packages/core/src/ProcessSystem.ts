@@ -179,8 +179,7 @@ export class ProcessSystem extends System {
 
       // Pool callbacks can attach the first ProcessComponent. Check afterwards,
       // and keep live scene order even when components joined in a different order.
-      if (this.processQuery?.size === 0 && sceneManager === this.sceneManager)
-        continue;
+      if (this.processQuery?.size === 0) continue;
       for (const entity of scene.getEntities()) {
         if (!entity.isActive) continue;
         const pc = entity.tryGet(ProcessComponent);
