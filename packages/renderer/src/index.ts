@@ -309,7 +309,11 @@ export type {
   GraphicsCapabilities,
   GraphicsFormatSupport,
 } from "./GraphicsCapabilities.js";
-export type { GraphicsDiagnostics } from "./GraphicsDiagnostics.js";
+export type {
+  GraphicsDiagnostics,
+  TextureBudget,
+  TextureBudgetEntry,
+} from "./GraphicsDiagnostics.js";
 
 // Masks
 export type { MaskHandle } from "./masks/MaskHandle.js";

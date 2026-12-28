@@ -199,6 +199,7 @@ export interface RenderTargetDrawing {
 
 /** @internal A target the renderer follows from creation until it is destroyed. */
 export interface LiveRenderTarget {
+  readonly texture: TextureResource;
   readonly source: DisplayContainer;
   invalidate(): void;
   release(): void;

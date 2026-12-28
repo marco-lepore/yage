@@ -613,7 +613,45 @@ describe("RendererPlugin", () => {
       expect(graphics?.capabilities().backend).toBe("webgl2");
       expect(graphics?.contextLost()).toBe(false);
 
+      const scene = {
+        name: "town",
+        layers: [{ name: "radar", renderTarget: { width: 8, height: 8 } }],
+      } as unknown as Scene;
+      const tree = plugin.sceneRenderTrees.createForScene(scene);
+      const atlas = tree.createTexture(() => {}, { width: 8, height: 8 });
+      const radar = tree.get("radar").renderTarget?.texture;
+      const loose = plugin.createTexture(() => {}, { width: 8, height: 8 });
+      if (!radar) throw new Error("Missing radar texture");
+      [atlas, radar, loose].forEach((texture, uid) =>
+        Object.assign(texture.source, {
+          uid,
+          format: "rgba8unorm",
+          pixelWidth: 8,
+          pixelHeight: 8,
+          depthOrArrayLayers: 1,
+        }),
+      );
+      Object.assign(plugin.application.renderer, {
+        texture: {
+          managedTextures: [atlas.source, radar.source, loose.source],
+        },
+      });
+      const budget = graphics?.textureBudget();
+      expect(budget?.estimatedBytes).toBe(3 * 8 * 8 * 4);
+      expect(budget?.sources.map((row) => row.owner)).toEqual([
+        "scene:town",
+        "scene:town/layer:radar",
+        "game",
+      ]);
+      plugin.sceneRenderTrees.destroyForScene(scene);
+      expect(graphics?.textureBudget().sources.map((row) => row.owner)).toEqual(
+        ["game"],
+      );
+      loose.destroy();
+      expect(graphics?.textureBudget().sources).toEqual([]);
+
       plugin.onDestroy();
+      expect(() => graphics?.textureBudget()).toThrow(/destroy/);
       expect(extensions.has("graphics")).toBe(false);
     });
 

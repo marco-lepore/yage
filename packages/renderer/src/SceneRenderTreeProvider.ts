@@ -113,7 +113,7 @@ class SceneRenderTreeImpl implements SceneRenderTree {
   }
 
   /** Textures baked through {@link createTexture} and not yet destroyed. */
-  private readonly bakes = new Set<TextureResource>();
+  readonly bakes = new Set<TextureResource>();
 
   createTexture(
     draw: (g: DrawContext) => void,
@@ -518,6 +518,21 @@ export class SceneRenderTreeProviderImpl implements SceneRenderTreeProvider {
    */
   reapplyOffsets(): void {
     for (const entry of this.entries.values()) entry.tree._applyCanvasOffset();
+  }
+
+  /** @internal Scene ownership for an on-demand Inspector snapshot. */
+  *_ownedTextures(): IterableIterator<[TextureResource, string]> {
+    for (const [scene, { tree }] of this.entries) {
+      for (const texture of tree.bakes) yield [texture, `scene:${scene.name}`];
+      for (const layer of tree.getAll()) {
+        if (layer.renderTarget) {
+          yield [
+            layer.renderTarget.texture,
+            `scene:${scene.name}/layer:${layer.name}`,
+          ];
+        }
+      }
+    }
   }
 
   getTree(scene: Scene): SceneRenderTree | undefined {
