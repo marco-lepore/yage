@@ -220,7 +220,7 @@ export class SequenceClip {
         // is already in destination pixels, including any placement offset.
         value = next.value;
         amount =
-          time === 0
+          time === 0 || track.keys[0]?.curve === "hold"
             ? 0
             : finite(
                 (keys[0]?.easing ?? easeLinear)(time / next.frame),

@@ -536,6 +536,60 @@ describe("pose transitions", () => {
     expect(clip.sample(0)[0]?.value).toEqual({ x: 0, y: 300 });
   });
 
+  it("holds current boolean and enum values through the first segment", () => {
+    const { player } = setup();
+    const definitions = {
+      visible: { kind: "boolean" },
+      mood: { kind: "enum", values: ["ready", "idle", "wave"] },
+    } as const;
+    const tracks = [
+      { property: "visible", values: [true, true] },
+      { property: "mood", values: ["idle", "wave"] },
+    ].map(({ property, values }) => ({
+      id: property,
+      target: "actor",
+      property,
+      keys: values.map((value, i) => ({
+        id: property + i,
+        frame: 30 * i,
+        value,
+        curve: "hold",
+      })),
+    }));
+    const clip = new SequenceClip({
+      ...document(),
+      targets: { actor: { properties: definitions, events: {} } },
+      tracks,
+      events: [],
+    });
+    let visible = false;
+    let mood = "ready";
+    const properties = {
+      visible: sequenceProperty(
+        definitions.visible,
+        () => false,
+        (v) => {
+          visible = v;
+        },
+      ),
+      mood: sequenceProperty(
+        definitions.mood,
+        () => "ready",
+        (v) => {
+          mood = v;
+        },
+      ),
+    };
+    player.play(clip, {
+      targets: { actor: { properties, events: {} } },
+      start: "current",
+    });
+    player.seek(29.99);
+    expect([visible, mood]).toEqual([false, "ready"]);
+    player.seek(30);
+    expect([visible, mood]).toEqual([true, "wave"]);
+  });
+
   it("preserves the captured pose exactly at frame zero with overshoot easing", () => {
     const s = setup();
     s.player.play(new SequenceClip(document("easeOutBack")), {
