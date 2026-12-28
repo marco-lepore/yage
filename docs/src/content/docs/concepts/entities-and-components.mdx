@@ -255,6 +255,27 @@ const pointerWorldPosition = entity.scene.use(InputManagerKey).getPointerPositio
 const local = entity.get(Transform).worldToLocal(pointerWorldPosition);
 ```
 
+### Reaching for a point
+
+Use `solveTwoBone` for an arm or leg with a fixed length on each side of
+the joint. Give both points in the same coordinate system.
+
+```typescript
+import { solveTwoBone, Vec2 } from "@yagejs/core";
+
+const shoulder = new Vec2(40, 32);
+const target = new Vec2(72, 36);
+const { joint, tip, reachable } = solveTwoBone(shoulder, target, {
+  upper: 24,
+  lower: 20,
+  bend: 1,
+});
+```
+
+Draw from the shoulder to `joint` and then to `tip`. For a rightward reach,
+`bend: 1` puts the elbow below the line and `-1` puts it above. If the target
+is too close or too far, `reachable` is false and the tip stops at the limit.
+
 ### Reusing vector results
 
 Use `Vec2` for positions and directions you want to keep or share. Its vector

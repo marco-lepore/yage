@@ -9,6 +9,9 @@ export { Vec2 } from "./Vec2.js";
 export { Vec2Buffer } from "./Vec2Buffer.js";
 export type { Vec2Like } from "./Vec2.js";
 
+export { solveTwoBone } from "./twoBone.js";
+export type { TwoBoneOptions, TwoBonePose } from "./twoBone.js";
+
 export { MathUtils } from "./MathUtils.js";
 export type { SmoothDampResult } from "./MathUtils.js";
 
