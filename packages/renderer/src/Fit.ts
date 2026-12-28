@@ -72,7 +72,7 @@ export class FitController {
   /**
    * The media query that reports the current pixel ratio, and the listener on
    * it. Both are replaced on each change, because the query names one ratio.
-   * Armed by the first `start()` and released only by `stop()`, so switching
+   * Released by `stop()` or a fixed resolution, so switching
    * fit mode or target keeps one listener.
    */
   private ratioQuery: MediaQueryList | null = null;
@@ -114,7 +114,7 @@ export class FitController {
     private target: HTMLElement | null,
     initialCanvasW: number,
     initialCanvasH: number,
-    private readonly followDevicePixelRatio: boolean,
+    private followDevicePixelRatio: boolean,
     /** Runs after every transform this controller applies. */
     private readonly onApply?: () => void,
   ) {
@@ -220,6 +220,16 @@ export class FitController {
     this.removeLetterboxMask();
   }
 
+  /** Change density at the current fit, even while host resizing is frozen. */
+  setResolution(resolution: number, followDevicePixelRatio: boolean): void {
+    this.followDevicePixelRatio = followDevicePixelRatio;
+    if (followDevicePixelRatio) this.armRatioQuery();
+    else this.releaseRatioQuery();
+    if (this.app.renderer.resolution !== resolution) {
+      this.app.renderer.resize(this.canvasW, this.canvasH, resolution);
+    }
+  }
+
   /**
    * Start following the display's pixel ratio, unless the game fixed the
    * resolution or the controller already follows it.
@@ -243,13 +253,9 @@ export class FitController {
       `(resolution: ${window.devicePixelRatio}dppx)`,
     );
     const listener = (): void => {
+      if (query !== this.ratioQuery) return;
       this.releaseRatioQuery();
-      this.listenToRatio();
-      this.app.renderer.resize(
-        this.canvasW,
-        this.canvasH,
-        window.devicePixelRatio,
-      );
+      this.setResolution(window.devicePixelRatio, true);
     };
     query.addEventListener("change", listener);
     this.ratioQuery = query;

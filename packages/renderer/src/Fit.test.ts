@@ -1010,6 +1010,30 @@ describe("FitController", () => {
       expect(win.queries[0]!.listeners).toHaveLength(0);
     });
 
+    it("switches between fixed and display density without leaking listeners", () => {
+      const win = stubWindow(2);
+      const { fit, app } = makeFit("expand", 400, 300, 900, 600, true);
+      fit.start();
+      const stale = win.queries[0]?.listeners[0];
+      if (!stale) throw new Error("Missing pixel ratio listener");
+      fit.setResolution(1, false);
+      expect(win.queries[0]?.listeners).toHaveLength(0);
+      fit.reconfigure("cover", makeTarget(1000, 500));
+      expect(win.queries).toHaveLength(1);
+      app.renderer.resize.mockClear();
+      win.setRatio(3);
+      stale();
+      expect(app.renderer.resize).not.toHaveBeenCalled();
+      fit.setResolution(3, true);
+      expect(app.renderer.resize).toHaveBeenLastCalledWith(1000, 500, 3);
+      expect(win.queries[1]?.media).toBe("(resolution: 3dppx)");
+      win.setRatio(2);
+      win.fireLatest();
+      expect(app.renderer.resize).toHaveBeenLastCalledWith(1000, 500, 2);
+      fit.stop();
+      for (const q of win.queries) expect(q.listeners).toHaveLength(0);
+    });
+
     it("asks nothing of the page for a fixed resolution", () => {
       const win = stubWindow(1);
       const { fit } = makeFit("letterbox", 400, 300, 800, 600);

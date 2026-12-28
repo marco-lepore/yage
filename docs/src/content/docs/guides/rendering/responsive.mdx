@@ -120,6 +120,29 @@ renderer.visibleCanvasRect;                // full canvas extent in virtual px
 renderer.extendedVirtualRects;             // bars outside virtual (letterbox/expand)
 ```
 
+## Changing resolution during play
+
+A graphics setting can lower the number of pixels drawn each frame.
+Going from resolution 2 to 1 draws a quarter as many pixels. The fit,
+pointer coordinates and canvas size in CSS pixels stay the same.
+
+```typescript yage-context="scene-enter"
+import { RendererKey } from "@yagejs/renderer";
+
+const renderer = this.use(RendererKey);
+renderer.setResolution(1); // one backing pixel per CSS pixel
+```
+
+Read `renderer.resolution` for the current density. Call
+`renderer.setResolution("auto")` to pick up the display's current pixel
+ratio and follow future changes, even if the game started at a fixed
+density. A number fixes the density until the next call. Use a finite,
+positive value that fits the device's viewport limits.
+
+Lighting and render-target layers follow the change automatically.
+For buffers created with `createRenderTarget`, set `followResolution: true`
+to resize them too. Baked textures keep the density they had when drawn.
+
 ## Showing the page in the bars
 
 By default the bars are the renderer's `backgroundColor`, black unless you

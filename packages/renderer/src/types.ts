@@ -70,6 +70,7 @@ export interface RendererConfig {
    * follows the display's pixel ratio for crisp rendering on HiDPI displays,
    * including a window moved to a display with another ratio and a browser
    * zoom. A `resolution` passed in `pixi` is held fixed the same way.
+   * Call `renderer.setResolution` to change this choice while running.
    */
   resolution?: number;
   /**

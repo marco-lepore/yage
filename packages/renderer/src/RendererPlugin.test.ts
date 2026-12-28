@@ -203,9 +203,23 @@ const { mocks } = vi.hoisted(() => {
         contextChange: new MockRunner("contextChange"),
         resolutionChange: new MockRunner("resolutionChange"),
       },
-      resize(this: { width: number; height: number }, w: number, h: number) {
+      resize(
+        this: {
+          width: number;
+          height: number;
+          resolution: number;
+          runners: { resolutionChange: MockRunner };
+        },
+        w: number,
+        h: number,
+        resolution?: number,
+      ) {
         this.width = w;
         this.height = h;
+        if (resolution !== undefined && resolution !== this.resolution) {
+          this.resolution = resolution;
+          this.runners.resolutionChange.emit(resolution);
+        }
       },
       render: vi.fn(),
       generateTexture: vi.fn((options: unknown) => ({
@@ -224,6 +238,8 @@ const { mocks } = vi.hoisted(() => {
     async init(opts: Record<string, unknown> = {}): Promise<void> {
       this.initialized = true;
       this.initOptions = opts;
+      if (typeof opts.resolution === "number")
+        this.renderer["resolution"] = opts.resolution;
     }
 
     destroy(): void {
@@ -805,6 +821,43 @@ describe("RendererPlugin", () => {
       else
         delete (globalThis as unknown as { ResizeObserver?: unknown })
           .ResizeObserver;
+    });
+
+    it("changes backing density without moving the viewport or a pointer", async () => {
+      const plugin = new RendererPlugin({
+        ...defaultConfig,
+        resolution: 2,
+        fit: { mode: "expand", target: makeHost(1000, 500) },
+      });
+      expect(() => plugin.setResolution(1)).toThrow(/install/);
+      await plugin.install(createInstallContext().context);
+      expect(plugin.resolution).toBe(2);
+      const visible = plugin.visibleCanvasRect;
+      const cursor = plugin.canvasToVirtual(12, 73);
+      const resize = vi.spyOn(plugin.application.renderer, "resize");
+      plugin.setResolution(1.5);
+      plugin.setResolution(1.5);
+      expect(resize).toHaveBeenCalledTimes(1);
+      expect(resize).toHaveBeenCalledWith(1000, 500, 1.5);
+      expect(plugin.resolution).toBe(1.5);
+      expect(plugin.visibleCanvasRect).toEqual(visible);
+      expect(plugin.canvasToVirtual(12, 73)).toEqual(cursor);
+      plugin.setFit({ mode: "cover" });
+      expect(plugin.resolution).toBe(1.5);
+      for (const n of [
+        0,
+        -1,
+        NaN,
+        Infinity,
+        Number.MAX_VALUE,
+        Number.MIN_VALUE,
+      ]) {
+        expect(() => plugin.setResolution(n)).toThrow(/setResolution/);
+      }
+      expect(plugin.resolution).toBe(1.5);
+      plugin.onDestroy();
+      expect(() => plugin.setResolution(1)).toThrow(/destroy/);
+      expect(() => plugin.resolution).toThrow(/destroy/);
     });
 
     it("keeps the configured target when only the mode changes", async () => {
@@ -1893,9 +1946,17 @@ describe("RendererPlugin", () => {
         removeEventListener: vi.fn(),
       });
 
-      await startRenderer();
+      const { plugin } = await startRenderer();
       expect(matchMedia).toHaveBeenCalledWith("(resolution: 2dppx)");
 
+      matchMedia.mockClear();
+      plugin.setResolution(2); // pin even if the current density matches
+      plugin.setFit({ mode: "expand" });
+      expect(matchMedia).not.toHaveBeenCalled();
+      plugin.setResolution(1);
+      plugin.setResolution("auto");
+      expect(plugin.resolution).toBe(2);
+      expect(matchMedia).toHaveBeenCalledTimes(1);
       matchMedia.mockClear();
       await startRenderer({ config: { resolution: 1 } });
       expect(matchMedia).not.toHaveBeenCalled();
@@ -2798,10 +2859,6 @@ describe("RendererPlugin", () => {
       const { context } = createInstallContext();
       const plugin = new RendererPlugin(defaultConfig);
       await plugin.install(context);
-      const pixi = plugin.application.renderer as unknown as {
-        resolution: number;
-        runners: { resolutionChange: { emit(resolution: number): void } };
-      };
       const scene = {
         name: "radar",
         layers: [{ name: "radar", renderTarget: { width: 10, height: 10 } }],
@@ -2811,8 +2868,7 @@ describe("RendererPlugin", () => {
         .get("radar").renderTarget!;
       expect(radar.resolution).toBe(1);
 
-      pixi.resolution = 2;
-      pixi.runners.resolutionChange.emit(2);
+      plugin.setResolution(2);
 
       expect(radar.resolution).toBe(2);
       expect(radar.width).toBe(10);

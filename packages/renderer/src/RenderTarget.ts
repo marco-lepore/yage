@@ -221,6 +221,10 @@ class RenderTargetImpl implements RenderTargetHandle, LayerRenderTarget {
    * buffer to whatever the renderer happened to be at construction time.
    */
   private _resolutionScale: number;
+  // Pixi rounds the size to whole texels. Scaling that rounded size again
+  // would change the logical dimensions on every density round trip.
+  private _requestedWidth: number;
+  private _requestedHeight: number;
   private _state: "clean" | "dirty" | "deferred" = "dirty";
   private _destroyed = false;
   /** Pixi runners this target joined, so teardown leaves every one of them. */
@@ -253,6 +257,8 @@ class RenderTargetImpl implements RenderTargetHandle, LayerRenderTarget {
     this._dependencies = [...(options.dependsOn ?? [])];
     this.source = source;
     this._resolutionScale = scale;
+    this._requestedWidth = options.width;
+    this._requestedHeight = options.height;
     this._clearColor =
       options.clearColor !== undefined
         ? // `toArray` may hand back a Float32Array; the render options want a
@@ -301,7 +307,7 @@ class RenderTargetImpl implements RenderTargetHandle, LayerRenderTarget {
    * holds stays as sharp as the canvas it is shown on.
    */
   resolutionChange(): void {
-    this.resize(this._texture.width, this._texture.height);
+    this.resize(this._requestedWidth, this._requestedHeight);
     this._state = "deferred";
   }
 
@@ -395,6 +401,8 @@ class RenderTargetImpl implements RenderTargetHandle, LayerRenderTarget {
       assertPositive(resolutionScale, "resolutionScale");
       this._resolutionScale = resolutionScale;
     }
+    this._requestedWidth = width;
+    this._requestedHeight = height;
     // Always re-derive from the renderer's current resolution, so a buffer
     // keeps the density it was asked for rather than the absolute one it
     // happened to get at construction.

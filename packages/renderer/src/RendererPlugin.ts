@@ -894,6 +894,46 @@ export class RendererPlugin implements Plugin, RendererAdapter {
     return this._fitController.canvasSize;
   }
 
+  /** Current backing-store pixels per CSS pixel. */
+  get resolution(): number {
+    this.assertContextKnown("resolution");
+    return this._app.renderer.resolution;
+  }
+
+  /**
+   * Fix the canvas density or follow the display again. The fit transform
+   * stays in CSS pixels. Render targets with followResolution track the
+   * change through the same resize as a change of display.
+   */
+  setResolution(value: number | "auto"): void {
+    const caps = this.assertContextKnown("setResolution");
+    const resolution =
+      value === "auto"
+        ? typeof window === "undefined"
+          ? 1
+          : window.devicePixelRatio
+        : value;
+    assertPositiveNumber(
+      "RendererPlugin.setResolution",
+      "resolution",
+      resolution,
+    );
+    const { width, height } = this.canvasSize;
+    const w = Math.round(width * resolution);
+    const h = Math.round(height * resolution);
+    if (
+      w < 1 ||
+      h < 1 ||
+      w > caps.maxViewportWidth ||
+      h > caps.maxViewportHeight
+    ) {
+      throw new Error(
+        `RendererPlugin.setResolution: resolution must fit the viewport (1×1 to ${caps.maxViewportWidth}×${caps.maxViewportHeight} pixels), got ${resolution} (${w}×${h}).`,
+      );
+    }
+    this._fitController.setResolution(resolution, value === "auto");
+  }
+
   /** Current fit configuration. */
   get fit(): RendererFitOptions {
     const target = this._fitController.currentTarget;
@@ -909,12 +949,11 @@ export class RendererPlugin implements Plugin, RendererAdapter {
    * the fit back to its default host element.
    */
   setFit(options: RendererFitOptions): void {
-    if (options.target !== undefined) {
-      this.startFit(options);
-      return;
-    }
-    const current = this._fitController.currentTarget;
-    this.startFit(current ? { ...options, target: current } : options);
+    // Keep the live density choice when the mode or host changes.
+    this._fitController.reconfigure(
+      options.mode,
+      options.target ?? this._fitController.currentTarget,
+    );
   }
 
   /**

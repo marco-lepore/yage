@@ -553,6 +553,19 @@ describe("a replaced graphics context", () => {
     );
   });
 
+  it("keeps the requested size across a round trip through fractional density", () => {
+    const { target, runners, renderer } = followed({ followResolution: true });
+    target.resize(101, 51);
+    (renderer as { resolution: number }).resolution = 0.5;
+    runners.resolutionChange.emit(0.5);
+    expect(target.width).toBe(102);
+    (renderer as { resolution: number }).resolution = 1;
+    runners.resolutionChange.emit(1);
+    expect(target.width).toBe(101);
+    expect(target.height).toBe(51);
+    target.destroy();
+  });
+
   it("keeps the texel density of a following buffer and leaves the others", () => {
     const { target, runners, stage, calls, renderer } = followed({
       followResolution: true,
