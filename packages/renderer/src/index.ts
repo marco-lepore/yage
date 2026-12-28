@@ -247,6 +247,8 @@ export { SceneRenderTreeProviderImpl } from "./SceneRenderTreeProvider.js";
 export * from "./transitions/index.js";
 
 // Fonts
+export { fitText, validateTextFit } from "./fitText.js";
+export type { FittedText, FitTextOptions, TextFit } from "./fitText.js";
 export { fontFamilyNames } from "./internal/fontFaces.js";
 
 // Asset factories

@@ -433,6 +433,46 @@ The `RendererPlugin` default text style applies, as it does when drawing. The
 `UIPlugin` default does not: when measuring a `UIText` that relies on it, put
 those fields in `style` too. Add `bitmap: true` to measure a bitmap font.
 
+## Fitting text to a box
+
+When the space is fixed, use `fitText` to choose a font size for the text.
+Give it the space inside the padding and a minimum size you can still read.
+It wraps the text at the largest size first and tries smaller sizes only as
+needed. The returned style draws the text with the same wrapping.
+
+```typescript yage-context="entity"
+import { fitText, TextComponent } from "@yagejs/renderer";
+
+const text = "Copper Mountain Station";
+const label = fitText(text, {
+  maxWidth: 180,
+  maxHeight: 52,
+  maxLines: 2,
+  minFontSize: 16,
+  maxFontSize: 24,
+  style: { fontWeight: "bold" },
+});
+
+if (label.overflow) {
+  // Give this label a taller row or switch to a wider layout.
+  console.warn("Label needs more room", label.width, label.height);
+}
+entity.add(new TextComponent({ text, style: label.style }));
+```
+
+`overflow` means the complete string still exceeds a limit at the minimum
+size. The result tells you its actual width, height and line count. You
+can grow the box or pick a shorter label. For a single line, set
+`maxLines: 1`. Omit `maxHeight` to let a paragraph grow vertically.
+
+Use positive whole-pixel sizes with at most 256 choices between the
+minimum and maximum, inclusive. Leave `lineHeight` unset to use the font's
+spacing at each size. A fixed line height stays fixed. For a baked bitmap
+font, pass `bitmap: true` to both `fitText` and `TextComponent`.
+
+Keep the result until the text, style or available space changes.
+If the font arrives later, fit again on `fonts:loaded`.
+
 ## Animated / per-glyph text (`SplitTextComponent`)
 
 For typewriter reveals, per-letter colour / wave, or staggered line

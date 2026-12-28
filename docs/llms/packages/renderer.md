@@ -941,6 +941,16 @@ entity.add(new TextComponent({ text: "GAME OVER", style }));
 
 The `RendererPlugin` `defaultTextStyle` applies under `style`, as it does when drawing. The `UIPlugin` `defaultTextStyle` does not: to measure a `UIText` that relies on it, include those fields in `style`. Canvas measuring needs a DOM canvas (the browser).
 
+### Fitting text to a box
+
+`fitText(text: string, options: FitTextOptions): FittedText` finds the largest whole-pixel size that fits. Use the returned `style` to draw the source text. The result also contains `fontSize`, `width`, `height`, `lineCount` and `overflow`. If nothing fits, `overflow` is true and the style and metrics describe the text at `minFontSize`. The string stays intact.
+
+- `maxWidth` and optional `maxHeight` are finite, nonnegative pixel limits inside the padding.
+- `TextFit` supplies `minFontSize` and `maxFontSize` (positive integers, inclusive, at most 256 sizes), optional `maxLines` (positive integer) and `wrap` (default true). `wrap: false` or `maxLines: 1` disables automatic wrapping. Explicit newlines still count.
+- `style` and `bitmap` work as in `measureWrappedText`. The fitted style sets `fontSize`, `wordWrap` and `wordWrapWidth`. An explicit `lineHeight` stays in pixels.
+
+Keep the result until the string, style, bounds or available font changes. Refit on `fonts:loaded` for late canvas faces. Use a baked atlas with `bitmap: true`.
+
 ### SplitTextComponent
 
 Per-glyph / animated text — typewriter reveals, per-letter colour/wave, staggered line entrances. Wraps Pixi v8's **experimental** `SplitText` / `SplitBitmapText`; exposes the text as arrays of `TextSegment`s, one per character, word and line, each transformable on its own. Transform-synced and layer-attached like `TextComponent`.
