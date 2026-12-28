@@ -403,7 +403,10 @@ its own `width`. To keep a label on one line, set `truncate`:
 - `"clip"` cuts the text after the last character that fits.
 - `"ellipsis"` cuts the text so that it fits with `"…"` appended.
 
-Both modes leave a text that already fits unchanged. `truncateWith` sets the
+Both modes leave a single line unchanged when it fits. An explicit line break
+always ends the label, even with unlimited width. For example, `"A\nB"`
+becomes `"A"` with clipping and `"A…"` with ellipsis if there is room.
+Both modes cut at grapheme boundaries, keeping joined emoji and accents intact. `truncateWith` sets the
 string `"ellipsis"` appends. The default `"…"` is a single character (U+2026)
 that not every pixel font includes, so pass `"..."` for a font without it. A
 button passes `truncate` and `truncateWith` on to its label.

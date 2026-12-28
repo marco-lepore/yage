@@ -265,6 +265,9 @@ parent's cross-axis stretch cannot squash the picture.
 
 `UIText` (and the `panel.text(...)` builder's third argument, `UIButton` labels, the React `<Text>`) accept two extra props for crisp pixel-art text. Yoga measurement — the default word-wrap and the `truncate?: "clip" | "ellipsis"` modes — is unchanged on the bitmap path.
 
+Both modes keep only the first line even if the full block fits horizontally.
+Clipping drops the remainder. Ellipsis appends the suffix when it fits.
+Truncation preserves grapheme boundaries, including joined emoji.
 `truncateWith` sets the string `"ellipsis"` appends; it defaults to `"…"`
 (U+2026), which several pixel fonts lack, so pass `"..."` for one of those.
 `UIButton` forwards it to its label alongside `truncate`.
