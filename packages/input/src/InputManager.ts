@@ -1236,14 +1236,22 @@ export class InputManager {
   }
 
   /** Applied releases in order. Cancel ends the whole cycle with button -1. */
-  getPointerReleases(options: PointerPressOptions = {}): readonly PointerReleaseInfo[] {
-    const consumed = consumedOption(options.consumed, "exclude", ["exclude", "include", "only"], "getPointerReleases");
+  getPointerReleases(
+    options: PointerPressOptions = {},
+  ): readonly PointerReleaseInfo[] {
+    const consumed = consumedOption(
+      options.consumed,
+      "exclude",
+      ["exclude", "include", "only"],
+      "getPointerReleases",
+    );
     const out: PointerReleaseInfo[] = [];
     for (const edge of this.pointerReleasesThisFrame) {
-      if (options.button !== undefined && edge.button !== options.button) continue;
+      if (options.button !== undefined && edge.button !== options.button)
+        continue;
       if (consumed === "exclude" && edge.consumed) continue;
       if (consumed === "only" && !edge.consumed) continue;
-      out.push({...edge, buttons: new Set(edge.buttons)});
+      out.push({ ...edge, buttons: new Set(edge.buttons) });
     }
     return out;
   }
@@ -2964,7 +2972,7 @@ export class InputManager {
 
   private edgeWorldPosition(screen: Vec2): Vec2 {
     const world = this.pointerCamera()?.screenToWorld(screen.x, screen.y);
-    return world ? new Vec2(world.x,world.y) : screen;
+    return world ? new Vec2(world.x, world.y) : screen;
   }
 
   private drainPointerDown(info: PointerEventInfo, generation: number): void {
@@ -3017,7 +3025,10 @@ export class InputManager {
     }
     pointer.isDown = pointer.buttons.size > 0;
     this.pointerReleasesThisFrame.push({
-      ...this.toPointerInfo(pointer,info.button), worldPos, reason: "release", consumed: this.isClaimed(info.id, generation),
+      ...this.toPointerInfo(pointer, info.button),
+      worldPos,
+      reason: "release",
+      consumed: this.isClaimed(info.id, generation),
     });
     if (!pointer.isDown) {
       // End of event cycle — clear the consume mark so the next press starts
@@ -3052,7 +3063,12 @@ export class InputManager {
       this.recomputeMouseAggregate(button, "engine");
     }
     if (hadActivePress) {
-      const edge = {...this.toPointerInfo(pointer),worldPos:this.edgeWorldPosition(pointer.screenPos),consumed:this.isClaimed(id,generation),reason:"cancel" as const};
+      const edge = {
+        ...this.toPointerInfo(pointer),
+        worldPos: this.edgeWorldPosition(pointer.screenPos),
+        consumed: this.isClaimed(id, generation),
+        reason: "cancel" as const,
+      };
       this.pointerReleasesThisFrame.push(edge);
       this.notifyPointerListeners(
         this.pointerUpListeners,
