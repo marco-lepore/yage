@@ -56,6 +56,22 @@ describe("createRecord", () => {
     expect(b.get()).toEqual({ music: 0.3, sfx: 0.6 });
   });
 
+  it("keeps the snapshot for unchanged fields and removes omitted keys on hydration", () => {
+    const flags = createRecord<Record<string, boolean>>({
+      default: { seen: true, talked: false },
+    });
+    const before = flags.get();
+    const changed = vi.fn();
+    flags.subscribe(changed);
+    flags.set({ seen: true });
+    flags.hydrate({ seen: true, talked: false });
+    expect(flags.get()).toBe(before);
+    expect(changed).not.toHaveBeenCalled();
+    flags.hydrate({ seen: true });
+    expect(flags.get()).toEqual({ seen: true });
+    expect(changed).toHaveBeenCalledOnce();
+  });
+
   it("uses a custom codec when provided", () => {
     interface DateBag {
       when: Date;
@@ -218,6 +234,17 @@ describe("createValue", () => {
     expect(b.get()).toBe("yo");
   });
 
+  it("rejects a missing value wrapper without changing a live value", () => {
+    const name = createValue({ default: "Ada" });
+    const changed = vi.fn();
+    name.subscribe(changed);
+    for (const raw of [null, "Ada", {}]) {
+      expect(() => name.hydrate(raw as never)).toThrow(/expected \{ value \}/);
+    }
+    expect(name.get()).toBe("Ada");
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   it("propagates codec-encoded type through serialize", () => {
     const dc = dateCodec();
     const v = createValue<Date, string>({
@@ -257,6 +284,20 @@ describe("createSet", () => {
     expect(s.has("a")).toBe(false);
     s.clear();
     expect(s.size()).toBe(0);
+  });
+
+  it("preserves the empty snapshot through redundant deletes and clears", () => {
+    const set = createSet<string>();
+    const before = set.values();
+    const changed = vi.fn();
+    set.subscribe(changed);
+    set.delete("absent");
+    set.clear();
+    expect(set.values()).toBe(before);
+    expect(changed).not.toHaveBeenCalled();
+    set.add("new");
+    expect(set.values()).toEqual(["new"]);
+    expect(before).toEqual([]);
   });
 
   it("values() returns an array", () => {
@@ -310,6 +351,20 @@ describe("createMap", () => {
     expect(m.size()).toBe(1);
     m.delete("a");
     expect(m.has("a")).toBe(false);
+  });
+
+  it("preserves the empty entries through redundant deletes and clears", () => {
+    const map = createMap<string, number>();
+    const before = map.entries();
+    const changed = vi.fn();
+    map.subscribe(changed);
+    map.delete("absent");
+    map.clear();
+    expect(map.entries()).toBe(before);
+    expect(changed).not.toHaveBeenCalled();
+    map.set("new", 1);
+    expect(map.entries()).toEqual([["new", 1]]);
+    expect(before).toEqual([]);
   });
 
   it("entries() returns an array", () => {
@@ -480,6 +535,19 @@ describe("createList", () => {
     expect(l.update(999, { qty: 1 })).toBe(false);
   });
 
+  it("updates a primitive by id and ignores redundant clearing", () => {
+    const list = createList<string>();
+    const changed = vi.fn();
+    list.subscribe(changed);
+    list.clear();
+    expect(changed).not.toHaveBeenCalled();
+    const id = list.add("first");
+    expect(list.update(id, "second")).toBe(true);
+    expect(list.get(id)).toBe("second");
+    expect(list.update(id + 1, "unknown")).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
   it("clear empties the list", () => {
     const l = createList<number>();
     l.add(1);
@@ -524,6 +592,34 @@ describe("createList", () => {
   });
 
   describe("hydrate validation", () => {
+    it("rejects malformed envelopes and rows without losing the live list", () => {
+      const list = createList<string>({ default: ["first"] });
+      const before = list.list();
+      for (const raw of [
+        null,
+        [],
+        { items: [] },
+        { items: [null], nextId: 2 },
+      ]) {
+        expect(() => list.hydrate(raw as never)).toThrow(/createList.hydrate/);
+        expect(list.list()).toBe(before);
+      }
+    });
+
+    it("keeps saved row order and checks nextId against the largest id anywhere", () => {
+      const list = createList<string>();
+      const items = [
+        { id: 8, value: "eight" },
+        { id: 3, value: "three" },
+      ];
+      expect(() => list.hydrate({ items, nextId: 6 })).toThrow(
+        /largest item id/,
+      );
+      list.hydrate({ items, nextId: 9 });
+      expect(list.list()).toEqual(["eight", "three"]);
+      expect(list.add("next")).toBe(9);
+    });
+
     it("rejects NaN nextId", () => {
       const l = createList<string>();
       expect(() => l.hydrate({ items: [], nextId: Number.NaN })).toThrow(
@@ -962,6 +1058,15 @@ describe("createStore (compound)", () => {
     ).toThrow(/was not created by this builder/);
   });
 
+  it("rejects a leaf left out of the builder result", () => {
+    expect(() =>
+      createStore((s) => {
+        s.counter();
+        return { turns: s.counter() };
+      }),
+    ).toThrow(/never assigned/);
+  });
+
   it("rejects the same leaf assigned to two keys", () => {
     expect(() =>
       createStore((s) => {
@@ -1081,5 +1186,95 @@ describe("createStore (compound)", () => {
       itemId: "sword",
       quantity: 3,
     });
+  });
+});
+
+describe("compound store replacement", () => {
+  it("types partial updates and resets all missing leaf kinds in one transaction", () => {
+    const make = () =>
+      createStore((s) => ({
+        value: s.value({ default: "plain" }),
+        counter: s.counter({ default: 2 }),
+        record: s.record({ default: { a: 1 } }),
+        map: s.map<string, number>({ default: [["a", 1]] }),
+        set: s.set<string>({ default: ["a"] }),
+        list: s.list<string>({ default: ["first"], keyBy: (x) => x }),
+        score: s.counter(),
+      }));
+    const store = make();
+    store.value.set("live");
+    store.counter.set(3);
+    store.record.set({ a: 5 });
+    store.map.clear();
+    store.set.clear();
+    store.list.add("next");
+    store.hydrate({ score: 9 });
+    expect(store.value.get()).toBe("live");
+    const defaults = make();
+    defaults.score.set(42);
+    const observed: unknown[] = [];
+    store.subscribe(() => observed.push(store.serialize()));
+    store.hydrate({ score: 42 }, { resetMissing: true });
+    expect(observed.length).toBeGreaterThan(0);
+    for (const snapshot of observed)
+      expect(snapshot).toEqual(defaults.serialize());
+    expect(store.list.getByKey("next")).toBeUndefined();
+  });
+  it("keeps snapshots and subscriptions stable for an empty patch or unchanged replacement", () => {
+    const store = createStore((s) => ({
+      gold: s.counter({ default: 10 }),
+      rank: s.value({ default: "new" }),
+    }));
+    const before = store.serialize();
+    const changed = vi.fn();
+    store.subscribe(changed);
+    store.hydrate({});
+    store.hydrate({ gold: 10 }, { resetMissing: true });
+    for (const raw of [null, 42, []]) {
+      expect(() => store.hydrate(raw as never, { resetMissing: true })).toThrow(
+        /expected object payload/,
+      );
+    }
+    expect(store.serialize()).toBe(before);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("honours leaf codecs when restoring a save and restores unencoded defaults for omissions", () => {
+    const first = new Date("2026-01-01T00:00:00.000Z");
+    const store = createStore((s) => ({
+      last: s.value({ default: first, codec: dateCodec() }),
+      stats: s.record<{ wins: number }, number>({
+        default: { wins: 3 },
+        codec: {
+          encode: (record) => record.wins,
+          decode: (raw) => ({ wins: Number(raw) }),
+        },
+      }),
+    }));
+    const save = { last: { value: "2026-05-03T00:00:00.000Z" }, stats: 12 };
+    store.hydrate(save, { resetMissing: true });
+    expect(store.last.get()).toEqual(new Date(save.last.value));
+    expect(store.stats.get()).toEqual({ wins: 12 });
+    expect(store.serialize()).toEqual(save);
+    store.hydrate({}, { resetMissing: true });
+    expect(store.last.get()).toBe(first);
+    expect(store.stats.get()).toEqual({ wins: 3 });
+  });
+
+  it("keeps all values when a default factory fails", () => {
+    let valid = true;
+    const store = createStore((s) => ({
+      n: s.counter(),
+      late: s.counter({ default: () => (valid ? 1 : NaN) }),
+    }));
+    store.n.set(4);
+    const changed = vi.fn();
+    store.subscribe(changed);
+    valid = false;
+    expect(() => store.hydrate({ n: 5 }, { resetMissing: true })).toThrow(
+      /finite/,
+    );
+    expect(store.n.value()).toBe(4);
+    expect(changed).not.toHaveBeenCalled();
   });
 });

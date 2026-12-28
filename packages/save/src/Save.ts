@@ -1,4 +1,4 @@
-import type { Reactive, Serializable } from "@yagejs/core";
+import { STATE_KIND, type Reactive, type Serializable } from "@yagejs/core";
 import { MAX_KEY_BYTES, exceedsKeyBudget, keyBytes } from "./keyBudget.js";
 
 /**
@@ -139,6 +139,8 @@ export interface CreateSaveOptions {
 
 /** Options for a versioned read (`restore`, `loadSlot`, `autoPersist`). */
 export interface RestoreOptions<T> {
+  /** Replace missing compound leaves with defaults on a successful load. Default true. */
+  resetMissing?: boolean;
   /** Current schema version. Defaults to 1. */
   version?: number;
   /**
@@ -207,7 +209,8 @@ function writableKey(key: string, source: string): string {
   return key;
 }
 
-function docKey(id: string): string {
+/** @internal Shared with save/testing to address the real storage key. */
+export function docKey(id: string): string {
   validateStoreId(id);
   return `${encodeURIComponent(id)}${SEP}${DOC_TAG}`;
 }
@@ -222,7 +225,8 @@ function slotPrefix(id: string): string {
   return `${encodeURIComponent(id)}${SEP}${SLOT_TAG}${SEP}`;
 }
 
-function slotKey(id: string, slot: string): string {
+/** @internal Shared with save/testing to address the real storage key. */
+export function slotKey(id: string, slot: string): string {
   const prefix = slotPrefix(id);
   validateSlotName(slot);
   return `${prefix}${encodeURIComponent(slot)}`;
@@ -290,7 +294,7 @@ function applyEnvelope<T>(
   thing: Serializable<T>,
   envelope: VersionEnvelope,
   currentVersion: number,
-  migrate: ((old: unknown, fromVersion: number) => T) | undefined,
+  opts: RestoreOptions<T> | undefined,
 ): void {
   // The envelope comes from JSON.parse on adapter-stored bytes — anything could
   // be on disk (corrupt save, a legacy payload from before this layer existed,
@@ -311,18 +315,27 @@ function applyEnvelope<T>(
   if (envelope.version > currentVersion) {
     throw new StoreVersionTooNewError(id, envelope.version, currentVersion);
   }
+  let data = envelope.data as T;
   if (envelope.version < currentVersion) {
-    if (!migrate) {
+    if (!opts?.migrate) {
       throw new StoreMigrationMissingError(
         id,
         envelope.version,
         currentVersion,
       );
     }
-    thing.hydrate(migrate(envelope.data, envelope.version));
-    return;
+    data = opts.migrate(envelope.data, envelope.version);
   }
-  thing.hydrate(envelope.data as T);
+  if (STATE_KIND in thing && thing[STATE_KIND] === "store") {
+    // Defaulting must share the same prepare/apply boundary as decoding.
+    // Calling reset() here would expose a partially loaded store on error.
+    const store: {
+      hydrate(raw: T, options?: { resetMissing?: boolean }): void;
+    } = thing;
+    store.hydrate(data, { resetMissing: opts?.resetMissing ?? true });
+  } else {
+    thing.hydrate(data);
+  }
 }
 
 /**
@@ -366,7 +379,7 @@ export class Save {
 
   /**
    * Restore an unslotted document. No-op when the document doesn't exist —
-   * the value keeps its current (default) state.
+   * the value keeps its current state.
    */
   async restore<T>(
     id: string,
@@ -377,7 +390,7 @@ export class Save {
     const raw = await this.adapter.read(docKey(id));
     if (raw == null) return;
     const envelope = parseDocument(id, raw) as VersionEnvelope;
-    applyEnvelope(id, thing, envelope, version, opts?.migrate);
+    applyEnvelope(id, thing, envelope, version, opts);
   }
 
   /**
@@ -441,7 +454,7 @@ export class Save {
     const raw = await this.adapter.read(key);
     if (raw == null) throw new SlotNotFoundError(id, slot);
     const envelope = parseDocument(id, raw) as VersionEnvelope;
-    applyEnvelope(id, thing, envelope, version, opts?.migrate);
+    applyEnvelope(id, thing, envelope, version, opts);
   }
 
   /**

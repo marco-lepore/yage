@@ -49,6 +49,9 @@ function toFactory<T>(d: T | (() => T)): () => T {
 
 // A store prepares every supplied leaf before applying any changes. Standalone
 // leaves use exactly the same decoder and publish their change immediately.
+// Only compound loads can request a default. Make an absent field distinct
+// from an explicitly supplied undefined, even for custom codecs.
+const missingLeaf = Symbol("missingLeaf");
 const prepareHydrate = Symbol("prepareHydrate");
 type Prepare = (raw: unknown) => PreparedChange | undefined;
 type StoreLeaf<T> = T & { [prepareHydrate]: Prepare };
@@ -88,6 +91,7 @@ export function createValue<T, TEncoded = T>(
     subscribe: (fn) => atom.subscribe(() => fn()),
     serialize: () => ({ value: codec.encode(atom.get()) }),
     ...hydration((raw) => {
+      if (raw === missingLeaf) return atom.prepare(makeDefault());
       if (raw == null || typeof raw !== "object" || !("value" in raw)) {
         throw new Error(
           `createValue.hydrate: expected { value }, got ${typeof raw}`,
@@ -153,7 +157,13 @@ export function createCounter(opts?: CreateCounterOptions): ReactiveCounter {
     },
     subscribe: (fn) => atom.subscribe(() => fn()),
     serialize: () => atom.get(),
-    ...hydration((raw) => atom.prepare(finiteCounter(raw, "hydrate"))),
+    ...hydration((raw) =>
+      atom.prepare(
+        raw === missingLeaf
+          ? finiteCounter(makeDefault(), "reset")
+          : finiteCounter(raw, "hydrate"),
+      ),
+    ),
     reset: () => atom.set(finiteCounter(makeDefault(), "reset")),
   };
   return api;
@@ -210,7 +220,7 @@ export function createRecord<T extends object, TEncoded = T>(
     },
     serialize: () => codec.encode(snapshot),
     ...hydration((raw) => {
-      const next = codec.decode(raw);
+      const next = raw === missingLeaf ? makeDefault() : codec.decode(raw);
       let changed = false;
       for (const key of Object.keys(next) as Array<keyof T>) {
         if (!Object.is(snapshot[key], next[key])) {
@@ -297,7 +307,9 @@ export function createMap<K, V>(
     },
     subscribe: (fn) => atom.subscribe(() => fn()),
     serialize: () => codec.encode(atom.get()),
-    ...hydration((raw) => atom.prepare(codec.decode(raw))),
+    ...hydration((raw) =>
+      atom.prepare(raw === missingLeaf ? buildDefault() : codec.decode(raw)),
+    ),
     reset: () => atom.set(buildDefault()),
   };
   return api;
@@ -354,7 +366,9 @@ export function createSet<K>(opts?: CreateSetOptions<K>): ReactiveSet<K> {
     },
     subscribe: (fn) => atom.subscribe(() => fn()),
     serialize: () => codec.encode(atom.get()),
-    ...hydration((raw) => atom.prepare(codec.decode(raw))),
+    ...hydration((raw) =>
+      atom.prepare(raw === missingLeaf ? buildDefault() : codec.decode(raw)),
+    ),
     reset: () => atom.set(buildDefault()),
   };
   return api;
@@ -576,6 +590,7 @@ export function createList<T>(opts?: CreateListOptions<T>): ReactiveList<T> {
       nextId: state.nextId,
     }),
     ...hydration((raw) => {
+      if (raw === missingLeaf) raw = buildDefault();
       if (raw == null || typeof raw !== "object") {
         throw new Error("createList.hydrate: expected object");
       }
@@ -732,6 +747,11 @@ export type ReactiveStore<L extends StoreLeaves> = L &
   Serializable<EncodedStore<L>> &
   Resettable & {
     readonly [STATE_KIND]: "store";
+    /** By default an omitted leaf keeps its current value. */
+    hydrate(
+      raw: Partial<EncodedStore<L>>,
+      options?: { resetMissing?: boolean },
+    ): void;
   };
 
 const RESERVED: ReadonlySet<string> = new Set([
@@ -881,8 +901,11 @@ export function createStore<L extends StoreLeaves>(
     return encodedSnapshot;
   };
 
-  const hydrate = (raw: EncodedStore<L>): void => {
-    if (raw == null || typeof raw !== "object") {
+  const hydrate = (
+    raw: Partial<EncodedStore<L>>,
+    options?: { resetMissing?: boolean },
+  ): void => {
+    if (raw == null || typeof raw !== "object" || Array.isArray(raw)) {
       throw new Error(
         `createStore.hydrate: expected object payload, got ${typeof raw}`,
       );
@@ -890,8 +913,9 @@ export function createStore<L extends StoreLeaves>(
     const dict = raw as Record<string, unknown>;
     const changes: PreparedChange[] = [];
     for (const { key, leaf } of internalLeaves) {
-      if (!Object.hasOwn(dict, key)) continue;
-      const change = leaf[prepareHydrate](dict[key]);
+      const supplied = Object.hasOwn(dict, key);
+      if (!supplied && !options?.resetMissing) continue;
+      const change = leaf[prepareHydrate](supplied ? dict[key] : missingLeaf);
       if (change) changes.push(change);
     }
     if (!changes.length) return;
