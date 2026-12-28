@@ -1,5 +1,6 @@
 import { Entity } from "./Entity.js";
 import type { EntityCallbacks } from "./Entity.js";
+import { Component } from "./Component.js";
 import type { EngineContext } from "./EngineContext.js";
 import type { QueryCache } from "./QueryCache.js";
 import type { EventBus, EngineEvents } from "./EventBus.js";
@@ -545,7 +546,8 @@ export abstract class Scene {
       }
 
       const entity = new Ctor();
-      this._attachSpawnedEntity(entity, options);
+      const batched = this._attachSpawnedEntity(entity, options);
+      if (!batched) this._registerExistingComponents(entity);
       const setup = entity.setup;
       if (setup) {
         this._runSpawnHook(entity, "Entity setup() hook", () =>
@@ -817,11 +819,11 @@ export abstract class Scene {
     entity._setScene(this, this.entityCallbacks);
     this.entities.add(entity);
     this.bus?.emit("entity:created", { entity });
+    this._registerExistingComponents(entity);
+  }
 
-    // Register pre-existing components with QueryCache
-    if (!entity.getAll()[Symbol.iterator]().next().done) {
-      this.queryCache?.onComponentAdded(entity);
-    }
+  private _registerExistingComponents(entity: Entity): void {
+    if (entity.has(Component)) this.queryCache?.onComponentAdded(entity);
   }
 
   /**
@@ -1089,17 +1091,20 @@ export abstract class Scene {
    */
   _clearScopedServices(): void {
     this._scopedServices?.clear();
+    this.queryCache = undefined;
   }
 
   /**
-   * Set the engine context. Called by SceneManager when the scene is pushed.
+   * Preloading needs the engine services but must not publish entities to
+   * live queries. An already entered scene keeps its existing query cache.
    * @internal
    */
-  _setContext(context: EngineContext): void {
+  _setContext(
+    context: EngineContext,
+    mode: "enter" | "preload" = "enter",
+  ): void {
     this._context = context;
-    this.queryCache = context.tryResolve(QueryCacheKey) as
-      | QueryCache
-      | undefined;
+    if (mode === "enter") this.queryCache = context.tryResolve(QueryCacheKey);
     this.bus = context.tryResolve(EventBusKey) as
       | EventBus<EngineEvents>
       | undefined;
@@ -1123,6 +1128,18 @@ export abstract class Scene {
         this.queryCache?.onEntityDeactivated(entity);
       },
     };
+  }
+
+  /**
+   * Bind entities spawned before the scene received its context. Wait for
+   * entry because preload alone must not publish them to engine queries.
+   * @internal
+   */
+  _bindExistingEntities(): void {
+    for (const entity of this.entities) {
+      entity._setScene(this, this.entityCallbacks);
+      this._registerExistingComponents(entity);
+    }
   }
 
   /**

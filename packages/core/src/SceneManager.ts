@@ -329,7 +329,7 @@ export class SceneManager {
     scene: Scene,
     onProgress?: (ratio: number) => void,
   ): Promise<void> {
-    scene._setContext(this._context);
+    scene._setContext(this._context, "preload");
     const callerInfo = {
       kind: "SceneManager.preload onProgress callback",
       scene: scene.name,
@@ -535,6 +535,7 @@ export class SceneManager {
         return;
       }
       if (mode !== "detached") this.stack.push(scene);
+      scene._bindExistingEntities();
       this._invokeLifecycle(scene, "onEnter", () => scene.onEnter?.());
       if (mode === "detached" || this._destroyed) return;
       this._reportPauseChanges();
