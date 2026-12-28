@@ -3,6 +3,7 @@ import {
   Vec2,
   easeOutQuad,
   type Entity,
+  type EntityHandle,
   type Vec2Like,
 } from "@yagejs/core";
 import {
@@ -13,6 +14,7 @@ import {
   type VisualOpacityModifierHandle,
   type VisualTransformModifierHandle,
 } from "@yagejs/renderer";
+import type { FeelTextPool } from "./FeelTextPool.js";
 import { defineFeelEffect } from "../core/node.js";
 import type { FeelEffectContext, FeelNode } from "../core/types.js";
 
@@ -28,6 +30,8 @@ interface FeelTransientPositionOptions {
 }
 
 export interface FeelFloatingTextOptions extends FeelTransientPositionOptions {
+  /** Optional shared scene pool. Omit to spawn one entity per playback. */
+  pool?: FeelTextPool;
   /** Text to display. A function is evaluated for each playback. */
   text: FeelTextSource;
   /** Text style passed to `TextComponent`. */
@@ -55,6 +59,8 @@ export interface FeelFloatingTextOptions extends FeelTransientPositionOptions {
 }
 
 export interface FeelDamageNumberOptions extends FeelTransientPositionOptions {
+  /** Optional shared scene pool. Omit to spawn one entity per playback. */
+  pool?: FeelTextPool;
   /** Damage value. A function is evaluated for each playback. */
   value: number | string | ((context: FeelEffectContext) => number | string);
   /** Whether to use critical-hit styling. A function is evaluated for each playback. */
@@ -132,14 +138,16 @@ interface ResolvedFloatingText {
 export function feelFloatingText(options: FeelFloatingTextOptions): FeelNode {
   const duration = options.duration ?? 0.75;
   validateFloatingText(options);
-  return floatingTextEffect(duration, (context) => ({
+  const makeStyle = (): TextStyle => ({
+    fontSize: 24,
+    fontWeight: "bold",
+    fill: 0xffffff,
+    ...options.style,
+  });
+  const style = options.pool ? makeStyle() : undefined;
+  return floatingTextEffect(duration, options.pool, (context) => ({
     text: resolveCallback(options.text, context, "floating text source"),
-    style: {
-      fontSize: 24,
-      fontWeight: "bold",
-      fill: 0xffffff,
-      ...options.style,
-    },
+    style: style ?? makeStyle(),
     position: resolvePosition(options.position, context),
     layer: options.layer,
     offset: toVec2(options.offset ?? new Vec2(0, -16), "offset"),
@@ -158,23 +166,11 @@ export function feelFloatingText(options: FeelFloatingTextOptions): FeelNode {
 export function feelDamageNumber(options: FeelDamageNumberOptions): FeelNode {
   const duration = options.duration ?? 0.8;
   validateDamageNumber(options);
-  return floatingTextEffect(duration, (context) => {
-    const value = resolveCallback(options.value, context, "damage value");
-    const critical = resolveCallback(
-      options.critical ?? false,
-      context,
-      "critical damage predicate",
-    );
-    let text = `${options.prefix ?? ""}${String(value)}${options.suffix ?? ""}`;
-    if (options.format) {
-      context.invoke("damage number formatter", () => {
-        text = options.format?.(value, context) ?? text;
-      });
-    }
+  const makeStyle = (critical: boolean): TextStyle => {
     const fontSize =
       (options.fontSize ?? 24) *
       (critical ? (options.criticalSize ?? 1.35) : 1);
-    const style: TextStyle = {
+    return {
       fontSize,
       fontWeight: "bold",
       fill: critical
@@ -187,9 +183,25 @@ export function feelDamageNumber(options: FeelDamageNumberOptions): FeelNode {
       ...options.style,
       ...(critical ? options.criticalStyle : undefined),
     };
+  };
+  const normalStyle = options.pool ? makeStyle(false) : undefined;
+  const criticalStyle = options.pool ? makeStyle(true) : undefined;
+  return floatingTextEffect(duration, options.pool, (context) => {
+    const value = resolveCallback(options.value, context, "damage value");
+    const critical = resolveCallback(
+      options.critical ?? false,
+      context,
+      "critical damage predicate",
+    );
+    let text = `${options.prefix ?? ""}${String(value)}${options.suffix ?? ""}`;
+    if (options.format) {
+      context.invoke("damage number formatter", () => {
+        text = options.format?.(value, context) ?? text;
+      });
+    }
     return {
       text,
-      style,
+      style: (critical ? criticalStyle : normalStyle) ?? makeStyle(critical),
       position: resolvePosition(options.position, context),
       layer: options.layer,
       offset: new Vec2(0, -16),
@@ -283,6 +295,7 @@ export function feelImpactRing(options: FeelImpactRingOptions = {}): FeelNode {
 
 function floatingTextEffect(
   duration: number,
+  pool: FeelTextPool | undefined,
   resolve: (context: FeelEffectContext) => ResolvedFloatingText,
 ): FeelNode {
   return defineFeelEffect(duration, (context) => {
@@ -290,10 +303,19 @@ function floatingTextEffect(
     const randomX = context.random.range(-spec.spread / 2, spec.spread / 2);
     const phase = context.random.range(0, Math.PI * 2);
     let spawned: Entity | undefined;
+    let lease: EntityHandle<Entity> | undefined;
     let transformModifier: VisualTransformModifierHandle | undefined;
     let opacityModifier: VisualOpacityModifierHandle | undefined;
     return {
       start: () => {
+        if (pool) {
+          const label = pool._acquire(context.entity.scene, spec);
+          if (!label) return;
+          lease = label.handle();
+          transformModifier = label.motion;
+          opacityModifier = label.opacity;
+          return;
+        }
         spawned = context.entity.scene.spawn("feel:floating-text");
         try {
           spawned.add(new Transform({ position: spec.position }));
@@ -316,20 +338,21 @@ function floatingTextEffect(
         }
       },
       update: (progress) => {
+        if (pool && !lease?.current) return;
         const movement = easeOutQuad(progress);
         const sway =
           Math.sin(phase + progress * Math.PI * 3) *
           spec.sway *
           (1 - progress) *
           context.intensity;
-        transformModifier?.setPosition(
-          spec.offset.add(
-            new Vec2(
-              randomX + spec.travel.x * movement * context.intensity + sway,
-              spec.travel.y * movement * context.intensity,
-            ),
-          ),
-        );
+        transformModifier?.setPosition({
+          x:
+            spec.offset.x +
+            randomX +
+            spec.travel.x * movement * context.intensity +
+            sway,
+          y: spec.offset.y + spec.travel.y * movement * context.intensity,
+        });
         transformModifier?.setScale(
           popScale(progress, spec, context.intensity),
         );
@@ -340,6 +363,10 @@ function floatingTextEffect(
         opacityModifier?.setFactor(Math.max(0, 1 - fadeProgress));
       },
       finish: () => {
+        if (pool) {
+          lease?.current?.destroy();
+          return;
+        }
         transformModifier?.remove();
         opacityModifier?.remove();
         spawned?.destroy();

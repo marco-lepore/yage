@@ -470,11 +470,49 @@ world `Transform`. Pass `position` or a position function to spawn elsewhere.
 Text, critical-hit state, and damage values can also be functions, evaluated
 for each playback.
 
-Each playback creates its own temporary entity. Completion and cancellation
-destroy that entity, so several callouts can overlap without sharing a base
-position, alpha, or scale. Active callouts are omitted from save snapshots.
-This path suits ordinary combat and pickup feedback. A game that displays very
-large numbers of callouts every frame should use a custom pool instead.
+By default each callout has its own temporary entity. Completion or cancellation
+destroys it. Save snapshots omit active callouts.
+
+#### Reuse labels in a busy fight
+
+Create one `FeelTextPool` during scene entry and share it across the scene's
+damage and floating text cues. This scene keeps up to 32 labels ready. Each
+hit can finish independently, even when the next hit arrives immediately.
+
+```ts
+import { Scene, Transform } from "@yagejs/core";
+import { Feel } from "@yagejs-addons/feel";
+import { FeelTextPool, feelDamageNumber } from "@yagejs-addons/feel/renderer";
+
+class Battle extends Scene {
+  readonly name = "battle";
+  onEnter() {
+    const pool = new FeelTextPool(this, { capacity: 32 });
+    const enemy = this.spawn("enemy");
+    enemy.add(new Transform({ position: { x: 400, y: 300 } }));
+    const feel = enemy.add(
+      new Feel({
+        hit: {
+          overlap: "allow",
+          effect: feelDamageNumber({ pool, value: 12 }),
+        },
+      }),
+    );
+    feel.play("hit");
+  }
+}
+```
+
+Push `new Battle()` on the renderer-equipped engine in the opening example.
+`pool.active` counts labels in use. When all `pool.size` labels are busy,
+Feel skips the new label and increments `pool.dropped`. The rest of the cue
+still plays on time. Stopping a cue returns its label immediately. Scene
+exit disposes the pool.
+
+For fast-changing numbers, preload a [bitmap font](/guides/rendering/text/)
+covering all digits, signs and suffixes. Set `bitmapFont` on the pool to the
+registered family name. Bake outlines into the font once. Use a separate
+canvas pool for messages outside that alphabet.
 
 ### Flight lines, motion trails, and afterimages
 
