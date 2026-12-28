@@ -119,14 +119,15 @@ export class Feel extends Component {
       return null;
     }
 
-    const sameCue = [...this.active].filter(
-      (playback) => playback.handle.cue === name,
-    );
-    if (sameCue.length > 0 && cue.overlap === "ignore") return null;
+    const sameCue =
+      cue.overlap === "allow"
+        ? undefined
+        : [...this.active].filter((playback) => playback.handle.cue === name);
+    if (sameCue && sameCue.length > 0 && cue.overlap === "ignore") return null;
     if (cue.chance < 1 && random.float() >= cue.chance) return null;
 
     const intensity = options?.intensity ?? resolveRange(cue.intensity, random);
-    if (cue.overlap === "restart") {
+    if (sameCue && cue.overlap === "restart") {
       for (const playback of sameCue) this.cancel(playback);
     }
 

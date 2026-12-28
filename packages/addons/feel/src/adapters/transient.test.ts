@@ -1,67 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { Transform, createMockEntity } from "@yagejs/core";
-import {
-  GraphicsComponent,
-  RenderLayerManager,
-  SceneRenderTreeKey,
-  TextComponent,
-  type SceneRenderTree,
-} from "@yagejs/renderer";
+import { Transform } from "@yagejs/core";
+import { GraphicsComponent, TextComponent } from "@yagejs/renderer";
+import { createRenderedHost } from "./renderedHost.js";
 import { Feel } from "../Feel.js";
 import {
   feelDamageNumber,
   feelFloatingText,
   feelImpactRing,
 } from "./transient.js";
-
-function createRenderedHost() {
-  const setup = createMockEntity();
-  const root = new GraphicsComponent();
-  const layers = new RenderLayerManager(root.renderObject);
-  const tree: SceneRenderTree = {
-    root: root.renderObject,
-    alpha: 1,
-    visible: true,
-    offset: { x: 0, y: 0 },
-    setOffset: () => {},
-    get: (name) => layers.get(name),
-    tryGet: (name) => layers.tryGet(name),
-    getAll: () => layers.getAll(),
-    get defaultLayer() {
-      return layers.defaultLayer;
-    },
-    ensureLayer: (def, options) =>
-      layers.tryGet(def.name) ?? layers.createFromDef(def, options),
-    fx: root.fx,
-    world: {
-      get fx(): never {
-        throw new Error("This test tree does not support world effects.");
-      },
-      setMask: () => {
-        throw new Error("This test tree does not support world masks.");
-      },
-      clearMask: () => {},
-      layers: [],
-    },
-    setMask: () => {
-      throw new Error("Masks are not used by this test.");
-    },
-    clearMask: () => {},
-    setTransitionMask: () => {
-      throw new Error("Masks are not used by this test.");
-    },
-    renderAboveEffects: () => {
-      throw new Error("This test tree does not support renderAboveEffects.");
-    },
-    renderWithEffects: () => undefined,
-    createTexture: () => {
-      throw new Error("createTexture is not used by this test");
-    },
-  };
-  setup.scene.registerScoped(SceneRenderTreeKey, tree);
-  setup.entity.add(new Transform({ position: { x: 100, y: 80 } }));
-  return { ...setup, layers, root };
-}
 
 describe("Feel transient visuals", () => {
   it("spawns, animates, and removes floating text without moving its base transform", () => {

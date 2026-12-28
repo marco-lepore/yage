@@ -272,8 +272,8 @@ declare function feelGlow(opts: FeelGlowOptions): FeelNode; // { target, color?,
 declare function feelColorize(opts: FeelColorizeOptions): FeelNode; // { target, color, strength?, duration?, peakAt?, ... }
 declare function feelOpacity(opts: FeelOpacityOptions): FeelNode; // { target, alpha?, duration?, peakAt?, attackEasing?, releaseEasing? }
 declare function feelBlink(opts: FeelBlinkOptions): FeelNode; // { target, duration?, interval? }
-declare function feelFloatingText(opts: FeelFloatingTextOptions): FeelNode; // { text, position?, style?, offset?, travel?, spread?, sway?, layer?, duration?, fadeAt?, startScale?, peakScale?, peakAt?, settleAt? }
-declare function feelDamageNumber(opts: FeelDamageNumberOptions): FeelNode; // { value, critical?, prefix?, suffix?, format?, position?, color?, criticalColor?, fontSize?, criticalSize?, outlineColor?, outlineWidth?, style?, criticalStyle?, rise?, spread?, sway?, layer?, duration?, fadeAt? }
+declare function feelFloatingText(opts: FeelFloatingTextOptions): FeelNode; // { pool?, text, position?, style?, offset?, travel?, spread?, sway?, layer?, duration?, fadeAt?, startScale?, peakScale?, peakAt?, settleAt? }
+declare function feelDamageNumber(opts: FeelDamageNumberOptions): FeelNode; // { pool?, value, critical?, prefix?, suffix?, format?, position?, color?, criticalColor?, fontSize?, criticalSize?, outlineColor?, outlineWidth?, style?, criticalStyle?, rise?, spread?, sway?, layer?, duration?, fadeAt? }
 declare function feelImpactRing(opts?: FeelImpactRingOptions): FeelNode; // { position?, radius?, expand?, thickness?, color?, spikes?, spikeLength?, layer?, duration?, startScale? }
 declare function feelFlightLines(opts?: FeelFlightLinesOptions): FeelNode; // { position?, direction?, count?, length?, width?, spread?, depth?, travel?, color?, alpha?, layer?, duration? }
 declare function feelMotionTrail(opts?: FeelMotionTrailOptions): FeelNode; // { position?, duration?: number | "held", lifetime?, sampleInterval?, minDistance?, maxPoints?, width?, taper?, color?, alpha?, layer? }
@@ -320,12 +320,28 @@ effects over the same handle lifecycle. Floating text, damage numbers, and
 impact rings resolve their world position once when playback starts. Position
 defaults to the cue entity's `Transform.worldPosition`.
 
-Each floating text, damage number, or impact ring playback spawns a separate
-transient entity. The entity is destroyed on completion or cancellation, so
-overlapping callouts do not restore or mutate one another. Text uses a centered
-`TextComponent`; impact rings use `GraphicsComponent`. Active callouts are not
-saved. Pass `layer` to choose their render layer. Use a custom pool for
-callout-heavy games.
+By default each floating text, damage number or impact ring spawns a transient
+entity, destroyed on completion or cancellation. Pass `layer` to choose its
+render layer. Text uses a centered `TextComponent` and rings use
+`GraphicsComponent`. Active callouts are omitted from saves.
+
+For frequent labels, create `new FeelTextPool(scene, { capacity?, bitmapFont? })`
+from `@yagejs-addons/feel/renderer` in `onEnter`. Supply it as `pool` to
+`feelDamageNumber`, `feelFloatingText` or `damageImpact({ number: { pool }, ... })`
+on any host in that scene. Set cue `overlap: "allow"` for concurrent plays.
+`FeelTextPoolOptions.capacity` is a positive integer (default 32). The pool
+prewarms that many text entities. Each play uses
+`label.setLayer(name, { reinsert: true })` to draw the label after existing
+siblings at the same depth, even when reusing its current layer. Completion
+and cancellation return labels.
+When `pool.active === pool.size`, a new play skips only the label, increments
+`pool.dropped` and keeps the configured timing. Scene exit disposes the pool.
+`pool.dispose()` retires it early and removes its labels.
+
+`bitmapFont` selects a preloaded bitmap family for the entire pool, overriding
+the cue's font family. Include every glyph you use and bake strokes and shadows
+into the atlas with `webFont({ bitmap })` or `installBitmapFont`. Omit
+`bitmapFont` for canvas text. Pooled cues capture normal and critical styles when built. Reuse cues for repeated labels.
 
 `feelFlightLines` owns a temporary directional streak field. A fixed
 `direction` must be finite with a magnitude greater than `1e-6` and is

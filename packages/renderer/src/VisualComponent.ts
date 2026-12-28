@@ -262,11 +262,19 @@ export abstract class VisualComponent extends Component implements SortSource {
    * object and re-parents it through the same resolution `onAdd` uses, so a
    * `SortGroupComponent` on the new layer still claims it.
    *
-   * The visual joins its new parent last, which on a layer with no `sort`
-   * means it draws in front of everything already there.
+   * The visual joins its new parent last among siblings of equal depth.
+   * Passing its current layer leaves it in place unless `reinsert` is set.
    */
-  setLayer(name: string): void {
-    if (name === this._layerName) return;
+  setLayer(name: string, options?: { reinsert?: boolean }): void {
+    if (name === this._layerName) {
+      if (!options?.reinsert) return;
+      const parent = this.renderObject.parent;
+      if (!parent || parent.children.at(-1) === this.renderObject) return;
+      // Pixi moves an existing child to the end without rechecking zIndex.
+      parent.addChild(this.renderObject);
+      if (parent.sortableChildren) parent.sortDirty = true;
+      return;
+    }
     this._layerName = name;
     // Nothing to move while the object is out of the tree: `onAdd` reads the
     // name when it puts the object in.

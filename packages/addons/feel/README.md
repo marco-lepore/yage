@@ -411,10 +411,12 @@ A held motion trail samples until release, then stays alive for one `lifetime`
 while its last points fade.
 
 `feelFloatingText` and `feelDamageNumber` use the cue entity's world
-`Transform` by default. Pass `position` to spawn elsewhere. Each playback
-creates one temporary entity and destroys it when the effect completes or is
-cancelled. Active callouts are omitted from save snapshots. Use a custom pool
-instead when a game displays very large numbers of callouts every frame.
+`Transform` by default. Pass `position` to spawn elsewhere. By default each play
+creates a temporary entity and destroys it on completion or cancellation.
+For frequent labels, import `FeelTextPool` from `@yagejs-addons/feel/renderer`.
+Create one with `new FeelTextPool(scene, { capacity: 64 })` in `onEnter` and
+pass it as `pool` to both cues. When all labels are busy, the pool skips the
+visual and preserves cue timing. Active callouts are omitted from saves.
 
 ## Audio and particles
 

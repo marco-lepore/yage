@@ -64,6 +64,10 @@ export type {
   FeelVisualTarget,
 } from "./adapters/visual.js";
 export {
+  FeelTextPool,
+  type FeelTextPoolOptions,
+} from "./adapters/FeelTextPool.js";
+export {
   feelDamageNumber,
   feelFloatingText,
   feelImpactRing,
