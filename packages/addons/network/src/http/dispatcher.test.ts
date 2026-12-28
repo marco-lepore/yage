@@ -133,7 +133,7 @@ test("rejects incompatible stores and receipt formats before revealing a private
   const { read, once } = store;
   expect(() =>
     createDispatcher(api, { store: { read, once }, handlers }),
-  ).toThrow("onceProjected");
+  ).toThrow("Store must implement onceProjected for draw");
   const misconfigured = createDispatcher(api, {
     store: {
       read,
@@ -145,7 +145,10 @@ test("rejects incompatible stores and receipt formats before revealing a private
   await expect(misconfigured(request)).rejects.toThrow(
     "Expected the projected reply",
   );
-  const project = createDispatcher(api, { store, handlers });
+  const custom = { ...store };
+  const project = createDispatcher(api, { store: custom, handlers });
+  // Construction captured the validated operation and its adapter.
+  delete custom.onceProjected;
   const plain = createDispatcher(api, {
     store,
     handlers: { ...handlers, draw: () => ({ reward: 1, tickets: 5 }) },

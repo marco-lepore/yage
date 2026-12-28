@@ -371,8 +371,9 @@ verified request to `createSyncDispatcher(api, { store, handlers })` from
 `@yagejs-addons/network/http/server`. It returns a decoded response directly.
 Use `SyncHandlers` and `SyncStore` for this path. All handlers and store
 callbacks must finish synchronously. A promise returned by a handler causes
-a throw inside the transaction. Code already scheduled by the handler can
-still run, so never let the transaction handle escape.
+a throw inside the transaction. The error boundary records that violation
+and any later rejection of the promise. Code already scheduled by the
+handler can still run, so never let the transaction handle escape.
 
 The [SQLite example](https://github.com/marco-lepore/yage/tree/main/packages/addons/network/examples/sqlite)
 runs both kinds of command and reopens the database before retrying.

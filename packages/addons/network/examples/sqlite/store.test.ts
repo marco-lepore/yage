@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { ErrorBoundary, Logger } from "@yagejs/core";
 import { z } from "zod";
 import { command, defineApi, query } from "../../src/index.js";
 import {
@@ -137,8 +138,11 @@ test("rejects promises and thenables before a synchronous transaction commits", 
       db.prepare("INSERT INTO spends VALUES (1)").run();
       return Promise.reject<number>(new Error("too late"));
     };
+    const output = vi.fn();
+    const errorBoundary = new ErrorBoundary(new Logger({ output }));
     const ordinary = createSyncDispatcher(api, {
       store,
+      errorBoundary,
       handlers: {
         // @ts-expect-error Async handlers cannot run in a synchronous transaction.
         spend: handler,
@@ -146,6 +150,7 @@ test("rejects promises and thenables before a synchronous transaction commits", 
     });
     const asyncExecution = createSyncDispatcher(api, {
       store,
+      errorBoundary,
       handlers: {
         // @ts-expect-error Projected execution must also be synchronous.
         spend: projectedCommand({
@@ -157,6 +162,7 @@ test("rejects promises and thenables before a synchronous transaction commits", 
     });
     const asyncProjection = createSyncDispatcher(api, {
       store,
+      errorBoundary,
       handlers: {
         // @ts-expect-error The public projection must finish before commit.
         spend: projectedCommand({
@@ -169,6 +175,7 @@ test("rejects promises and thenables before a synchronous transaction commits", 
     let started = false;
     const thenable = createSyncDispatcher(api, {
       store,
+      errorBoundary,
       handlers: {
         // @ts-expect-error Foreign thenables also violate the contract.
         spend: () => ({
@@ -186,6 +193,14 @@ test("rejects promises and thenables before a synchronous transaction commits", 
     }
     await Promise.resolve();
     expect(started).toBe(false);
+    const errors = errorBoundary.getCallbackErrors();
+    expect(
+      errors.filter((e) => e.error === "too late").map((e) => e.kind),
+    ).toEqual(["Network spend", "Network spend", "Network spend project"]);
+    expect(errors.filter((e) => e.error.includes("synchronous"))).toHaveLength(
+      4,
+    );
+    expect(output).toHaveBeenCalledTimes(7);
   } finally {
     db.close();
   }

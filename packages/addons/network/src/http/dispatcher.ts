@@ -20,11 +20,15 @@ type Handler<Tx, I, O> = (context: RequestContext<Tx>, input: I) => O;
 type SyncValue = null | boolean | number | string | (object & { then?: never });
 const projected = Symbol("projectedCommand");
 
-interface Projected<Tx, I, O, R> {
+interface Projected<Tx, I, O, R, Outcome> {
   readonly [projected]: true;
   readonly outcome: Codec<unknown>;
   readonly execute: Handler<Tx, I, R>;
-  readonly project: (context: RequestContext<Tx>, saved: string, input: I) => O;
+  readonly project: (
+    context: RequestContext<Tx>,
+    outcome: Outcome,
+    input: I,
+  ) => O;
 }
 
 /** Commit a private outcome once and build a fresh public reply on each request. */
@@ -42,7 +46,7 @@ export function projectedCommand<
     outcome: NoInfer<Outcome>,
     input: I,
   ) => O;
-}): Projected<Tx, I, O, R> {
+}): Projected<Tx, I, O, R, Outcome> {
   if (
     typeof options.outcome?.parse !== "function" ||
     typeof options.execute !== "function" ||
@@ -55,22 +59,27 @@ export function projectedCommand<
     [projected]: true,
     outcome: options.outcome,
     execute: options.execute,
-    project(context, saved, input) {
-      const outcome = synchronous(options.outcome.parse(JSON.parse(saved)));
-      return options.project(context, outcome, input);
-    },
+    project: options.project,
   };
 }
 
 type ResultOf<T, Sync extends boolean> = Sync extends true
   ? T & SyncValue
   : T | Promise<T>;
+// Each command has its own private outcome type. Only the dispatcher can
+// supply it to project after validating the receipt with the paired codec.
 type Methods<A extends Operations, Tx, Sync extends boolean> = {
   [K in keyof A]: A[K] extends Operation<infer I, infer O, infer Kind>
     ?
         | Handler<Tx, I, ResultOf<O, Sync>>
         | (Kind extends "command"
-            ? Projected<Tx, I, ResultOf<O, Sync>, ResultOf<unknown, Sync>>
+            ? Projected<
+                Tx,
+                I,
+                ResultOf<O, Sync>,
+                ResultOf<unknown, Sync>,
+                never
+              >
             : never)
     : never;
 };
@@ -99,7 +108,7 @@ export interface Dispatch {
   requestId?: string | undefined;
 }
 
-function synchronous<T>(value: T): T {
+function synchronous<T>(value: T, boundary: ErrorBoundary, name: string): T {
   if (
     value != null &&
     typeof (value as { then?: unknown }).then === "function"
@@ -107,14 +116,17 @@ function synchronous<T>(value: T): T {
     // Some lazy queries subclass Promise and start I/O on .then() or .catch().
     // Observe rejections directly through the native method without starting them.
     if (value instanceof Promise)
-      void Promise.prototype.then.call(value, undefined, () => {});
-    throw new TypeError("Expected synchronous network callback");
+      void Promise.prototype.then.call(value, undefined, (error: unknown) =>
+        boundary.reportLifecycleError(error, { kind: "Network " + name }),
+      );
+    throw new TypeError("Expected synchronous network callback for " + name);
   }
   return value;
 }
 
-function serialize(codec: Codec<unknown>, value: unknown): string {
-  return encode(synchronous(codec.parse(value)));
+function privateBoundary() {
+  // HTTP hosts choose how to report private errors in onError.
+  return new ErrorBoundary(new Logger({ level: LogLevel.None }));
 }
 
 function dispatcher<Tx, Result>(
@@ -128,10 +140,7 @@ function dispatcher<Tx, Result>(
 ) {
   const { store, now = Date.now } = options;
   const handlers = { ...options.handlers };
-  // HTTP hosts choose how to report private errors in onError.
-  const boundary =
-    options.errorBoundary ??
-    new ErrorBoundary(new Logger({ level: LogLevel.None }));
+  const boundary = options.errorBoundary ?? privateBoundary();
   for (const [name, def] of Object.entries(api.operations)) {
     const handler = handlers[name];
     if (!Object.hasOwn(handlers, name) || !handler)
@@ -145,6 +154,10 @@ function dispatcher<Tx, Result>(
       throw new Error("Invalid handler for " + name);
     if (typeof store.onceProjected !== "function")
       throw new Error("Store must implement onceProjected for " + name);
+    handlers[name] = {
+      ...handler,
+      onceProjected: store.onceProjected.bind(store),
+    };
   }
   return ({ operation, playerId, input, requestId }: Dispatch): Result => {
     if (!playerId) throw new NetworkError("unauthorized", 401);
@@ -152,19 +165,23 @@ function dispatcher<Tx, Result>(
       ? api.operations[operation]
       : undefined;
     if (!def) throw new NetworkError("unknown_operation", 404);
+    const check = (value: unknown) => synchronous(value, boundary, operation);
+    const serialize = (codec: Codec<unknown>, value: unknown) =>
+      encode(check(codec.parse(value)));
     let parsed: unknown;
     try {
-      if (def.input) parsed = synchronous(def.input.parse(input));
+      if (def.input) parsed = check(def.input.parse(input));
       else if (input !== null) throw new Error();
     } catch {
       throw new NetworkError("invalid_input", 400);
     }
     const handler = handlers[operation] as
       | Handler<Tx, unknown, unknown>
-      | Projected<Tx, unknown, unknown, unknown>;
+      | (Projected<Tx, unknown, unknown, unknown, unknown> &
+          Required<Pick<TransactionStore<Tx, Result>, "onceProjected">>);
     let time: number | undefined;
     const context = (db: Tx) => {
-      time ??= synchronous(now());
+      time ??= synchronous(now(), boundary, operation);
       if (!Number.isFinite(time))
         throw new Error("createDispatcher: expected finite time, got " + time);
       return { db, playerId, now: time };
@@ -201,7 +218,6 @@ function dispatcher<Tx, Result>(
         ),
       );
 
-    if (!store.onceProjected) throw new Error("Missing onceProjected");
     const save = (db: Tx) =>
       finish(
         call(boundary, operation, () => handler.execute(context(db), args())),
@@ -211,7 +227,11 @@ function dispatcher<Tx, Result>(
     const project = (db: Tx, saved: string) =>
       finish(
         call(boundary, operation + " project", () =>
-          handler.project(context(db), saved, args()),
+          handler.project(
+            context(db),
+            check(handler.outcome.parse(JSON.parse(saved))),
+            args(),
+          ),
         ),
         (value) => {
           response = reply(value);
@@ -219,7 +239,7 @@ function dispatcher<Tx, Result>(
         },
       );
     // A custom store might accidentally return the private outcome.
-    return finish(store.onceProjected(action, save, project), (json) => {
+    return finish(handler.onceProjected(action, save, project), (json) => {
       if (response === undefined || json !== response)
         throw new Error("Expected the projected reply from onceProjected");
       return response;
@@ -247,12 +267,14 @@ export function createSyncDispatcher<A extends Operations, Tx>(
   api: Api<A>,
   options: SyncDispatcherOptions<A, Tx>,
 ) {
+  const boundary = options.errorBoundary ?? privateBoundary();
   const dispatch = dispatcher<Tx, string>(
     api,
-    options,
-    invoke,
-    (value, encode) => encode(synchronous(value)),
+    { ...options, errorBoundary: boundary },
+    (owner, name, work) =>
+      invoke(owner, name, () => synchronous(work(), owner, name)),
+    (value, encode) => encode(synchronous(value, boundary, "store")),
   );
   return (request: Dispatch): unknown =>
-    JSON.parse(synchronous(dispatch(request)));
+    JSON.parse(synchronous(dispatch(request), boundary, request.operation));
 }
