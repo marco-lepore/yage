@@ -55,8 +55,9 @@ export interface VirtualControlsOptions extends VirtualControlsConfig {
    * to the declared virtual rect, so controls track resize / orientation /
    * fit changes and never lay out in letterbox bars. Set it when running
    * without a renderer adapter, or to confine controls to a sub-region.
+   * "visible-canvas" uses the full canvas corners for unmasked expand fit.
    */
-  readonly viewport?: ViewportRect;
+  readonly viewport?: ViewportRect | "visible-canvas";
 }
 
 /**
@@ -202,6 +203,27 @@ export class VirtualControls extends Component {
     this.applyViewVisibility();
   }
 
+  /**
+   * Offer an unclaimed finger to an idle stick after a menu closes.
+   * Pass the generation captured with the id so a recycled id is harmless.
+   */
+  adoptStickTouch(id: number, generation: number): boolean {
+    const input = this.input;
+    if (!input || !this._visible || !this.effectiveEnabled) return false;
+    this.refreshViewport();
+    const p = input.getPointer(id);
+    if (
+      !p?.isDown ||
+      p.generation !== generation ||
+      p.type !== "touch" ||
+      input.isPointerConsumed(id)
+    )
+      return false;
+    if (!this.model.adoptStick(id, p.screenPos.x, p.screenPos.y)) return false;
+    input.consumePointer(id);
+    return true;
+  }
+
   override onAdd(): void {
     const input = this.use(InputManagerKey);
     this.input = input;
@@ -214,9 +236,12 @@ export class VirtualControls extends Component {
     // remove actions without stale-cache surprises.
     for (const name of this.boundActionNames()) this.checkAction(name);
 
-    if (!this.opts.viewport && !this.adapter) {
+    if (
+      (!this.opts.viewport || this.opts.viewport === "visible-canvas") &&
+      !this.adapter
+    ) {
       this.warn(
-        "no renderer adapter and no `viewport` option — layouts resolve against a default 800×600 viewport.",
+        "no renderer adapter or explicit viewport rectangle — layouts resolve against a default 800×600 viewport.",
       );
     }
     this.refreshViewport();
@@ -384,7 +409,10 @@ export class VirtualControls extends Component {
   }
 
   private refreshViewport(): void {
-    const rect = this.opts.viewport ?? this.adapterViewport();
+    const rect =
+      this.opts.viewport === "visible-canvas"
+        ? this.adapterViewport(true)
+        : (this.opts.viewport ?? this.adapterViewport());
     if (rect) this.model.setViewport(rect);
   }
 
@@ -399,10 +427,10 @@ export class VirtualControls extends Component {
    * while still claiming touches. The corner-mapping fallback (foreign
    * adapters without the rect) is correct only for unmasked fit modes.
    */
-  private adapterViewport(): ViewportRect | undefined {
+  private adapterViewport(fullCanvas = false): ViewportRect | undefined {
     const a = this.adapter;
     if (!a) return undefined;
-    const rect = a.visibleVirtualRect;
+    const rect = fullCanvas ? undefined : a.visibleVirtualRect;
     if (rect) {
       // Copy: the model stores + diffs the rect across frames, so a foreign
       // adapter recycling one mutable object must not alias our snapshot.
