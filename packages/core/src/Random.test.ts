@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   createDefaultRandomSeed,
   createRandomService,
+  restoreRandomStream,
+  type RandomSnapshot,
   globalRandom,
   normalizeSeed,
   type InternalRandomService,
@@ -127,5 +129,61 @@ describe("Random", () => {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThan(1);
     });
+  });
+});
+
+describe("game-owned random streams", () => {
+  it.each([0, 1, 913, 0xffffffff])("continues after saving seed %i", (seed) => {
+    const rng = createRandomService(seed);
+    for (let i = 0; i < 256; i++) rng.float();
+    const snapshot = rng.snapshot();
+    const restored = restoreRandomStream(
+      JSON.parse(JSON.stringify(snapshot)) as RandomSnapshot,
+    );
+    expect(restored.getSeed()).toBe(seed);
+    for (let i = 0; i < 256; i++) expect(restored.float()).toBe(rng.float());
+    expect(restored.fork("roads").snapshot()).toEqual(
+      createRandomService(seed).fork("roads").snapshot(),
+    );
+  });
+
+  it("pins the v1 sequence and child seed without consuming the parent", () => {
+    const rng = createRandomService(0);
+    const child = rng.fork("roads");
+    expect(child.getSeed()).toBe(554668344);
+    expect(child.float()).toBe(rng.fork("roads").float());
+    expect(rng.fork("weather").getSeed()).not.toBe(child.getSeed());
+    expect(Array.from({ length: 5 }, () => rng.float() * 2 ** 32)).toEqual([
+      1144304738, 1416247, 958946056, 627933444, 2007157716,
+    ]);
+    expect(rng.fork("roads").getSeed()).toBe(child.getSeed());
+    expect(() => rng.fork("")).toThrow(/name/);
+  });
+
+  it("rejects malformed or unknown snapshots", () => {
+    const valid = createRandomService(0).snapshot();
+    expect(() =>
+      restoreRandomStream({
+        ...valid,
+        version: 2,
+      } as unknown as RandomSnapshot),
+    ).toThrow(/version/);
+    for (const value of [-1, 2 ** 32, 0.1, NaN, Infinity]) {
+      expect(() => restoreRandomStream({ ...valid, seed: value })).toThrow(
+        /seed/,
+      );
+      expect(() => restoreRandomStream({ ...valid, state: value })).toThrow(
+        /state/,
+      );
+    }
+    for (const field of ["version", "seed", "state"]) {
+      const bad = { ...valid, [field]: { toString: null } };
+      expect(() => restoreRandomStream(bad)).toThrow(
+        new RegExp("restoreRandomStream: .*" + field),
+      );
+    }
+    expect(() => createRandomService(NaN)).toThrow(
+      "createRandomService: seed must be a finite number, got NaN.",
+    );
   });
 });

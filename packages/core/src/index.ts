@@ -18,11 +18,12 @@ export type { SmoothDampResult } from "./MathUtils.js";
 export {
   RandomKey,
   createRandomService,
+  restoreRandomStream,
   createDefaultRandomSeed,
   globalRandom,
   normalizeSeed,
 } from "./Random.js";
-export type { RandomService } from "./Random.js";
+export type { RandomService, RandomSnapshot, RandomStream } from "./Random.js";
 export {
   SceneRandomSource,
   SceneRandomSourceKey,

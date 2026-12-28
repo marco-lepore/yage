@@ -4,7 +4,7 @@ import {
   RandomKey,
   createDefaultRandomSeed,
   createRandomService,
-  normalizeSeed,
+  normalizeFiniteSeed,
   type InternalRandomService,
   type RandomService,
 } from "./Random.js";
@@ -42,7 +42,7 @@ export class SceneRandomSource {
    * do `1.9` and `1`. Throws for `NaN` or an infinite seed.
    */
   setSeed(seed: number): void {
-    const normalized = normalizeFiniteSeed("setSeed", seed);
+    const normalized = normalizeFiniteSeed("SceneRandomSource.setSeed", seed);
     this.seedOverride = normalized;
     this.reseedStack(normalized);
   }
@@ -65,7 +65,7 @@ export class SceneRandomSource {
     this.defaultSeed =
       seed === undefined
         ? undefined
-        : normalizeFiniteSeed("setDefaultSeed", seed);
+        : normalizeFiniteSeed("SceneRandomSource.setDefaultSeed", seed);
     if (this.seedOverride !== undefined || this.defaultSeed === undefined) {
       return;
     }
@@ -79,15 +79,6 @@ export class SceneRandomSource {
       )?.setSeed(seed);
     }
   }
-}
-
-function normalizeFiniteSeed(method: string, seed: number): number {
-  if (!Number.isFinite(seed)) {
-    throw new Error(
-      `SceneRandomSource.${method}: seed must be a finite number, got ${seed}.`,
-    );
-  }
-  return normalizeSeed(seed);
 }
 
 /** Key for the engine's {@link SceneRandomSource}. */

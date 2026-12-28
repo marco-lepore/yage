@@ -304,3 +304,25 @@ For scene-scoped keys, resolve them inside `onEnter()` (or later) via
 `use()` rather than a field initializer with `service()` — the scoped value
 is recreated each time the scene is entered, and a field-level proxy would
 cache the first one.
+
+## Resume a random sequence
+
+Use a separate stream for rolls you want to resume across sessions. A seed
+replays the sequence from the start. Save a snapshot to continue at the next
+roll instead.
+
+```ts
+import { createRandomService, restoreRandomStream } from "@yagejs/core";
+
+const run = createRandomService(913);
+const roads = run.fork("roads");
+roads.int(1, 6);
+const saved = roads.snapshot();
+const resumed = restoreRandomStream(saved);
+const next = resumed.int(1, 6); // same as the next roads.int(1, 6)
+```
+
+Calling `fork("roads")` always starts the same sequence for this seed, even
+if you roll for weather first. Keep the stream for as long as you need it
+and include its snapshot in your save. A parent snapshot does not contain
+its children. Changing the engine's scene seed leaves these streams alone.
