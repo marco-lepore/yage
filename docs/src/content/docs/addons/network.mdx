@@ -282,7 +282,9 @@ conditional updates or unique constraints to enforce game invariants.
 A player spends five tickets, spends the last ticket on a second draw, then
 retries the first draw. They should see the original five rewards and a
 balance of zero. Use `projectedCommand` in the server's handler table. The
-client still calls a regular `command`.
+client still calls a regular `command`. Type the handler table with
+`Handlers` or `SyncHandlers` so TypeScript knows the transaction type
+inside `execute` and `project`.
 
 ```ts
 import { command, defineApi, NetworkError } from "@yagejs-addons/network";
@@ -334,6 +336,21 @@ An invalid first response rolls back the spend and receipt. A failed
 projection on replay leaves the original receipt intact. Version your API
 when changing incompatible outcome formats. Switching between ordinary
 and projected commands with an existing key returns 409.
+
+### Inspect handler failures
+
+Pass an `ErrorBoundary` from `@yagejs/core` as `errorBoundary` to
+`createDispatcher`, `createSyncDispatcher` or `createHttpServer`. Its
+`getCallbackErrors()` records which operation threw or rejected, including
+failures in `execute` and `project`. The boundary reports errors to its
+logger. If you omit the option, the dispatcher uses a private boundary
+with logging disabled (`LogLevel.None`).
+
+The synchronous dispatcher throws and the asynchronous dispatcher rejects.
+The HTTP server returns a `NetworkError`'s public code and status for valid
+4xx and 5xx errors. For other exceptions it calls the optional `onError`
+handler and returns a generic 500 response. Keep diagnostic details on
+the server.
 
 ### Store durable data
 
