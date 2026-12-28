@@ -582,6 +582,7 @@ class DebugPlugin implements Plugin {
 | `engine:stopped`           | `undefined`                                             | First step of `engine.destroy()`                                                                        |
 | `screen:fullscreen`        | `{ active: boolean }`                                   | The game is presented fullscreen, or stops being (from `@yagejs/renderer`)                              |
 | `screen:orientation`       | `{ type: OrientationType }`                             | Screen orientation changes (from `@yagejs/renderer`)                                                    |
+| `screen:resize`            | `{ canvas, visible }`                                   | After fit changes the CSS size or the visible canvas in virtual pixels (from `@yagejs/renderer`)        |
 | `graphics:context`         | `{ lost: boolean }`                                     | The graphics context is lost, and again when it is back (from `@yagejs/renderer`)                       |
 | `host:active`              | `{ active: boolean }`                                   | The game goes to or returns from the background (from `Host` in `@yagejs/core`)                         |
 | `host:lifecycle`           | `{ lifecycle: HostLifecycle; previous: HostLifecycle }` | The app's activity, the page's visibility or the window's focus changes (from `Host` in `@yagejs/core`) |

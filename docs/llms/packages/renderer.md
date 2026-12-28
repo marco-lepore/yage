@@ -377,6 +377,16 @@ Full canvas extent expressed in **virtual-space pixels**. Unlike `visibleVirtual
 
 Anchor HUD to this rect (not `visibleVirtualRect`) when you want cards to live in the bars under `expand`. Iterate over it for backdrops that should fill the whole visible canvas.
 
+### `screen:resize`
+
+`RendererPlugin` emits `screen:resize` on the engine event bus after
+applying a fit that changes `canvasSize` or `visibleCanvasRect`. The
+read-only payload contains `canvas: { width, height }` in CSS pixels and
+`visible: { x, y, width, height }` in virtual pixels. Read both getters
+for the initial layout. Use `this.listenBus("screen:resize", handler)`
+in a component to follow later changes even while its scene is paused.
+This includes `setFit` and host resizes. A density change alone emits nothing.
+
 ### `extendedVirtualRects`
 
 Rectangles of the visible canvas that sit **outside** the declared virtual rect — the letterbox / expand "bars" expressed in virtual-space pixels. Complement of `virtualSize` inside `visibleCanvasRect`.
@@ -445,7 +455,7 @@ Rules that hold whichever host supplies the state:
 - Each event is emitted once per change, and before the promise of a request the game made resolves. A repeated page event, or one for another element's fullscreen, emits nothing.
 - The last call wins, which is what a player clicking a toggle several times expects. A request made while a request is pending shares that request's promise. One made while an exit is pending waits for the exit to settle and then moves in the direction of the latest call, and the reverse; every call made in the meantime shares that one run. A call a later one overrode resolves when the final transition settles, so exit, request, exit leaves the game out of fullscreen and all three promises resolve. When the pending transition already went where the latest call asked, the waiting calls share its result, a refusal included.
 - `requestFullscreen()` rejects with `RendererPlugin.requestFullscreen: this host cannot change to fullscreen (fullscreenSupport is "unsupported").` where the support says so, and with the host's own error when the host refuses (no user gesture, a denied permission). `lockOrientation()` rejects the same way through `RendererPlugin.lockOrientation: this host cannot lock the screen orientation (orientationLockSupport is "unsupported").`
-- No order is promised between `screen:orientation` and the canvas taking its new size. Layout code reads the fit getters each frame.
+- No order is promised between `screen:orientation` and the canvas taking its new size. Use `screen:resize` for the applied layout.
 - The eight members are available from the renderer's `onStart` to `engine.destroy()`. A plugin that reads one in its own `onStart` is registered after `RendererPlugin`. Outside that span each one fails with `RendererPlugin.<member>: the display is only available from the renderer's onStart to engine.destroy(). A plugin that reads it in its own onStart must be registered after RendererPlugin.`
 
 Emits on the engine `EventBus`:

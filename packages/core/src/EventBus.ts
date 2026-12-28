@@ -44,6 +44,17 @@ export interface EngineEvents {
   // orientation changes. `OrientationType` is the built-in DOM lib union.
   "screen:fullscreen": { active: boolean };
   "screen:orientation": { type: OrientationType };
+  // The fit has been applied. Canvas is in CSS pixels and visible is the
+  // whole canvas in virtual coordinates, including space outside the design.
+  "screen:resize": {
+    readonly canvas: { readonly width: number; readonly height: number };
+    readonly visible: {
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+    };
+  };
   // Graphics context events. Emitted by RendererPlugin when the graphics
   // context is lost and again when it is restored.
   "graphics:context": { lost: boolean };

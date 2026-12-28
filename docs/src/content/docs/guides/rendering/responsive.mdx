@@ -152,6 +152,41 @@ draw also shows the page. Paint the play area's background from your scene,
 for example a rectangle the size of the virtual resolution on a low
 `space: "screen"` layer.
 
+## Following a resize
+
+A paused scene still draws under a menu. If the player switches to
+fullscreen from that menu, `update()` stays paused. Listen for
+`screen:resize` to cover the new area immediately.
+
+Draw once at the current size. The event reports subsequent changes after
+the fit takes effect. Its `canvas` is the canvas size in CSS pixels and
+`visible` is the whole canvas in virtual coordinates, including the extra
+space under `expand`. A change to either triggers the event, whether it
+comes from the host resizing or from calling `setFit`.
+
+```typescript yage-context="scene-enter"
+import { Component, Transform } from "@yagejs/core";
+import { GraphicsComponent, RendererKey, type VirtualRect } from "@yagejs/renderer";
+
+class Haze extends Component {
+  onAdd() {
+    const sky = this.entity.add(new GraphicsComponent({ layer: "haze" }));
+    const paint = (r: VirtualRect) => {
+      sky.draw((g) => {
+        g.clear().rect(r.x, r.y, r.width, r.height).fill({ color: 0xcceeff, alpha: 0.1 });
+      });
+    };
+    paint(this.use(RendererKey).visibleCanvasRect);
+    this.listenBus("screen:resize", ({ visible }) => paint(visible));
+  }
+}
+
+// The scene declares { name: "haze", order: 10, space: "screen" }.
+const haze = this.spawn("haze");
+haze.add(new Transform());
+haze.add(new Haze());
+```
+
 ## HUD anchoring under `cover`
 
 In `letterbox` / `expand` / `stretch` the full virtual rectangle is always
@@ -473,8 +508,7 @@ while the game is fullscreen or installed. Safari has no orientation lock at
 all, where the value is `"unsupported"`.
 
 No order is promised between `screen:orientation` and the canvas taking its
-new size. Read the fit getters each frame rather than once inside the event
-handler.
+new size. Use `screen:resize` to follow the applied fit.
 
 ## Mobile readiness
 

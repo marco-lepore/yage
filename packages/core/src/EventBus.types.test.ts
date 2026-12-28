@@ -7,6 +7,15 @@ import type { EngineEvents } from "./EventBus.js";
 // called, and the runtime test below only asserts that.
 
 function assertTypes(): void {
+  expectTypeOf<EngineEvents["screen:resize"]>().toEqualTypeOf<{
+    readonly canvas: { readonly width: number; readonly height: number };
+    readonly visible: {
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+    };
+  }>();
   expectTypeOf<EngineEvents["graphics:context"]>().toEqualTypeOf<{
     lost: boolean;
   }>();

@@ -143,13 +143,18 @@ export class FitController {
       return;
     }
 
+    // A resize listener can replace the fit or tear down the renderer.
+    // Install the observer first so stop() can disconnect it in either case.
+    if (typeof ResizeObserver !== "undefined") this.observeHost(this.target);
     const { width, height } = this.measure(this.target);
     if (width > 0 && height > 0) {
       this.apply(width, height);
     }
+  }
 
-    if (typeof ResizeObserver === "undefined") return;
-    this.observer = new ResizeObserver((entries) => {
+  private observeHost(target: HTMLElement): void {
+    const observer = new ResizeObserver((entries) => {
+      if (observer !== this.observer) return;
       const entry = entries[0];
       if (!entry) return;
       // Read the host element's content box, not its border box. The canvas is
@@ -204,7 +209,8 @@ export class FitController {
 
       this.apply(w, h);
     });
-    this.observer.observe(this.target);
+    this.observer = observer;
+    observer.observe(target);
   }
 
   /**
