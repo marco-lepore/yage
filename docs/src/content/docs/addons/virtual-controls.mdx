@@ -229,6 +229,18 @@ The stick mirrors three ways at once:
 - `"follow"` — floating, plus the base gets dragged along when the finger
   travels past full deflection, so deflection holds while the hand drifts.
 
+Under `expand` fit, set `viewport: "visible-canvas"` to place controls
+in the extra space outside the design rectangle. The overlay reads the
+optional `RendererAdapter.visibleCanvasRect` each frame. Renderers without
+that property fall back to mapping both canvas corners. Keep the default for letterboxing so controls
+stay out of the masked bars.
+
+When a menu closes, a finger may already be resting over a stick. Call
+`controls.adoptStickTouch(pointer.id, pointer.generation)` with a touch
+from `input.getPointers()`. It returns true if the touch engages an idle
+stick. It skips touches claimed by the UI, button areas, stale generations
+and hidden controls. It cannot undo an action that already fired on press.
+
 Geometry must be finite. Radii and viewport width/height must be greater than
 zero. `deadZone` accepts `[0, 1)` and `threshold` accepts `(0, 1]`. Invalid
 configuration throws before a gesture can store it.

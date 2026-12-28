@@ -105,6 +105,10 @@ export interface RendererAdapter {
     readonly width: number;
     readonly height: number;
   };
+  /** Full canvas in virtual coordinates, including expansion or masked bars. */
+  readonly visibleCanvasRect?: NonNullable<
+    RendererAdapter["visibleVirtualRect"]
+  >;
 }
 
 /**

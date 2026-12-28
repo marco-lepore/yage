@@ -266,6 +266,18 @@ Destroying the host entity resets all mirrored input state but emits NO
 release events (entity events no-op mid-destroy) — don't rely on balanced
 engage/release pairs across a destroy.
 
+Under `expand` fit, set `viewport: "visible-canvas"` to place controls
+in the extra space outside the design rectangle. The overlay reads the
+optional `RendererAdapter.visibleCanvasRect` each frame. Renderers without
+that property fall back to mapping both canvas corners. Keep the default for letterboxing so controls
+stay out of the masked bars.
+
+When a menu closes, a finger may already be resting over a stick. Call
+`controls.adoptStickTouch(pointer.id, pointer.generation)` with a touch
+from `input.getPointers()`. It returns true if the touch engages an idle
+stick. It skips touches claimed by the UI, button areas, stale generations
+and hidden controls. It cannot undo an action that already fired on press.
+
 On a standalone `VirtualControlsModel`, use `pointerUp(id)` for a lift and
 `pointerUp(id, "cancel")` for an interruption. The model callbacks
 `onButtonRelease` and `onStickRelease` receive a `VirtualControlReleaseReason`

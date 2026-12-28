@@ -157,6 +157,22 @@ export class VirtualControlsModel {
         return true;
       }
     }
+    if (this.engageStick(id, x, y)) return true;
+    if (this.wantsEnterTracking) this.pendingEnter.set(id, "stray");
+    return false;
+  }
+
+  /** Engage an idle stick from a held touch, without pressing a button. */
+  adoptStick(id: number, x: number, y: number): boolean {
+    if (
+      this.owners.has(id) ||
+      this.buttons.some((b) => b.visible && b.hitTest(x, y))
+    )
+      return false;
+    return this.engageStick(id, x, y);
+  }
+
+  private engageStick(id: number, x: number, y: number): boolean {
     for (const s of this.sticks) {
       if (!s.active && s.hitTest(x, y)) {
         this.claim(id, s, x, y);
@@ -165,7 +181,6 @@ export class VirtualControlsModel {
         return true;
       }
     }
-    if (this.wantsEnterTracking) this.pendingEnter.set(id, "stray");
     return false;
   }
 

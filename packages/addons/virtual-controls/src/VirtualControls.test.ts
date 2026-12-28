@@ -767,3 +767,88 @@ describe("VirtualControls — events + teardown", () => {
     ]);
   });
 });
+
+describe("held touches and extra space", () => {
+  it("can resume a stick with the same unclaimed finger only", () => {
+    const { input, controls } = setup({ visible: false });
+    touchDown(input, 7, 150, 400);
+    const finger = input.getPointer(7);
+    assert(finger);
+    expect(controls.adoptStickTouch(7, finger.generation)).toBe(false);
+    controls.setVisible(true);
+    expect(controls.adoptStickTouch(7, finger.generation + 1)).toBe(false);
+    expect(controls.adoptStickTouch(7, finger.generation)).toBe(true);
+    expect(input.isPointerConsumed(7)).toBe(true);
+    expect(controls.stick()?.active).toBe(true);
+    expect(controls.adoptStickTouch(7, finger.generation)).toBe(false);
+    touchUp(input, 7, 150, 400);
+    expect(controls.stick()?.active).toBe(false);
+  });
+  it("leaves UI gestures alone and never presses an action button", () => {
+    const { input, controls } = setup({ visible: false });
+    touchDown(input, 9, 150, 400);
+    input.consumePointer(9);
+    const a = controls.button("a");
+    assert(a);
+    const { x, y } = a.layout.center;
+    touchDown(input, 10, x, y);
+    controls.setVisible(true);
+    for (const p of input.getPointers())
+      expect(controls.adoptStickTouch(p.id, p.generation)).toBe(false);
+    expect(input.isPressed("jump")).toBe(false);
+    expect(controls.stick()?.active).toBe(false);
+  });
+  it("uses the adapter's full canvas before falling back to corner conversion", () => {
+    const parts = createMockEntity("controls-host");
+    parts.context.register(InputManagerKey, new InputManager());
+    const rect = { x: -0.5, y: 0, width: 801, height: 600 };
+    parts.context.register(RendererAdapterKey, {
+      canvas: { clientWidth: 800, clientHeight: 600 } as HTMLCanvasElement,
+      visibleVirtualRect: VIEWPORT,
+      visibleCanvasRect: rect,
+      canvasToVirtual: () => {
+        throw new Error("unexpected conversion");
+      },
+    });
+    const controls = parts.entity.add(
+      new VirtualControls({
+        visible: true,
+        stick: {},
+        viewport: "visible-canvas",
+        presenter: null,
+      }),
+    );
+    expect(controls.model.viewport).toEqual(rect);
+    rect.width = 803;
+    expect(controls.model.viewport.width).toBe(801);
+    controls.update(0);
+    expect(controls.model.viewport.width).toBe(803);
+  });
+  it("follows the unclamped canvas corners after resize on request", () => {
+    const parts = createMockEntity("controls-host");
+    const canvas = { clientWidth: 1000, clientHeight: 600 };
+    parts.context.register(InputManagerKey, new InputManager());
+    parts.context.register(RendererAdapterKey, {
+      canvas: canvas as HTMLCanvasElement,
+      visibleVirtualRect: VIEWPORT,
+      canvasToVirtual: (x, y) => ({ x: x - 100, y }),
+    });
+    const controls = parts.entity.add(
+      new VirtualControls({
+        visible: true,
+        stick: {},
+        viewport: "visible-canvas",
+        presenter: null,
+      }),
+    );
+    expect(controls.model.viewport).toEqual({
+      x: -100,
+      y: 0,
+      width: 1000,
+      height: 600,
+    });
+    canvas.clientWidth = 1100;
+    controls.update(0);
+    expect(controls.model.viewport.width).toBe(1100);
+  });
+});
