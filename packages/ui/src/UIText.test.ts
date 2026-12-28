@@ -140,6 +140,10 @@ vi.mock("pixi.js", () => ({
   Container: mocks.MockContainer,
   Text: mocks.MockText,
   BitmapText: mocks.MockBitmapText,
+  CanvasTextMetrics: {
+    graphemeSegmenter: (s: string) =>
+      Array.from(new Intl.Segmenter().segment(s), ({ segment }) => segment),
+  },
 }));
 
 import Yoga, { Align, Direction, FlexDirection } from "yoga-layout";
@@ -991,6 +995,27 @@ describe("UIText fitting", () => {
       t.update({ truncate: undefined });
       layout(t);
       expect(renderedText(t)).toBe(source);
+      t.destroy();
+    },
+  );
+
+  it.each([
+    ["A🔥BC", 30, "A…"],
+    ["A👨‍👩‍👧‍👦BC", 60, "A…"],
+    ["Ae\u0301BC", 30, "A…"],
+    ["Ae\u0301BC", 40, "Ae\u0301…"],
+  ] as const)(
+    "keeps graphemes intact in %j at %i px",
+    (source, width, expected) => {
+      const t = new UIText({
+        children: source,
+        width,
+        height: 10,
+        fit,
+        truncate: "ellipsis",
+      });
+      layout(t);
+      expect(renderedText(t)).toBe(expected);
       t.destroy();
     },
   );

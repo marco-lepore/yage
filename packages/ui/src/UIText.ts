@@ -12,7 +12,7 @@ import type {
   TextStyle,
 } from "@yagejs/renderer";
 import { getUIDefaultTextStyle, sameTextProps } from "./text-defaults.js";
-import { BitmapText, Text } from "pixi.js";
+import { BitmapText, CanvasTextMetrics, Text } from "pixi.js";
 import type { Node as YogaNode } from "yoga-layout";
 import { MeasureMode } from "yoga-layout";
 import { Display } from "yoga-layout";
@@ -485,12 +485,23 @@ export class UIText extends UIElementBase {
     this.text.text = lineBreak < 0 ? line : line + suffix;
     if (this.text.width <= maxWidth) return;
 
+    // Only an overflowing non-ASCII label needs segmentation. Use Pixi's
+    // graphemes and build offsets once, keeping each probe a single slice.
+    let ends: number[] | undefined;
+    if (/[\u0080-\uffff]/.test(line)) {
+      ends = [0];
+      let offset = 0;
+      for (const glyph of CanvasTextMetrics.graphemeSegmenter(line)) {
+        offset += glyph.length;
+        ends.push(offset);
+      }
+    }
     let lo = 0;
-    let hi = line.length;
+    let hi = ends ? ends.length - 1 : line.length;
     let best = "";
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      const candidate = line.slice(0, mid) + suffix;
+      const candidate = line.slice(0, ends?.[mid] ?? mid) + suffix;
       this.text.text = candidate;
       if (this.text.width <= maxWidth) {
         best = candidate;
