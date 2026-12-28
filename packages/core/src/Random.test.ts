@@ -182,6 +182,8 @@ describe("game-owned random streams", () => {
         new RegExp("restoreRandomStream: .*" + field),
       );
     }
-    expect(() => createRandomService(NaN)).toThrow(/seed/);
+    expect(() => createRandomService(NaN)).toThrow(
+      "createRandomService: seed must be a finite number, got NaN.",
+    );
   });
 });

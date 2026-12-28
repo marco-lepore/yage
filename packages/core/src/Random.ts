@@ -54,6 +54,16 @@ export function normalizeSeed(seed: number): number {
   return seed >>> 0;
 }
 
+/** @internal Shared validation for standalone and scene streams. */
+export function normalizeFiniteSeed(context: string, seed: number): number {
+  if (!Number.isFinite(seed)) {
+    throw new Error(
+      `${context}: seed must be a finite number, got ${typeof seed === "number" ? seed : typeof seed}.`,
+    );
+  }
+  return normalizeSeed(seed);
+}
+
 /** Default seed for explicitly non-deterministic paths. */
 export function createDefaultRandomSeed(): number {
   return normalizeSeed(Date.now() ^ Math.floor(Math.random() * 1e9));
@@ -132,10 +142,7 @@ class Mulberry32Random implements InternalRandomService {
 export function createRandomService(
   seed = createDefaultRandomSeed(),
 ): RandomStream {
-  if (!Number.isFinite(seed)) {
-    throw new Error(`createRandomService: expected a finite seed.`);
-  }
-  return new Mulberry32Random(normalizeSeed(seed));
+  return new Mulberry32Random(normalizeFiniteSeed("createRandomService", seed));
 }
 
 /** Restore an independent generator without changing any existing stream. */
