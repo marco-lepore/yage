@@ -25,6 +25,7 @@ export type {
   GamepadAxisKey,
   PointerInfo,
   PointerPressInfo,
+  PointerReleaseInfo,
   PointerPressOptions,
   PointerPositionOptions,
   PointerType,
