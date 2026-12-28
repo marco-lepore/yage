@@ -176,6 +176,12 @@ describe("game-owned random streams", () => {
         /state/,
       );
     }
+    for (const field of ["version", "seed", "state"]) {
+      const bad = { ...valid, [field]: { toString: null } };
+      expect(() => restoreRandomStream(bad)).toThrow(
+        new RegExp("restoreRandomStream: .*" + field),
+      );
+    }
     expect(() => createRandomService(NaN)).toThrow(/seed/);
   });
 });

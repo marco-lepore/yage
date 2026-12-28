@@ -133,9 +133,7 @@ export function createRandomService(
   seed = createDefaultRandomSeed(),
 ): RandomStream {
   if (!Number.isFinite(seed)) {
-    throw new Error(
-      `createRandomService: expected a finite seed, got ${seed}.`,
-    );
+    throw new Error(`createRandomService: expected a finite seed.`);
   }
   return new Mulberry32Random(normalizeSeed(seed));
 }
@@ -143,16 +141,12 @@ export function createRandomService(
 /** Restore an independent generator without changing any existing stream. */
 export function restoreRandomStream(snapshot: RandomSnapshot): RandomStream {
   if (snapshot?.version !== 1) {
-    throw new Error(
-      `restoreRandomStream: unsupported version ${snapshot?.version}.`,
-    );
+    throw new Error(`restoreRandomStream: expected snapshot version 1.`);
   }
   const { seed, state } = snapshot;
   for (const [field, value] of Object.entries({ seed, state })) {
     if (!Number.isInteger(value) || value < 0 || value >= UINT32_MAX) {
-      throw new Error(
-        `restoreRandomStream: expected uint32 ${field}, got ${value}.`,
-      );
+      throw new Error(`restoreRandomStream: expected uint32 ${field}.`);
     }
   }
   return new Mulberry32Random(seed, state);
