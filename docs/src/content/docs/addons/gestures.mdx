@@ -19,9 +19,9 @@ It forwards the recognizer's results as entity events. The map can listen
 for `MapGesture` to select a marker on a tap or zoom on a pinch.
 
 ```ts
-import { Component, defineEvent } from "@yagejs/core";
-import { InputManagerKey } from "@yagejs/input";
-import { RendererKey } from "@yagejs/renderer";
+import { Component, defineEvent, Engine, Scene } from "@yagejs/core";
+import { InputManagerKey, InputPlugin } from "@yagejs/input";
+import { RendererKey, RendererPlugin } from "@yagejs/renderer";
 import { GestureRecognizer, type GestureEvent } from "@yagejs-addons/gestures";
 
 const MapGesture = defineEvent<GestureEvent>("game:map-gesture");
@@ -51,7 +51,7 @@ class MapInput extends Component {
       this.send(input.isPointerConsumed(p.id)
         ? this.gestures.cancel(p) : this.gestures.up(p));
     }));
-    this.addCleanup(input.onReset(() => this.send(this.gestures.cancel())));
+    this.addCleanup(input.onReset(() => this.interrupt()));
   }
 
   override update(dt: number): void {
@@ -59,11 +59,12 @@ class MapInput extends Component {
   }
 
   override onDisable(): void {
-    this.send(this.gestures.cancel());
+    this.interrupt();
   }
 
   interrupt(): void {
-    this.gestures.cancel();
+    // Cleanup must reach the map even when normal input is paused.
+    for (const event of this.gestures.cancel()) this.entity.emit(MapGesture, event);
   }
 
   private acceptsInput(): boolean {
@@ -74,19 +75,53 @@ class MapInput extends Component {
 
   private send(events: readonly GestureEvent[]): void {
     for (const event of events) {
-      if (this.scene.isPaused) {
-        this.interrupt();
-        break;
-      }
+      if (!this.acceptsInput()) break;
       this.entity.emit(MapGesture, event);
     }
   }
 }
+
+class MapScene extends Scene {
+  readonly name = "map";
+  private mapInput: MapInput | undefined;
+  zoom = 1;
+  previewZoom: number | undefined;
+
+  override onEnter(): void {
+    const map = this.spawn("map");
+    this.mapInput = map.add(new MapInput());
+    map.on(MapGesture, event => {
+      if (event.type === "pinchStart" || event.type === "pinch") {
+        this.previewZoom = this.zoom * event.scale;
+      } else if (event.type === "pinchEnd") {
+        this.zoom *= event.scale;
+        this.previewZoom = undefined;
+      } else if (event.type === "pinchCancel") {
+        this.previewZoom = undefined;
+      }
+    });
+  }
+
+  override onPause(): void {
+    this.mapInput?.interrupt();
+  }
+
+  override onExit(): void {
+    this.mapInput?.interrupt();
+    this.mapInput = undefined;
+  }
+}
+
+const engine = new Engine();
+engine.use(new RendererPlugin({ width: 800, height: 600, container: document.body }));
+engine.use(new InputPlugin());
+await engine.start();
+engine.scenes.push(new MapScene());
 ```
 
-Call `mapInput.interrupt()` in the owning scene's `onPause()` to drop a held
-finger even if the pointer never moves while paused. The listeners ignore
-input during the pause. Resume with a fresh press.
+Draw at `previewZoom ?? zoom`. Pausing or leaving the scene drops held
+contacts and closes the preview without committing a zoom. A fresh press
+starts a new gesture after resume.
 
 The example uses scene time for holds and swipes. To keep gestures active
 while gameplay is paused, run the map on a clock that continues to advance.

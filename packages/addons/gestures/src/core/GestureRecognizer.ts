@@ -11,17 +11,20 @@ export interface GestureRecognizerOptions {
   swipeSeconds?: number;
 }
 
-/** The fields used from an InputManager pointer event. */
-export interface GesturePointer {
+interface Identity {
   readonly id: number;
   readonly generation: number;
+}
+
+interface Contact extends Identity {
   readonly screenPos: Vec2Like;
+}
+
+/** The fields used from an InputManager pointer event. */
+export interface GesturePointer extends Contact {
   /** On button edges, 0 is the main button and -1 cancels a press. */
   readonly button?: number;
 }
-
-type Identity = Pick<GesturePointer, "id" | "generation">;
-type Contact = Omit<GesturePointer, "button">;
 
 export interface GestureSingleEvent extends Contact {
   readonly type:
