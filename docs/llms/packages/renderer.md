@@ -2092,7 +2092,7 @@ tree
 | `defineMask`                            | `<O>({ name, factory: (opts: O) => Mask }) => (opts: O) => MaskFactory` | Define a reusable named mask preset.                                                                                                                                                                                                   |
 | `attachMask`                            | low-level helper                                                        | `attachMask(target, factory, owner?)` returns a `MaskHandle`. Pass the owning `Component` as `owner` so a throw from the draw callback is attributed to it in `Inspector.getErrors().callbackErrors`.                                  |
 
-Mask coordinates are the masked object's own local space: world pixels on a world layer, where the mask scrolls with the camera, and virtual pixels on a screen layer, where it stays put.
+A sprite or graphics mask follows its visual across layer changes. Mask coordinates are the masked object's own local space: world pixels on a world layer, where the mask scrolls with the camera, and virtual pixels on a screen layer, where it stays put.
 
 ## Offscreen render targets
 

@@ -579,7 +579,9 @@ The returned `shock` is callable like any preset: `sprite.fx.addEffect(shock({ s
 
 ## Masks
 
-Masks are exclusive (one per container) and use a parallel API:
+A visual can have one mask at a time. Draw the mask in the visual's local
+coordinates. It follows a sprite or graphic when it moves, turns, flips or
+changes layers.
 
 ```ts yage-context="entity,scene-enter"
 import {

@@ -1,3 +1,4 @@
+import { Container as MaskSpace } from "pixi.js";
 import type { Component } from "@yagejs/core";
 import type { DisplayContainer as Container } from "../public-types.js";
 import type { MaskHandle } from "./MaskHandle.js";
@@ -58,6 +59,31 @@ export function createMask(
   let removed = false;
   let suspended = true;
 
+  // Sprite, Graphics and Text are Pixi leaves. Keep the factory's own
+  // position and scale (texture masks in particular) inside a sibling
+  // container that follows the leaf before Pixi updates world transforms.
+  const space =
+    mask.attachToTarget && target.allowChildren === false
+      ? new MaskSpace()
+      : undefined;
+  const sync = (): void => {
+    if (!space || target.destroyed) return;
+    target.updateLocalTransform();
+    space.setFromMatrix(target.localTransform);
+  };
+  const followParent = (): void => {
+    if (!space || !target.parent) return;
+    sync();
+    target.parent.addChild(space);
+  };
+  const detach = (): void => {
+    space?.removeFromParent();
+  };
+  if (space) {
+    space.eventMode = "none";
+    space.onRender = sync;
+  }
+
   const apply = (): void => {
     // Pixi retains the previous mask's options on this target.
     target.setMask({
@@ -68,7 +94,12 @@ export function createMask(
   };
   const put = (): void => {
     suspended = false;
-    if (mask.attachToTarget) target.addChild(mask.node);
+    if (space) {
+      space.addChild(mask.node);
+      target.on("added", followParent);
+      target.on("removed", detach);
+      followParent();
+    } else if (mask.attachToTarget) target.addChild(mask.node);
     apply();
   };
   // Pixi v8 quirk: `setMask({ mask: null, inverse: false })` only updates
@@ -79,7 +110,12 @@ export function createMask(
   // `MaskEffectManager.returnMaskEffect()` — which is what we want.
   const take = (): void => {
     suspended = true;
-    target.mask = null;
+    if (space) {
+      target.off("added", followParent);
+      target.off("removed", detach);
+      detach();
+    }
+    if (!target.destroyed) target.mask = null;
   };
   if (attached) put();
 
@@ -98,6 +134,7 @@ export function createMask(
         mask.node.removeFromParent();
         mask.node.destroy();
       }
+      space?.destroy();
     },
     setInverse(on: boolean): void {
       if (removed) return;
