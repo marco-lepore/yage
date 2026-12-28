@@ -748,7 +748,10 @@ export type ReactiveStore<L extends StoreLeaves> = L &
   Resettable & {
     readonly [STATE_KIND]: "store";
     /** By default an omitted leaf keeps its current value. */
-    hydrate(raw: EncodedStore<L>, options?: { resetMissing?: boolean }): void;
+    hydrate(
+      raw: Partial<EncodedStore<L>>,
+      options?: { resetMissing?: boolean },
+    ): void;
   };
 
 const RESERVED: ReadonlySet<string> = new Set([
@@ -899,7 +902,7 @@ export function createStore<L extends StoreLeaves>(
   };
 
   const hydrate = (
-    raw: EncodedStore<L>,
+    raw: Partial<EncodedStore<L>>,
     options?: { resetMissing?: boolean },
   ): void => {
     if (raw == null || typeof raw !== "object" || Array.isArray(raw)) {

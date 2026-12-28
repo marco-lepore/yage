@@ -1083,3 +1083,52 @@ describe("createStore (compound)", () => {
     });
   });
 });
+
+describe("compound store replacement", () => {
+  it("types partial updates and resets all missing leaf kinds in one transaction", () => {
+    const make = () =>
+      createStore((s) => ({
+        value: s.value({ default: "plain" }),
+        counter: s.counter({ default: 2 }),
+        record: s.record({ default: { a: 1 } }),
+        map: s.map<string, number>({ default: [["a", 1]] }),
+        set: s.set<string>({ default: ["a"] }),
+        list: s.list<string>({ default: ["first"], keyBy: (x) => x }),
+        score: s.counter(),
+      }));
+    const store = make();
+    store.value.set("live");
+    store.counter.set(3);
+    store.record.set({ a: 5 });
+    store.map.clear();
+    store.set.clear();
+    store.list.add("next");
+    store.hydrate({ score: 9 });
+    expect(store.value.get()).toBe("live");
+    const defaults = make();
+    defaults.score.set(42);
+    const observed: unknown[] = [];
+    store.subscribe(() => observed.push(store.serialize()));
+    store.hydrate({ score: 42 }, { resetMissing: true });
+    expect(observed.length).toBeGreaterThan(0);
+    for (const snapshot of observed)
+      expect(snapshot).toEqual(defaults.serialize());
+    expect(store.list.getByKey("next")).toBeUndefined();
+  });
+  it("keeps all values when a default factory fails", () => {
+    let valid = true;
+    const store = createStore((s) => ({
+      n: s.counter(),
+      late: s.counter({ default: () => (valid ? 1 : NaN) }),
+    }));
+    store.n.set(4);
+    const changed = vi.fn();
+    store.subscribe(changed);
+    valid = false;
+    expect(() => store.hydrate({ n: 5 }, { resetMissing: true })).toThrow(
+      /finite/,
+    );
+    expect(store.n.value()).toBe(4);
+    expect(changed).not.toHaveBeenCalled();
+  });
+});
