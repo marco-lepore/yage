@@ -907,17 +907,24 @@ describe("UIText fitting", () => {
     // Deterministic single-line measurements. The renderer tests cover
     // actual reflow, here we exercise the Yoga constraints and invalidation.
     measure.mockImplementation((text, options) => {
-      const capacity = Math.floor(
-        Math.min(options.maxWidth / text.length, options.maxHeight ?? Infinity),
-      );
+      const lines = text.split(/\r\n?|\n/);
+      const capacity =
+        lines.length > (options.maxLines ?? Infinity)
+          ? 0
+          : Math.floor(
+              Math.min(
+                options.maxWidth / text.length,
+                options.maxHeight ?? Infinity,
+              ),
+            );
       const fontSize = Math.max(
         options.minFontSize,
         Math.min(capacity, options.maxFontSize),
       );
       return {
         width: text.length * fontSize,
-        height: fontSize,
-        lineCount: 1,
+        height: fontSize * lines.length,
+        lineCount: lines.length,
         style: {
           ...options.style,
           fontSize,
@@ -962,6 +969,31 @@ describe("UIText fitting", () => {
     ).toBe(18);
     t.destroy();
   });
+
+  it.each([
+    ["A\nB", "ellipsis", "A…"],
+    ["A\r\nB", "clip", "A"],
+    ["\nB", "ellipsis", "…"],
+    ["1234567890\nB", "ellipsis", "123456789…"],
+  ] as const)(
+    "truncates %j to one line with %s",
+    (source, truncate, expected) => {
+      const t = new UIText({
+        children: source,
+        width: 100,
+        height: 10,
+        fit,
+        truncate,
+      });
+      layout(t);
+      expect(t.fitResult?.overflow).toBe(true);
+      expect(renderedText(t)).toBe(expected);
+      t.update({ truncate: undefined });
+      layout(t);
+      expect(renderedText(t)).toBe(source);
+      t.destroy();
+    },
+  );
 
   it("refits from the full source after truncation, text edits and font load", () => {
     const t = new UIText({

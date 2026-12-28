@@ -456,18 +456,23 @@ export class UIText extends UIElementBase {
 
   /**
    * Truncate `_source` to the longest prefix whose width + `suffix` fits
-   * within `maxWidth`, then write the result into `text.text`. A non-finite
-   * width means the text is unconstrained, so it renders whole, as it does
-   * when it already fits. Uses a binary search since each width measurement
-   * traverses the Pixi text pipeline.
+   * within `maxWidth`, then write the result into `text.text`. Truncation
+   * always draws one line, even with unlimited width. Use a binary search
+   * since each width measurement traverses the Pixi text pipeline.
    *
    * `"ellipsis"` mode passes `"…"` as the suffix; `"clip"` mode passes the
    * empty string and so simply cuts at the character boundary — the text
    * stays bounded by its yoga slot rather than relying on a parent mask.
    */
   private applyTruncate(maxWidth: number, suffix: string): void {
+    // Disabling word wrap still honors explicit line breaks. The width
+    // of a multiline block is only its widest line, so a width-only test
+    // would leave later lines in the single-line slot.
+    const lineBreak = this._source.search(/[\r\n\u2028\u2029]/);
+    const line =
+      lineBreak < 0 ? this._source : this._source.slice(0, lineBreak);
     if (!Number.isFinite(maxWidth)) {
-      this.text.text = this._source;
+      this.text.text = lineBreak < 0 ? line : line + suffix;
       return;
     }
     // A slot with no room gets what the search settles on when not even one
@@ -477,15 +482,15 @@ export class UIText extends UIElementBase {
       return;
     }
 
-    this.text.text = this._source;
+    this.text.text = lineBreak < 0 ? line : line + suffix;
     if (this.text.width <= maxWidth) return;
 
     let lo = 0;
-    let hi = this._source.length;
+    let hi = line.length;
     let best = "";
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      const candidate = this._source.slice(0, mid) + suffix;
+      const candidate = line.slice(0, mid) + suffix;
       this.text.text = candidate;
       if (this.text.width <= maxWidth) {
         best = candidate;

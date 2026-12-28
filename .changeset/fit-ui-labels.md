@@ -1,4 +1,5 @@
 ---
+"@yagejs/renderer": minor
 "@yagejs/ui": minor
 "@yagejs/ui-react": minor
 ---
