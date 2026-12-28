@@ -983,6 +983,25 @@ rng.shuffle(array); // shuffle in place, returns the same array
 rng.getSeed(); // current seed
 ```
 
+For a stream you own, `createRandomService(seed?)` returns a `RandomStream`.
+Supply a finite seed (normalized to uint32) or omit it for a fresh seed.
+`snapshot()` returns a JSON-safe `RandomSnapshot` with version 1, seed and
+current state. `restoreRandomStream(snapshot)` rejects unknown versions
+and values outside the unsigned 32-bit integer range. Each `fork(name)`
+starts a new stream from the original seed and a non-empty name. It never
+advances the parent. Save each active child separately.
+
+```ts
+import { createRandomService, restoreRandomStream } from "@yagejs/core";
+
+const run = createRandomService(913);
+const roads = run.fork("roads");
+roads.int(1, 6);
+const saved = roads.snapshot();
+const resumed = restoreRandomStream(saved);
+const next = resumed.int(1, 6); // same as the next roads.int(1, 6)
+```
+
 `engine.sceneRandom` is the engine's `SceneRandomSource` (DI:
 `SceneRandomSourceKey`). It creates each scene's RNG and owns the seed:
 
