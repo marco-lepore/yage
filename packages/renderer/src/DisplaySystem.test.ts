@@ -605,8 +605,6 @@ describe("DisplaySystem", () => {
     const { scene, tree } = setup();
     tree.ensureLayer({ name: "world", order: 0 });
 
-    // Two cameras, both targeting "world". Lower priority is processed
-    // first, higher priority writes last and wins.
     const camLow = spawnEntityInScene(scene, "cam-low");
     camLow.add(
       new CameraComponent({
@@ -634,6 +632,39 @@ describe("DisplaySystem", () => {
     // camHigh wins: position.x = 800/2 - 300*2*1 = -200, scale = 2
     expect(world.scale.x).toBe(2);
     expect(world.position.x).toBe(-200);
+  });
+
+  it("writes only the winning pose to a stationary layer", () => {
+    const { scene, tree } = setup();
+    const layer = tree.defaultLayer.container;
+    const winner = scene.spawn("foreground");
+    winner.add(
+      new CameraComponent({
+        priority: 10,
+        position: new Vec2(100, 50),
+        zoom: 2,
+        autoBind: false,
+        bindings: [
+          { layer: "default" },
+          { layer: "default", translateRatio: 0.5 },
+        ],
+      }),
+    );
+    scene.spawn("background").add(new CameraComponent({ zoom: 3 }));
+    system.update();
+
+    // An intermediate pose dirties every descendant even if the final
+    // camera transform is the same as the previous frame's.
+    const position = vi.spyOn(layer.position, "set");
+    const scale = vi.spyOn(layer.scale, "set");
+    system.update();
+    expect(position.mock.calls).toEqual([[300, 250]]);
+    expect(scale).toHaveBeenCalledTimes(1);
+    expect(layer.scale.x).toBe(2);
+
+    winner.destroy();
+    system.update();
+    expect(layer.scale.x).toBe(3);
   });
 
   it("among equal priorities, the newest camera entity wins, even after a reactivation", () => {

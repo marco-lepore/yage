@@ -64,7 +64,10 @@ export interface CameraEntityParams {
    * names, and nothing else.
    */
   autoBind?: boolean;
-  /** Camera priority (lower = processed first). Default: 0. */
+  /**
+   * Higher priority wins on a shared layer. Ties go to the most recently
+   * created camera entity. Defaults to 0.
+   */
   priority?: number;
   /** Camera name (for multi-camera lookup). */
   name?: string;

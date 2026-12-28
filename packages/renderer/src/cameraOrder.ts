@@ -1,21 +1,18 @@
 import type { CameraComponent } from "./CameraComponent.js";
 
 /**
- * The order cameras of one scene are applied in: ascending `priority`, then
- * ascending entity id (creation order) among equal priorities. Where cameras
- * bind the same layer, the later one wins, so the last camera in this order
- * is the scene's primary camera.
+ * A positive result means `a` takes precedence over `b` in the same scene.
+ * Higher `priority` wins. Ties go to the most recently created camera
+ * entity (highest entity id).
  */
 export function compareCameras(a: CameraComponent, b: CameraComponent): number {
   return a.priority - b.priority || a.entity.id - b.entity.id;
 }
 
 /**
- * A scene's primary camera among `cameras`: the effectively enabled camera
- * with the highest `priority`, and among equal priorities the one whose
- * entity was created last (the highest entity id). `null` when none is
- * enabled. The renderer applies cameras, lighting reads its camera and input
- * converts pointer positions by this one rule.
+ * The effectively enabled camera with the highest `priority` in the scene,
+ * or `null` if none is enabled. Ties go to the most recently created camera
+ * entity. Lighting, pointer input and per-layer rendering share this rule.
  */
 export function primaryCamera(
   cameras: Iterable<CameraComponent>,
