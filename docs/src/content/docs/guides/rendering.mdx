@@ -160,6 +160,33 @@ An overlay shown on `{ lost: true }` stays up, which is the signal to offer a
 reload. The engine keeps running its loop and its scenes meanwhile; pause them
 yourself if that suits the game.
 
+## Estimating texture memory
+
+With an Inspector installed, take a snapshot after a scene has drawn. Leave
+and revisit the scene, then take another snapshot. Compare the source IDs,
+owners and labels to see which textures stayed around.
+
+```ts yage-context="inspector"
+import type { GraphicsDiagnostics } from "@yagejs/renderer";
+
+const graphics = inspector.getExtension<GraphicsDiagnostics>("graphics");
+const budget = graphics?.textureBudget();
+if (budget) {
+  console.log(budget.estimatedBytes, budget.unknownSourceCount);
+  console.table(budget.sources);
+}
+```
+
+Each snapshot counts backend-managed texture sources and live render targets
+once, even if a spritesheet uses hundreds of frames. A scene bake or layer
+target names its owner. Other render targets belong to `"game"`. A source
+with no known owner has `owner: null`.
+
+The estimate uses the base level's backing pixels and format. Mipmaps, extra
+samples and driver overhead are outside the estimate. A format without an
+estimate contributes to `unknownSourceCount` and has `estimatedBytes: null`.
+The snapshot keeps no texture references.
+
 ## Where to go next
 
 - **[Responsive Canvas](/guides/rendering/responsive/)** — fit modes (`letterbox`, `expand`, `cover`, `stretch`), drawing into the bars, DOM-overlay positioning, HUD anchoring under `cover`.

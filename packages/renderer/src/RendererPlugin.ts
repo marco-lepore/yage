@@ -91,7 +91,10 @@ import type {
 } from "./RenderTarget.js";
 import { readGraphicsCapabilities } from "./GraphicsCapabilities.js";
 import type { GraphicsCapabilities } from "./GraphicsCapabilities.js";
-import type { GraphicsDiagnostics } from "./GraphicsDiagnostics.js";
+import {
+  readTextureBudget,
+  type GraphicsDiagnostics,
+} from "./GraphicsDiagnostics.js";
 import { RendererKey } from "./types.js";
 import type {
   RendererBackend,
@@ -663,6 +666,17 @@ export class RendererPlugin implements Plugin, RendererAdapter {
       const diagnostics: GraphicsDiagnostics = {
         capabilities: () => this.capabilities,
         contextLost: () => this.contextLost,
+        textureBudget: () => {
+          this.assertContextKnown("textureBudget");
+          const textures = this._app.renderer.texture;
+          return readTextureBudget(
+            textures && "managedTextures" in textures
+              ? textures.managedTextures
+              : [],
+            this._renderTargets,
+            this._provider._ownedTextures(),
+          );
+        },
       };
       inspector.addExtension("graphics", diagnostics);
       this._inspector = inspector;

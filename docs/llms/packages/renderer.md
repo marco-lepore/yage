@@ -223,13 +223,14 @@ A restore that never comes means `{ lost: false }` never arrives. A game that sh
 
 ### Diagnostics
 
-With an Inspector installed, `RendererPlugin` registers the `"graphics"` extension:
+With an Inspector installed, `RendererPlugin` registers the `"graphics"` extension. Call `textureBudget()` on demand to compare memory estimates across scene changes. The returned `TextureBudget` includes each live render target and backend-managed texture source once, even when many atlas frames share it. Each entry gives its source ID, label, owner (scene, layer, `"game"` or `null` for unattributed uploads), backing pixel dimensions, format and estimated bytes. The total counts known base levels only. It excludes mipmaps, extra samples, driver overhead and unrecognized formats. Check `unknownSourceCount` for sources without an estimate.
 
 ```ts yage-context="inspector"
 import type { GraphicsDiagnostics } from "@yagejs/renderer";
 
 const graphics = inspector.getExtension<GraphicsDiagnostics>("graphics");
 graphics?.capabilities(); // the same object renderer.capabilities returns
+graphics?.textureBudget();
 graphics?.contextLost();
 ```
 

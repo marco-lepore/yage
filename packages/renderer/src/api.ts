@@ -21,7 +21,11 @@ export type {
   GraphicsCapabilities,
   GraphicsFormatSupport,
 } from "./GraphicsCapabilities.js";
-export type { GraphicsDiagnostics } from "./GraphicsDiagnostics.js";
+export type {
+  GraphicsDiagnostics,
+  TextureBudget,
+  TextureBudgetEntry,
+} from "./GraphicsDiagnostics.js";
 
 export { SpriteLightingKey } from "./materials/SpriteLighting.js";
 export type {
