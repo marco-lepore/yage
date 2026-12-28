@@ -1,3 +1,4 @@
+import { ErrorBoundary, Logger } from "@yagejs/core";
 import { expect, test, vi } from "vitest";
 import { z } from "zod";
 import { command, defineApi, NetworkError, query } from "../index.js";
@@ -164,4 +165,97 @@ test("rejects incompatible stores and receipt formats before revealing a private
       },
     }),
   ).toThrow("Invalid handler");
+});
+
+test("queued commands and projections use the claimed input even if it is later mutated", async () => {
+  const count = {
+    parse(value: unknown) {
+      if (
+        value &&
+        typeof value === "object" &&
+        "count" in value &&
+        typeof value.count === "number"
+      )
+        return value as { count: number };
+      throw new Error("invalid count");
+    },
+  };
+  const op = command(count, z.int());
+  const shop = defineApi("shop", { buy: op, draw: op });
+  const dispatch = createDispatcher(shop, {
+    store: createMemoryStore({}),
+    handlers: {
+      buy: (_ctx, input) => input.count,
+      draw: projectedCommand({
+        outcome: z.int(),
+        execute(_ctx, input) {
+          const saved = input.count;
+          input.count = 0;
+          return saved;
+        },
+        project(_ctx, saved, input) {
+          expect(input.count).toBe(saved);
+          return saved;
+        },
+      }),
+    },
+  });
+  for (const operation of ["buy", "draw"]) {
+    const input = { count: 1 };
+    const args = { operation, playerId: "alice", requestId: operation, input };
+    const queued = dispatch(args);
+    input.count = 5;
+    expect(await queued).toBe(1);
+    expect(await dispatch({ ...args, input: { count: 1 } })).toBe(1);
+  }
+});
+
+test("attributes synchronous throws and awaited rejections once and propagates the original error", async () => {
+  const output = vi.fn();
+  const errorBoundary = new ErrorBoundary(new Logger({ output }));
+  const failedQuery = new Error("read");
+  const failedCommand = new Error("spend");
+  const failedExecution = new Error("grant");
+  const failedProjection = new Error("view");
+  const shop = defineApi("shop", { ...api.operations, buy: draw });
+  const dispatch = createDispatcher(shop, {
+    store: createMemoryStore({ tickets: 6 }),
+    errorBoundary,
+    handlers: {
+      async tickets() {
+        throw failedQuery;
+      },
+      buy() {
+        throw failedCommand;
+      },
+      draw: projectedCommand({
+        outcome,
+        async execute({ db }, count) {
+          db.tickets -= count;
+          if (count === 1) throw failedExecution;
+          return { reward: 1, privateSeed: 5 };
+        },
+        async project() {
+          throw failedProjection;
+        },
+      }),
+    } satisfies Handlers<typeof shop.operations, Wallet>,
+  });
+  await expect(
+    dispatch({ ...request, operation: "tickets", input: null }),
+  ).rejects.toBe(failedQuery);
+  await expect(dispatch({ ...request, operation: "buy" })).rejects.toBe(
+    failedCommand,
+  );
+  await expect(dispatch({ ...request, input: 1 })).rejects.toBe(
+    failedExecution,
+  );
+  await expect(dispatch(request)).rejects.toBe(failedProjection);
+  expect(errorBoundary.getCallbackErrors()).toEqual([
+    { kind: "Network tickets", error: "read" },
+    { kind: "Network buy", error: "spend" },
+    { kind: "Network draw", error: "grant" },
+    { kind: "Network draw project", error: "view" },
+  ]);
+  expect(output).toHaveBeenCalledTimes(4);
 });

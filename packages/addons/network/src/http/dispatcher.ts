@@ -6,7 +6,7 @@ import {
   type Operation,
   type Operations,
 } from "../index.js";
-import { invoke } from "../invoke.js";
+import { invoke, invokeAsync } from "../invoke.js";
 import { encode, requestKey } from "./common.js";
 import type { Store, SyncStore, TransactionStore } from "./store.js";
 
@@ -104,8 +104,10 @@ function synchronous<T>(value: T): T {
     value != null &&
     typeof (value as { then?: unknown }).then === "function"
   ) {
-    // Observe native rejections without starting a lazy query by calling its then().
-    if (value instanceof Promise) void value.catch(() => {});
+    // Some lazy queries subclass Promise and start I/O on .then() or .catch().
+    // Observe rejections directly through the native method without starting them.
+    if (value instanceof Promise)
+      void Promise.prototype.then.call(value, undefined, () => {});
     throw new TypeError("Expected synchronous network callback");
   }
   return value;
@@ -121,7 +123,8 @@ function dispatcher<Tx, Result>(
     store: TransactionStore<Tx, Result>;
     handlers: Record<string, unknown>;
   },
-  run: (work: () => unknown, finish: (value: unknown) => string) => Result,
+  call: (boundary: ErrorBoundary, name: string, work: () => unknown) => unknown,
+  finish: (value: unknown, serialize: (value: unknown) => string) => Result,
 ) {
   const { store, now = Date.now } = options;
   const handlers = { ...options.handlers };
@@ -167,14 +170,14 @@ function dispatcher<Tx, Result>(
       return { db, playerId, now: time };
     };
     const reply = (value: unknown) => serialize(def.output, value);
-    const execute = (db: Tx) =>
-      invoke(boundary, operation, () =>
-        typeof handler === "function"
-          ? handler(context(db), parsed)
-          : handler.execute(context(db), structuredClone(parsed)),
+    if (def.kind === "query" && typeof handler === "function") {
+      return store.read((db) =>
+        finish(
+          call(boundary, operation, () => handler(context(db), parsed)),
+          reply,
+        ),
       );
-    if (def.kind === "query")
-      return store.read((db) => run(() => execute(db), reply));
+    }
 
     // A changed receipt format must never expose an outcome as a saved reply.
     const action = {
@@ -187,37 +190,40 @@ function dispatcher<Tx, Result>(
           : [operation, parsed, "projected"],
       ),
     };
+    // A caller can reuse its input while the store queues the command. Give
+    // each callback a fresh copy of the exact arguments used for the claim.
+    const args = (): unknown => JSON.parse(action.payload)[1];
     if (typeof handler === "function")
-      return store.once(action, (db) => run(() => execute(db), reply));
+      return store.once(action, (db) =>
+        finish(
+          call(boundary, operation, () => handler(context(db), args())),
+          reply,
+        ),
+      );
 
     if (!store.onceProjected) throw new Error("Missing onceProjected");
     const save = (db: Tx) =>
-      run(
-        () => execute(db),
+      finish(
+        call(boundary, operation, () => handler.execute(context(db), args())),
         (value) => serialize(handler.outcome, value),
       );
     let response: string | undefined;
     const project = (db: Tx, saved: string) =>
-      run(
-        () =>
-          invoke(boundary, operation + " project", () =>
-            handler.project(context(db), saved, parsed),
-          ),
+      finish(
+        call(boundary, operation + " project", () =>
+          handler.project(context(db), saved, args()),
+        ),
         (value) => {
           response = reply(value);
           return response;
         },
       );
     // A custom store might accidentally return the private outcome.
-    const result = store.onceProjected(action, save, project);
-    return run(
-      () => result,
-      (json) => {
-        if (response === undefined || json !== response)
-          throw new Error("Expected the projected reply from onceProjected");
-        return response;
-      },
-    );
+    return finish(store.onceProjected(action, save, project), (json) => {
+      if (response === undefined || json !== response)
+        throw new Error("Expected the projected reply from onceProjected");
+      return response;
+    });
   };
 }
 
@@ -229,7 +235,8 @@ export function createDispatcher<A extends Operations, Tx>(
   const dispatch = dispatcher<Tx, Promise<string>>(
     api,
     options,
-    async (work, finish) => finish(await work()),
+    invokeAsync,
+    async (value, encode) => encode(await value),
   );
   return async (request: Dispatch): Promise<unknown> =>
     JSON.parse(await dispatch(request));
@@ -240,8 +247,11 @@ export function createSyncDispatcher<A extends Operations, Tx>(
   api: Api<A>,
   options: SyncDispatcherOptions<A, Tx>,
 ) {
-  const dispatch = dispatcher<Tx, string>(api, options, (work, finish) =>
-    finish(synchronous(work())),
+  const dispatch = dispatcher<Tx, string>(
+    api,
+    options,
+    invoke,
+    (value, encode) => encode(synchronous(value)),
   );
   return (request: Dispatch): unknown =>
     JSON.parse(synchronous(dispatch(request)));

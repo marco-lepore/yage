@@ -1,13 +1,43 @@
 import postgres from "postgres";
-import { test, expect } from "vitest";
+import { test, expect, vi } from "vitest";
 import { z } from "zod";
 import { command, defineApi } from "./index.js";
 import {
   createDispatcher,
+  createSyncDispatcher,
   projectedCommand,
   type Handlers,
 } from "./http/server.js";
 import { createPostgresStore, networkReceiptTable } from "./postgres.js";
+
+test("rejecting a lazy PostgreSQL query in a sync handler does not start it", async () => {
+  const sql = postgres({ max: 1 });
+  try {
+    const lazy = sql`SELECT 1`;
+    const then = vi.spyOn(lazy, "then");
+    const caught = vi.spyOn(lazy, "catch");
+    const api = defineApi("test", { draw: command(z.int(), z.unknown()) });
+    const dispatch = createSyncDispatcher(api, {
+      store: { read: (run) => run(null), once: (_, run) => run(null) },
+      handlers: {
+        // @ts-expect-error Even a permissive codec cannot admit a lazy query.
+        draw: () => lazy,
+      },
+    });
+    expect(() =>
+      dispatch({
+        operation: "draw",
+        playerId: "alice",
+        input: 1,
+        requestId: "req",
+      }),
+    ).toThrow("synchronous");
+    expect(then).not.toHaveBeenCalled();
+    expect(caught).not.toHaveBeenCalled();
+  } finally {
+    await sql.end();
+  }
+});
 
 // Opt in on a disposable database. Use normal PGUSER, PGPORT, PGDATABASE, etc.
 const host = process.env.YAGE_TEST_PGHOST;
