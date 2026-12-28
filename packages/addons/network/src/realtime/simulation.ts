@@ -68,7 +68,7 @@ class MatchScene extends Scene {
     this.spawn(Match, this.component, { key: "match" });
   }
 }
-class InputSystem extends System {
+class RoomInputSystem extends System {
   readonly phase = Phase.FixedUpdate;
   readonly priority = -100;
   constructor(private readonly latch: () => void) {
@@ -123,7 +123,7 @@ export async function createSimulation<I, V>(
     );
     const scene = game instanceof Scene ? game : new MatchScene(game);
     scheduler.add(
-      new InputSystem(() => {
+      new RoomInputSystem(() => {
         if (!engine.scenes.activeScenes.includes(scene)) return;
         for (const [id, p] of players) {
           if (connected.get(id) === p) continue;

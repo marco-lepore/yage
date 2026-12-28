@@ -104,7 +104,7 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src/",
+    "lint": "eslint src/ examples/",
     "test": "vitest run",
     "clean": "rm -rf dist"
   },

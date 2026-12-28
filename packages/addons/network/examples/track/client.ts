@@ -3,7 +3,7 @@ import {
   createPrediction,
   joinRoom,
   type FixedConnection,
-} from "../../realtime/client.js";
+} from "../../src/realtime/client.js";
 import {
   type Drive,
   hz,

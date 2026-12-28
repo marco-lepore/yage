@@ -19,12 +19,12 @@ npm install @yagejs-addons/network @yagejs/core
 | `/realtime/server`                    | Node 22+ host or room type                                    | `@colyseus/core@0.18` and `@colyseus/ws-transport@0.18` |
 
 See the [guide](https://yage.dev/addons/network/) for server and client code.
-The [track example](https://github.com/marco-lepore/yage/tree/main/packages/addons/network/src/examples/track)
+The [track example](https://github.com/marco-lepore/yage/tree/main/packages/addons/network/examples/track)
 shares a motor between two YAGE scenes. Run its tests from the YAGE checkout
 after building `@yagejs/core`.
 
 ```sh
-npm test -w @yagejs-addons/network -- src/examples/track
+npm test -w @yagejs-addons/network -- examples/track
 ```
 
 Run the full addon suite with `npm test -w @yagejs-addons/network`. Set

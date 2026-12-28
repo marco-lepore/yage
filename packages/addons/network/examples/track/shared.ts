@@ -1,5 +1,5 @@
 import { Component, Entity } from "@yagejs/core";
-import { defineRoom } from "../../index.js";
+import { defineRoom } from "../../src/index.js";
 import { z } from "zod";
 
 export const hz = 60;

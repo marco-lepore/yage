@@ -1,6 +1,6 @@
 import { Component, Entity, Scene } from "@yagejs/core";
-import type { Authenticate } from "../../index.js";
-import { createRoomServer, type Player } from "../../realtime/server.js";
+import type { Authenticate } from "../../src/index.js";
+import { createRoomServer, type Player } from "../../src/realtime/server.js";
 import {
   type Drive,
   hz,

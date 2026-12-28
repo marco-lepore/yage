@@ -1,7 +1,11 @@
 import { Engine, Transform } from "@yagejs/core";
 import { assert, expect, test, vi } from "vitest";
-import { createSimulation, createRoomLink, type Step } from "../../realtime.js";
-import { joinRoom } from "../../realtime/client.js";
+import {
+  createSimulation,
+  createRoomLink,
+  type Step,
+} from "../../src/realtime.js";
+import { joinRoom } from "../../src/realtime/client.js";
 import { ClientTrack, connectTrack, RemotePose } from "./client.js";
 import { ServerTrack, trackServer } from "./server.js";
 import { type Drive, hz, track } from "./shared.js";
