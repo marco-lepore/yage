@@ -105,6 +105,10 @@ export class CompositeTextPresenter implements TextPresenter {
     return this.active?.advancePage?.() ?? false;
   }
 
+  showFullPrompt(): void {
+    this.active?.showFullPrompt?.();
+  }
+
   completeReveal(): void {
     this.active?.completeReveal();
   }

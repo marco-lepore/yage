@@ -17,7 +17,6 @@ import {
 } from "./DialogueTextView.js";
 
 export class BoxTextView extends DialogueTextView {
-  private paging = false;
   private readonly paginate: boolean;
   private unsubscribeLayout: (() => void) | undefined;
   constructor(
@@ -42,9 +41,8 @@ export class BoxTextView extends DialogueTextView {
   }
 
   override present(line: PresentedLine, context?: "choice"): void {
-    this.paging = this.paginate && context !== "choice";
     this.fitRegion();
-    super.present(line);
+    super.present(line, context);
   }
 
   override replaceVisible(line: PresentedLine): void {
@@ -57,7 +55,7 @@ export class BoxTextView extends DialogueTextView {
    *  follow the region's top-left so a moved/grown frame carries the text. */
   private fitRegion(): void {
     const region = this.layout.textRegion();
-    this.setBox(0, 0, region.width, this.paging ? region.height : undefined);
+    this.setBox(0, 0, region.width, this.paginate ? region.height : undefined);
     this.setOrigin(() => {
       const r = this.layout.textRegion();
       return { x: r.x, y: r.y };

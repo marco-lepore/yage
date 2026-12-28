@@ -127,6 +127,7 @@ export class DialogueTextView implements TextPresenter {
   private pageHeight: number | undefined;
   private pages: TextPage[] = [];
   private pageIndex = 0;
+  private choicePrompt = false;
   /** Top-left the split container sits at (box origin). */
   private layoutOriginX = 0;
   private layoutOriginY = 0;
@@ -222,8 +223,8 @@ export class DialogueTextView implements TextPresenter {
   }
 
   /** TextChannel entry point: render + reveal a fully-resolved line. */
-  present(line: PresentedLine): void {
-    this.show(line.text, line.speed);
+  present(line: PresentedLine, context?: "choice"): void {
+    this.show(line.text, line.speed, context);
   }
 
   /**
@@ -284,8 +285,9 @@ export class DialogueTextView implements TextPresenter {
   }
 
   /** Build the split for a parsed line and start revealing. */
-  show(parsed: ParsedText, lineSpeed = 1): void {
+  show(parsed: ParsedText, lineSpeed = 1, context?: "choice"): void {
     this.clearLine();
+    this.choicePrompt = context === "choice";
     this.parsed = parsed;
     this.elapsed = 0;
     this.shownCount = -1;
@@ -332,12 +334,21 @@ export class DialogueTextView implements TextPresenter {
     return true;
   }
 
+  /** A played line kept as the prompt for a menu is no longer paged. */
+  showFullPrompt(): void {
+    this.choicePrompt = true;
+    if (!this.pages.length) return;
+    this.pages = [];
+    this.pageIndex = 0;
+    this.redraw();
+  }
+
   private layoutPages(parsed: ParsedText, cursor: number): void {
     const height = this.pageHeight;
     const start = this.pages[this.pageIndex]?.start ?? 0;
     this.pages = [];
     this.pageIndex = 0;
-    if (height === undefined || !parsed.length) return;
+    if (height === undefined || this.choicePrompt || !parsed.length) return;
     const { style, bitmap } = this.lineSplitOptions("");
     this.pages = textPages(parsed, (text) => {
       const measured = measureWrappedText(text, {

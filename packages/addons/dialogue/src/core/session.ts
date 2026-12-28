@@ -128,6 +128,8 @@ export interface TextChannel {
   isPageReady?(): boolean;
   /** Finish a page or turn it. Return false on the last page to advance normally. */
   advancePage?(): boolean;
+  /** Restore the entire played line when a choice keeps it as its prompt. */
+  showFullPrompt?(): void;
   /**
    * Swap the line on screen for a re-resolved version of the same line (a
    * translation) without restarting the typewriter: the revealed count and
@@ -1024,10 +1026,9 @@ export class DialogueSession {
     const ready = this.channels.text.isPageReady?.() ?? false;
     if (this.waitingForPage === ready) return;
     this.waitingForPage = ready;
-    if (this.channels.text.isRevealComplete()) {
-      this.autoTimer = undefined;
-      return;
-    }
+    // A resize can remove the boundary just before an input finishes the
+    // line. The final reveal owns its own timer, independent of page waits.
+    if (this.channels.text.isRevealComplete()) return;
     this.channels.avatar?.setSpeaking(!ready);
     this.channels.chrome?.setContinueVisible(ready);
     this.autoTimer = ready
@@ -1531,7 +1532,9 @@ export class DialogueSession {
       this.channels.chrome?.present?.(undefined);
       this.channels.text.clear();
     } else if (keptLine) {
-      // The line stays in the chrome and body exactly as it played.
+      // A retained question needs the whole prompt above the options, even
+      // if the line was paged or skipped. Never replay markers or voice.
+      this.channels.text.showFullPrompt?.();
     } else {
       // Always set (undefined when no speaker) so a stale nameplate doesn't linger.
       this.channels.chrome?.setNameplate(
@@ -1735,6 +1738,8 @@ export class DialogueSession {
 
   private async handleRevealComplete(): Promise<void> {
     if (this.mode !== "saying") return;
+    this.waitingForPage = false;
+    this.autoTimer = undefined;
     const gen = this.generation;
     this.channels.avatar?.setSpeaking(false);
     // `afterReveal` commands run before the continue caret invites advancing.

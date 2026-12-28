@@ -35,7 +35,7 @@ const cfg = {
   layer: "text",
 };
 
-function harness(source: string) {
+function harness(source: string, kept = false) {
   const box = new BoxLayout({
     ...cfg,
     box: { marginX: 0, marginY: 0, minHeight: 10 },
@@ -85,7 +85,17 @@ function harness(source: string) {
   session.play({
     id: "pages",
     start: "a",
-    nodes: { a: { id: "a", steps: [{ kind: "say", text: source }] } },
+    nodes: {
+      a: {
+        id: "a",
+        steps: kept
+          ? [
+              { kind: "say", text: source, meta: { lastline: true } },
+              { kind: "choice", options: [{ text: "1" }, { text: "2" }] },
+            ]
+          : [{ kind: "say", text: source }],
+      },
+    },
   });
   return { box, view, session, caret, completed, ticks, markers, extras, auto };
 }
@@ -188,6 +198,59 @@ describe("box text pages", () => {
     expect(h.completed).toHaveBeenCalledOnce();
     expect(h.auto).toHaveBeenCalledOnce();
   });
+
+  it("keeps the final auto timer if a resize and a press finish the line between updates", async () => {
+    const h = harness("abcdef");
+    h.session.setAutoAdvance(1);
+    h.session.advance();
+    expect(h.view.isPageReady()).toBe(true);
+    h.view.setBox(0, 0, 60, 10);
+    h.session.advance();
+    await settle();
+    expect(h.completed).toHaveBeenCalledOnce();
+    h.session.update(1);
+    await settle();
+    expect(h.auto).toHaveBeenCalledOnce();
+    expect(h.session.isActive()).toBe(false);
+  });
+
+  it.each([false, true])(
+    "restores every page of a retained question without replaying markers (skip: %s)",
+    async (skip) => {
+      const h = harness("ab[sfx=cue/]cdef", true);
+      // Inspect the runs passed to the renderer since this harness has no scene.
+      const build = vi.spyOn(
+        h.view as unknown as {
+          buildLine: (line: { runs: readonly { text: string }[] }) => void;
+        },
+        "buildLine",
+      );
+      if (skip) h.session.skip();
+      else {
+        h.session.update(3);
+        expect(h.session.isChoosing()).toBe(false);
+        h.session.advance();
+        h.session.update(3);
+        await settle();
+        h.session.advance();
+      }
+      await settle();
+      await settle();
+      expect(h.session.isChoosing()).toBe(true);
+      const drawn = () =>
+        build.mock.calls
+          .at(-1)?.[0]
+          .runs.map((r) => r.text)
+          .join("");
+      expect(drawn()).toBe("abcdef");
+      h.view.setBox(0, 0, 20, 10);
+      expect(drawn()).toBe("abcdef");
+      h.session.retranslate();
+      expect(drawn()).toBe("abcdef");
+      expect(h.markers).toEqual([[2, skip]]);
+      expect(h.extras.present).toHaveBeenCalledOnce();
+    },
+  );
 
   it("keeps the reveal cursor on resize and when replacing the visible text", () => {
     const h = harness("ab[sfx=cue/]cdef");

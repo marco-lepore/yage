@@ -1754,7 +1754,9 @@ choice prompt and its options short enough to share a frame. More than
 
 Pass `{ paginate: true }` to the box or mixed presenter factory to split
 long box lines into pages. The default is off. Speech bubbles and choice
-menus keep their usual layout.
+menus keep their usual layout. A question marked `meta.lastline` pages
+while it plays, then appears in full above the options. Leave room for
+the entire question and menu together.
 
 ```typescript yage-context="entity"
 import { DialogueController } from "@yagejs-addons/dialogue";
