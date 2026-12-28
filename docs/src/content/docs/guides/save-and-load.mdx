@@ -482,6 +482,19 @@ await save.restore("run", game, {
 Newer-than-current payloads throw `StoreVersionTooNewError`; older payloads
 without a `migrate` throw `StoreMigrationMissingError`.
 
+### Older records and missing fields
+
+When `restore` or `loadSlot` applies a compound store, any missing leaf gets
+its default. Switching slots cannot carry a later addition across from the
+previous session. Defaults and decoded values apply together. A failed
+migration, default factory or decoder leaves the store intact.
+
+Pass `{ resetMissing: false }` to keep missing leaves as they were.
+Direct `store.hydrate(data)` keeps that partial-update behavior by default.
+Use `store.hydrate(data, { resetMissing: true })` for replacement. A missing
+unslotted document still leaves the entire store alone. Custom serializable
+objects retain their own hydration rules.
+
 ## Codecs
 
 Stores serialize via a `Codec<T, TEncoded>`. `TEncoded` defaults to `T` for
@@ -679,19 +692,6 @@ it("round-trips a record", async () => {
   expect(next.get().music).toBe(0.3);
 });
 ```
-
-### Older records and missing fields
-
-When `restore` or `loadSlot` applies a compound store, any missing leaf gets
-its default. Switching slots cannot carry a later addition across from the
-previous session. Defaults and decoded values apply together. A failed
-migration, default factory or decoder leaves the store intact.
-
-Pass `{ resetMissing: false }` to keep missing leaves as they were.
-Direct `store.hydrate(data)` keeps that partial-update behavior by default.
-Use `store.hydrate(data, { resetMissing: true })` for replacement. A missing
-unslotted document still leaves the entire store alone. Custom serializable
-objects retain their own hydration rules.
 
 ### Testing a loader
 
