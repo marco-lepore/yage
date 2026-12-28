@@ -45,6 +45,13 @@ interface Pending extends CombatTextLabel {
   age: number;
 }
 
+/** Adjacent rows can round a fraction of a pixel into one another. */
+function overlaps(a: number, b: number, span: number): boolean {
+  if (a === b) return true;
+  const margin = span - Math.abs(a - b);
+  return margin > Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), span);
+}
+
 /** Bounded, presentation-only hit grouping and lane placement. */
 export class CombatTextQueue {
   private readonly config: Required<CombatTextQueueOptions>;
@@ -193,8 +200,8 @@ export class CombatTextQueue {
         if (
           visible.some(
             (v) =>
-              Math.abs(x - v.position.x) < laneWidth &&
-              Math.abs(y - v.position.y) < laneHeight,
+              overlaps(x, v.position.x, laneWidth) &&
+              overlaps(y, v.position.y, laneHeight),
           )
         )
           continue;

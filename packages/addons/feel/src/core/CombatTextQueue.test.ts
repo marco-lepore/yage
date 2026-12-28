@@ -48,6 +48,16 @@ describe("CombatTextQueue", () => {
     expect(q.take([busy])?.target).toBe("bat");
   });
 
+  it("accepts touching rows at fractional coordinates and rejects real overlaps", () => {
+    const q = new CombatTextQueue({ lanes: 2 });
+    const position = { x: 1, y: -50.1 };
+    const busy = { target: "crow", position, age: 0 };
+    q.push({ ...hit, position });
+    expect(q.take([busy])?.position.y).toBe(-86.1);
+    q.push({ ...hit, position: { x: 1, y: -50.099 } });
+    expect(q.take([busy])).toBeUndefined();
+  });
+
   it("evicts the weakest latest arrival and expires old groups", () => {
     const q = new CombatTextQueue({ maxPending: 2, maxWait: 0.5 });
     q.push(hit);
