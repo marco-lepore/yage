@@ -182,6 +182,7 @@ export default defineConfig({
             { label: "Overview", slug: "addons" },
             { label: "Sequences", slug: "addons/sequence" },
             { label: "Dialogue", slug: "addons/dialogue" },
+            { label: "Gestures", slug: "addons/gestures" },
             { label: "Virtual Controls", slug: "addons/virtual-controls" },
             { label: "Inventory", slug: "addons/inventory" },
             { label: "Loot Tables", slug: "addons/loot" },

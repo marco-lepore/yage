@@ -1,0 +1,96 @@
+---
+title: Gestures
+description: Recognize taps, holds, drags, swipes and two-finger pinches with consistent movement thresholds.
+---
+
+Use one `GestureRecognizer` for each surface that interprets pointer motion,
+such as a map. The recognizer works with a mouse, pen or touch input. Your
+game decides which pointers belong to the map and what each gesture does.
+
+```sh
+npm install @yagejs-addons/gestures @yagejs/core
+```
+
+## Connect a map to YAGE input
+
+With the [input](/guides/input/) and [renderer](/guides/rendering/) plugins
+installed, add this component to the entity that owns a full-screen map.
+It forwards the recognizer's results as entity events. The map can listen
+for `MapGesture` to select a marker on a tap or zoom on a pinch.
+
+```ts
+import { Component, defineEvent } from "@yagejs/core";
+import { InputManagerKey } from "@yagejs/input";
+import { RendererKey } from "@yagejs/renderer";
+import { GestureRecognizer, type GestureEvent } from "@yagejs-addons/gestures";
+
+const MapGesture = defineEvent<GestureEvent>("game:map-gesture");
+
+class MapInput extends Component {
+  private readonly gestures = new GestureRecognizer({ dragPx: 8 });
+
+  override onAdd(): void {
+    const input = this.use(InputManagerKey);
+    const renderer = this.use(RendererKey);
+    this.addCleanup(input.onPointerDown(p => {
+      if (!this.effectiveEnabled || input.isPointerConsumed(p.id)) return;
+      const rect = renderer.virtualCanvasRect;
+      const size = renderer.virtualSize;
+      this.send(this.gestures.down(p, {
+        x: rect.width / size.width,
+        y: rect.height / size.height,
+      }));
+    }));
+    this.addCleanup(input.onPointerMove(p => {
+      this.send(input.isPointerConsumed(p.id)
+        ? this.gestures.cancel(p) : this.gestures.move(p));
+    }));
+    this.addCleanup(input.onPointerUp(p => {
+      this.send(input.isPointerConsumed(p.id)
+        ? this.gestures.cancel(p) : this.gestures.up(p));
+    }));
+    this.addCleanup(input.onReset(() => this.send(this.gestures.cancel())));
+  }
+
+  override update(dt: number): void {
+    this.send(this.gestures.advance(dt));
+  }
+
+  override onDisable(): void {
+    this.send(this.gestures.cancel());
+  }
+
+  private send(events: readonly GestureEvent[]): void {
+    for (const event of events) this.entity.emit(MapGesture, event);
+  }
+}
+```
+
+The example uses scene time for holds and swipes. To keep gestures active
+while gameplay is paused, run the map on a clock that continues to advance.
+The recognizer measures movement in CSS pixels using the scale captured at
+the first press. This keeps the drag threshold consistent on a stretched
+canvas. Results stay in the original screen coordinates. If the canvas fit
+changes mid-gesture, call `cancel()` before accepting a new press.
+
+## Choose a gesture
+
+A press that ends before a hold or drag becomes a `tap`. A press that stays
+within eight CSS pixels for 0.45 seconds fires `hold` once. Releasing it
+fires `holdEnd`. Adjust `dragPx` and `holdSeconds` for your game.
+
+Crossing the drag threshold fires `dragStart`, ending an active hold first.
+Use `screenPos` and `origin` on `drag` events to pan relative to the start.
+On release, use the final position from `dragEnd`. A drag without a hold
+also fires `swipe` if it travels at least 48 CSS pixels from the press within
+0.35 seconds. Configure these limits with `swipePx` and `swipeSeconds`.
+A quick flick can deliver all three events on release.
+
+A second press cancels an active drag or hold and fires `pinchStart`. Save
+the starting zoom. Multiply it by each `pinch` event's `scale` to zoom about
+the reported `center`. Releasing either finger fires `pinchEnd` for the
+pair. Extra fingers are ignored until the pinch ends.
+
+Use `cancel` and `pinchCancel` to discard previews when input is interrupted.
+The recognizer checks both pointer ID and generation, so a delayed release
+cannot finish a new gesture that reused the same ID.
