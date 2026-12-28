@@ -514,6 +514,44 @@ covering all digits, signs and suffixes. Set `bitmapFont` on the pool to the
 registered family name. Bake outlines into the font once. Use a separate
 canvas pool for messages outside that alphabet.
 
+#### Group rapid hits and separate overlapping labels
+
+Use `CombatText` when hits arrive faster than players can read them. Mount it
+once on a persistent entity in the battle scene. The component owns its pool
+and uses the scene clock. Push one hit at a time with the target's unique ID
+and the point where the label should appear. Movement after the hit leaves
+that point unchanged.
+
+```ts yage-context="scene"
+import { CombatText } from "@yagejs-addons/feel/renderer";
+
+const numbers = scene.spawn("combat text").add(
+  new CombatText({
+    capacity: 24,
+    mergeWindow: 0.12,
+    styles: { heal: { fill: 0x66ff99 } },
+    format: ({ kind, value }) => (kind === "heal" ? `+${value}` : String(value)),
+  }),
+);
+const position = { x: 400, y: 240 };
+numbers.push({ target: 1, position, value: 7 });
+numbers.push({ target: 1, position, value: 5 });
+numbers.push({ target: 2, position, value: 3, kind: "heal" });
+```
+
+After 120 ms the first target shows 12 and the second shows +3 one row
+higher. Each group waits once, starting from the first hit. Only matching
+targets, kinds and signs combine. Give each new enemy a fresh target ID,
+including when reusing an entity. Omit `mergeWindow` for individual hits.
+
+Set `laneWidth` and `laneHeight` to fit your largest numbers and allow for
+their upward motion. The component tries three rows by default. Busy rows
+and a full pool leave groups waiting. A higher `priority` gets the next
+available space and can displace a pending group if the queue fills.
+`numbers.dropped` reports lost groups, including those that exceeded
+`maxWait`. Apply damage in your game rules independently of this count.
+Use `reducedMotion: true` to keep labels still while they fade.
+
 ### Flight lines, motion trails, and afterimages
 
 `feelFlightLines` draws a short field of directional streaks. The field moves

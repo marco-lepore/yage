@@ -182,6 +182,49 @@ callback boundary.
 - `feelKeyframeAnimation(name, target?)`
 - `feelCall(callback, label?)`
 
+## Combat text
+
+Root `CombatTextQueue` groups hits and chooses rows without a renderer.
+`CombatText` in `@yagejs-addons/feel/renderer` is a component that owns the
+queue and a `FeelTextPool`. Mount it on a persistent scene entity, supply
+hits in world pixels and let component updates advance the labels.
+
+```ts yage-context="scene"
+import { CombatText } from "@yagejs-addons/feel/renderer";
+
+const numbers = scene
+  .spawn("numbers")
+  .add(
+    new CombatText({ mergeWindow: 0.12, capacity: 32, reducedMotion: true }),
+  );
+numbers.push({ target: 42, position: { x: 80, y: 60 }, value: 5 });
+```
+
+- `CombatTextHit` has `target: string | number` (unique per target lifetime),
+  `position`, numeric `value`, optional string `kind` (default `"damage"`) and
+  optional numeric `priority` (default 0, highest first).
+- `CombatTextQueueOptions` defaults to `mergeWindow: 0` (no grouping),
+  `stagger: 0.15` seconds per target, `maxPending: 64`, `maxWait: 0.5`
+  seconds after the merge window, `lanes: 3`, `laneWidth: 88`,
+  `laneHeight: 36`. Rows start at contact and step upward. The width and
+  height reserve space between centers, independent of the text metrics.
+- A positive merge window waits from the first hit and sums matching
+  targets, kinds and signs during that interval. The group retains its
+  first position, highest priority and a `count`. At capacity, a new group
+  displaces a lower-priority pending group or is rejected. Ties favor older
+  groups. `dropped` counts displaced, rejected and expired groups.
+- `CombatTextOptions` adds pool options, `duration` (0.75 seconds), `layer`,
+  `style`, `styles` keyed by kind, `format(label)` (default
+  `String(label.value)`) and `reducedMotion` (fade in place). The default
+  upward travel is one third of the lane height. `push(hit)` returns false
+  if disabled or rejected. Read `pending`, `active`, `dropped`. `clear()` and
+  disabling dismiss all labels. Queue and visuals are runtime only.
+- For custom rendering, call `queue.push(hit)`, `queue.update(dt)` once per
+  frame and `queue.take(visible)` once per open slot until it returns
+  `undefined`. Each `CombatTextOccupant` supplies `target`, assigned
+  `position` before motion and `age` in seconds. Include each new
+  `CombatTextLabel` in the next call's occupied rows with `age: 0`.
+
 ## `/renderer`
 
 For `feelSpriteAnimation`, `duration`, `onComplete`, and `onCancel` require

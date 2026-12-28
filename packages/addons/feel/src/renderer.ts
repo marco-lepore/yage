@@ -88,3 +88,5 @@ export type {
   FeelAfterimageTarget,
   FeelAfterimageVisual,
 } from "./adapters/afterimage.js";
+export { CombatText } from "./adapters/CombatText.js";
+export type { CombatTextOptions } from "./adapters/CombatText.js";

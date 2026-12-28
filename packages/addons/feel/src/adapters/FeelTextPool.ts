@@ -26,7 +26,8 @@ interface TextSpec {
   layer: string | undefined;
 }
 
-class PooledLabel extends Entity {
+/** @internal One pooled visual. Only the pool owns its lifetime. */
+export class PooledLabel extends Entity {
   private transform!: Transform;
   private label!: TextComponent;
   private style: TextStyle | undefined;
