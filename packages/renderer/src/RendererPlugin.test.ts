@@ -387,6 +387,7 @@ vi.mock("pixi.js", () => {
 });
 
 import {
+  Component,
   Engine,
   EngineContext,
   GameLoop,
@@ -772,8 +773,22 @@ describe("RendererPlugin", () => {
 
   describe("fit configuration", () => {
     class StubResizeObserver {
+      static latest: StubResizeObserver;
+      disconnected = false;
+      constructor(
+        private readonly callback: (
+          entries: { contentRect: { width: number; height: number } }[],
+        ) => void,
+      ) {
+        StubResizeObserver.latest = this;
+      }
       observe(): void {}
-      disconnect(): void {}
+      disconnect(): void {
+        this.disconnected = true;
+      }
+      fire(width: number, height: number): void {
+        this.callback([{ contentRect: { width, height } }]);
+      }
     }
 
     function makeHost(width: number, height: number): HTMLElement {
@@ -836,6 +851,68 @@ describe("RendererPlugin", () => {
       plugin.setFit({ mode: "letterbox", target: other });
 
       expect(plugin.fit.target).toBe(other);
+    });
+
+    it("publishes applied CSS and virtual geometry once, even without a game frame", async () => {
+      const { context } = createInstallContext();
+      const plugin = new RendererPlugin({
+        ...defaultConfig,
+        fit: { mode: "expand", target: makeHost(800, 600) },
+      });
+      const seen: EngineEvents["screen:resize"][] = [];
+      context.resolve(EventBusKey).on("screen:resize", (event) => {
+        expect(event.canvas).toEqual(plugin.canvasSize);
+        expect(event.visible).toEqual(plugin.visibleCanvasRect);
+        seen.push(event);
+      });
+      await plugin.install(context);
+      const observer = StubResizeObserver.latest;
+      observer.fire(0, 0);
+      observer.fire(800, 600);
+      expect(seen).toHaveLength(0);
+      observer.fire(1600, 1200); // same visible rectangle, new CSS size
+      observer.fire(1600, 1200);
+      observer.fire(2000, 1200);
+      expect(seen).toEqual([
+        {
+          canvas: { width: 1600, height: 1200 },
+          visible: { x: 0, y: 0, width: 800, height: 600 },
+        },
+        {
+          canvas: { width: 2000, height: 1200 },
+          visible: { x: -100, y: 0, width: 1000, height: 600 },
+        },
+      ]);
+      expect(Object.isFrozen(seen[0]?.visible)).toBe(true);
+      plugin.onDestroy();
+      observer.fire(300, 200);
+      expect(seen).toHaveLength(2);
+      expect(plugin.canvasSize).toEqual({ width: 2000, height: 1200 });
+    });
+
+    it("reports setFit only when the geometry changes, including a reentrant fit", async () => {
+      const { context } = createInstallContext();
+      const plugin = new RendererPlugin({
+        ...defaultConfig,
+        fit: { mode: "expand", target: makeHost(1000, 600) },
+      });
+      await plugin.install(context);
+      const seen: EngineEvents["screen:resize"][] = [];
+      context.resolve(EventBusKey).on("screen:resize", (event) => {
+        seen.push(event);
+        plugin.setFit({ mode: "cover" });
+      });
+      plugin.setFit({ mode: "letterbox" });
+      expect(seen).toHaveLength(0);
+      plugin.setFit({ mode: "cover" });
+      expect(seen).toEqual([
+        {
+          canvas: { width: 1000, height: 600 },
+          visible: { x: 0, y: 60, width: 800, height: 480 },
+        },
+      ]);
+      plugin.onDestroy();
+      expect(StubResizeObserver.latest.disconnected).toBe(true);
     });
   });
 
@@ -963,6 +1040,32 @@ describe("RendererPlugin", () => {
       const bus = context.resolve(EventBusKey);
       return { plugin, scenes, bus };
     }
+
+    it("refits a paused scene underneath a menu through its component subscription", async () => {
+      const { plugin, scenes } = await setupWithSceneManager();
+      const widths: number[] = [];
+      class Backdrop extends Component {
+        onAdd(): void {
+          this.listenBus("screen:resize", ({ visible }) =>
+            widths.push(visible.width),
+          );
+        }
+      }
+      const below = makeScene("below");
+      await scenes.push(below);
+      below.spawn("sky").add(new Backdrop());
+      await scenes.push(makeScene("menu", true));
+      expect(below.isPaused).toBe(true);
+      const target = {
+        getBoundingClientRect: () => ({ width: 1200, height: 600 }),
+      } as HTMLElement;
+      plugin.setFit({ mode: "expand", target });
+      expect(widths).toEqual([1200]);
+      await scenes.pop();
+      await scenes.pop();
+      plugin.setFit({ mode: "cover" });
+      expect(widths).toEqual([1200]);
+    });
 
     it("hides the below scene when an opaque scene is pushed on top", async () => {
       const { plugin, scenes } = await setupWithSceneManager();

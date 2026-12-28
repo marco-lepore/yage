@@ -192,6 +192,7 @@ The engine emits these events automatically:
 | `engine:stopped` | `undefined` | The engine is being destroyed |
 | `screen:fullscreen` | `{ active }` | The game entered or left fullscreen (`renderer.isFullscreen` changed) |
 | `screen:orientation` | `{ type }` | The screen orientation changed |
+| `screen:resize` | `{ canvas, visible }` | The [responsive fit](/guides/rendering/responsive/#following-a-resize) changed the canvas size or its visible rectangle |
 | `graphics:context` | `{ lost }` | The graphics context was lost, or is back |
 | `fonts:loaded` | `{ families }` | CSS font faces finished loading, and the texts in them were redrawn |
 | `host:active` | `{ active }` | The game went to or returned from the background |

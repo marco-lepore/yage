@@ -262,6 +262,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
   private _orientation: HostOrientation | null = null;
   private _stopDisplay: Array<() => void> = [];
   /** The last state the renderer read, and the state its events describe. */
+  private _lastViewport: EngineEvents["screen:resize"] | null = null;
   private _lastFullscreen = false;
   private _lastOrientation: OrientationType | null = null;
   /**
@@ -1474,8 +1475,8 @@ export class RendererPlugin implements Plugin, RendererAdapter {
   /**
    * The screen orientation, or `null` where the host cannot read it — typical
    * of headless tests and very old browsers. No order is promised between
-   * `screen:orientation` and the canvas taking its new size, so layout code
-   * reads the fit getters each frame.
+   * `screen:orientation` and the canvas taking its new size. Layout code
+   * can subscribe to `screen:resize` for the applied fit.
    */
   get orientation(): OrientationType | null {
     const part = this._orientation;
@@ -1648,6 +1649,30 @@ export class RendererPlugin implements Plugin, RendererAdapter {
 
   // ─── Internal ────────────────────────────────────────────────────
 
+  private reportViewport(): void {
+    const canvas = this.canvasSize;
+    const visible = this.visibleCanvasRect;
+    const before = this._lastViewport;
+    if (
+      before &&
+      before.canvas.width === canvas.width &&
+      before.canvas.height === canvas.height &&
+      before.visible.x === visible.x &&
+      before.visible.y === visible.y &&
+      before.visible.width === visible.width &&
+      before.visible.height === visible.height
+    )
+      return;
+
+    // Commit the snapshot before dispatch. A listener may call setFit
+    // itself. The initial fit establishes the baseline before bus setup.
+    this._lastViewport = Object.freeze({
+      canvas: Object.freeze(canvas),
+      visible: Object.freeze(visible),
+    });
+    this._bus?.emit("screen:resize", this._lastViewport);
+  }
+
   private startFit(options: RendererFitOptions): void {
     const target = this.resolveFitTarget(options);
     this._fitController?.stop();
@@ -1665,6 +1690,7 @@ export class RendererPlugin implements Plugin, RendererAdapter {
       // it at the new scale. The first fit applies before the provider exists.
       () => {
         if (this._installed.provider) this._provider.reapplyOffsets();
+        this.reportViewport();
       },
     );
     this._fitController.start();
