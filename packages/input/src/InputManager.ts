@@ -1347,7 +1347,16 @@ export class InputManager {
         `InputManager.consumePointer(): pointer ${id} is not active.`,
       );
     }
+    this.claimPointerCycle(id, generation);
+  }
+
+  private claimPointerCycle(id: number, generation: number): void {
     this.consumedPointers.set(id, generation);
+    for (const [index, edge] of this.pointerReleasesThisFrame.entries()) {
+      if (edge.id === id && edge.generation === generation && !edge.consumed) {
+        this.pointerReleasesThisFrame[index] = { ...edge, consumed: true };
+      }
+    }
     for (const press of this.pointerPressesThisFrame) {
       if (press.info.id === id && press.info.generation === generation) {
         press.consumed = true;
@@ -2980,7 +2989,7 @@ export class InputManager {
     pointer.screenPos = new Vec2(info.screenX, info.screenY);
     const worldPos = this.edgeWorldPosition(pointer.screenPos);
     if (this.renderer?.hitTestUI?.(info.screenX, info.screenY)) {
-      this.consumedPointers.set(info.id, generation);
+      this.claimPointerCycle(info.id, generation);
     }
     this.notifyPointerListeners(
       this.pointerDownListeners,

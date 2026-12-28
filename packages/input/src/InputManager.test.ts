@@ -2955,6 +2955,28 @@ describe("pointer release polling", () => {
     expect(input.getPointerReleases()).toHaveLength(1);
   });
 
+  it("claims earlier releases as well as presses in the same chord", () => {
+    const input = new InputManager();
+    input.firePointerDown(0);
+    input.firePointerDown(2);
+    input.firePointerUp(0);
+    input.consumePointer(1);
+    expect(input.getPointerReleases()).toEqual([]);
+    expect(input.getPointerReleases({ consumed: "only" })).toHaveLength(1);
+    expect(input.getPointerPresses()).toEqual([]);
+  });
+
+  it("reflects claims from the cancellation listener", () => {
+    const input = new InputManager();
+    input.onPointerUp((p) => input.consumePointer(p.id));
+    input._applyPointerDown(touch);
+    input._applyPointerCancel(touch.id);
+    expect(input.getPointerReleases()).toEqual([]);
+    expect(input.getPointerReleases({ consumed: "only" })).toMatchObject([
+      { reason: "cancel" },
+    ]);
+  });
+
   it("captures held buttons after a chord release and guards later reads", () => {
     const input = new InputManager();
     input.firePointerDown(0);
