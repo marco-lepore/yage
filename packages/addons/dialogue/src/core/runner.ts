@@ -13,7 +13,11 @@
  * `{ type: "give-item", id: "key" }` into an actual effect.
  */
 
-import { globalRandom, type RandomService } from "@yagejs/core";
+import {
+  type ErrorBoundary,
+  globalRandom,
+  type RandomService,
+} from "@yagejs/core";
 
 import {
   createScope,
@@ -52,13 +56,9 @@ export interface RunnerEnv {
   /** Random source for `select` steps and the random built-in functions.
    *  Default `globalRandom`. */
   readonly random?: RandomService | undefined;
-  /**
-   * Surfaces a non-fatal runtime diagnostic — currently a `set` whose write the
-   * storage rejected (a getter-only `cells` accessor). The runner ignores the
-   * write and keeps the conversation running; the host (via the session →
-   * controller) routes the message to the engine logger. Engine-agnostic: the
-   * core never reaches for `console`/a logger directly.
-   */
+  /** Records failed command handlers for the engine inspector when supplied. */
+  readonly errorBoundary?: ErrorBoundary | undefined;
+  /** Non-fatal runtime diagnostics, including rejected writes and failed commands. */
   readonly onError?: ((message: string, error: unknown) => void) | undefined;
 }
 
@@ -147,6 +147,7 @@ export class DialogueRunner {
   private readonly storage: VariableStorage;
   private readonly random: RandomService;
   private readonly scope: EvalScope;
+  private readonly errorBoundary: ErrorBoundary | undefined;
   private readonly onError:
     | ((message: string, error: unknown) => void)
     | undefined;
@@ -161,6 +162,7 @@ export class DialogueRunner {
     this.storage = env.storage;
     this.random = env.random ?? globalRandom;
     this.scope = createScope(env.storage, env.functions, this.random);
+    this.errorBoundary = env.errorBoundary;
     this.onError = env.onError;
   }
 
@@ -569,27 +571,32 @@ export class DialogueRunner {
         );
         continue;
       }
-      let result: void | Promise<void>;
+      // A non-blocking command can reject after the runner has changed nodes.
+      const nodeId = this.nodeId;
+      const report = (error: unknown) => {
+        this.errorBoundary?.reportLifecycleError(error, {
+          kind: `dialogue command "${cmd.type}" in script "${this.script.id}" at node "${nodeId}"`,
+        });
+        this.onError?.(
+          `command "${cmd.type}" threw: ${error instanceof Error ? error.message : String(error)}`,
+          error,
+        );
+      };
       try {
-        result = this.handlers.onCommand(fired, this.commandContext(mode));
-      } catch {
-        // A handler that throws *synchronously* must not wedge the conversation
-        // either (same contract as the blocking-await catch below): swallow and
-        // keep executing, so the caller's state transition still runs.
-        continue;
-      }
-      if (!isPromise(result)) continue;
-      if (isBlockingCommand(cmd)) {
-        try {
-          await result;
-        } catch {
-          // A blocking handler that throws must not wedge the conversation.
+        const result = this.handlers.onCommand(
+          fired,
+          this.commandContext(mode),
+        );
+        if (!isPromise(result)) continue;
+        if (!isBlockingCommand(cmd)) {
+          void Promise.resolve(result).catch(report);
+          continue;
         }
-        if (this.isEnded()) return;
-      } else {
-        // Swallow rejection so a fire-and-forget handler isn't an unhandled one.
-        void Promise.resolve(result).catch(() => {});
+        await result;
+      } catch (error) {
+        report(error);
       }
+      if (this.isEnded()) return;
     }
   }
 

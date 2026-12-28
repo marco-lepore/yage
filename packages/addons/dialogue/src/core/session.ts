@@ -619,6 +619,7 @@ export class DialogueSession {
         storage: guarded,
         functions,
         random: this.opts.random,
+        errorBoundary: this.opts.errorBoundary,
         onError: this.opts.onError,
       },
       {

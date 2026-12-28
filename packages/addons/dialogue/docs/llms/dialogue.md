@@ -642,12 +642,18 @@ reported through `onError` and not written). Every other command dispatches to
 `commands[type]` (or `fallbackCommand`) **and** fires `DialogueCommandEvent`
 (observation). `ctx.mode` is `"play" | "skip"`. A `say` line's commands fire by
 timing `at: "show" | "afterReveal" | "advance"` (default `show`). `blocking: true` +
-an async handler pauses the conversation until it resolves (cinematic sequencing).
+an async handler pauses the conversation until its promise settles.
 Every non-built-in command `type` a script uses must resolve to a handler/fallback,
 else play-time error. (There is **no** `expression` command. A mid-line face change
 is the `[expression=…/]` reveal marker; the line-initial face is
 `SayStep.expression`.)
 
+- If a handler throws or its promise rejects, the conversation continues.
+  `onError(message, error)` receives the command type and reason in `message`
+  and the original error in `error`. With `DialogueController` or the engine's
+  error boundary passed as `RunnerEnv.errorBoundary`, check
+  `inspector.getErrors().callbackErrors` for the original script and node,
+  even for a late rejection.
 - **`args`** — `Command.args?: (VarValue | Expr)[]`, positional arguments. A literal
   passes through (a string is text, never parsed); an `Expr` is evaluated when the
   command fires. Handlers, `DialogueCommandEvent`, and extra channels receive a

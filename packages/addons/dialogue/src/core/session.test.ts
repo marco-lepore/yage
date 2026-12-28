@@ -1351,6 +1351,46 @@ describe("DialogueSession — timed-choice recipe", () => {
 });
 
 describe("DialogueSession — commands by timing", () => {
+  it("attributes a late command rejection to the node that fired it", async () => {
+    const boundary = new ErrorBoundary(new Logger());
+    const onError = vi.fn();
+    const { promise, reject } = Promise.withResolvers<never>();
+    const h = makeHarness({
+      commands: { ride: () => promise },
+      errorBoundary: boundary,
+      onError,
+    });
+    h.session.play({
+      id: "journey",
+      start: "station",
+      nodes: {
+        station: {
+          id: "station",
+          steps: [
+            { kind: "command", commands: [{ type: "ride" }], target: "town" },
+          ],
+        },
+        town: { id: "town", steps: [{ kind: "say", text: "Here" }] },
+      },
+    });
+    await flush();
+    expect(h.text.lastText).toBe("Here");
+    expect(onError).not.toHaveBeenCalled();
+
+    reject("unknown area");
+    await flush();
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      'command "ride" threw: unknown area',
+      "unknown area",
+    );
+    expect(boundary.getCallbackErrors()).toEqual([
+      {
+        kind: 'dialogue command "ride" in script "journey" at node "station"',
+        error: "unknown area",
+      },
+    ]);
+  });
+
   it("fires `show`-timed commands when the line appears", async () => {
     const onCommand = vi.fn();
     const h = makeHarness();
