@@ -300,6 +300,8 @@ export type {
 } from "./RenderTarget.js";
 
 // Graphics context
+export { GraphicsBudget } from "./GraphicsBudget.js";
+export type { GraphicsBudgetOptions } from "./GraphicsBudget.js";
 export type {
   GraphicsBackend,
   GraphicsCapabilities,
