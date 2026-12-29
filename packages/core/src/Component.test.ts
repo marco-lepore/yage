@@ -279,6 +279,32 @@ describe("Component", () => {
       );
     });
 
+    it("names the scene and the key's hint when a scene-scoped key resolves nowhere", () => {
+      const key = new ServiceKey<string>("absent-scoped", {
+        scope: "scene",
+        missingHint: "Install thingPlugin().",
+      });
+
+      class AbsentComponent extends Component {
+        getValue() {
+          return this.use(key);
+        }
+      }
+
+      const c = new AbsentComponent();
+      c.entity = {
+        tryScene: {
+          name: "level",
+          context: new EngineContext(),
+          tryResolveScoped: () => undefined,
+        },
+      } as never;
+
+      expect(() => c.getValue()).toThrow(
+        /Scene-scoped service "absent-scoped" is not registered for scene "level"\..* Install thingPlugin\(\)\./,
+      );
+    });
+
     it("warns when a scene-scoped key falls back to engine scope", () => {
       const ctx = new EngineContext();
       const logger = new Logger();

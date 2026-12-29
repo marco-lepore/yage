@@ -125,6 +125,33 @@ describe("EngineContext", () => {
     expect(ctx.resolve(key)).toBe("second");
   });
 
+  describe("a scene-scoped key", () => {
+    const key = new ServiceKey<string>("sceneThing", {
+      scope: "scene",
+      missingHint: "Install thingPlugin().",
+    });
+
+    it.each(["resolve", "tryResolve"] as const)(
+      "%s throws and names the scene lookups",
+      (method) => {
+        const ctx = new EngineContext();
+        expect(() => ctx[method](key)).toThrow(
+          'Service "sceneThing" is scene-scoped, so the engine context does not hold it. ' +
+            "Resolve it with scene.use(key) or Component.use(key), or with " +
+            "scene.tryResolveScoped(key) when it may be absent.",
+        );
+        expect(() => ctx[method](key)).not.toThrow("Install thingPlugin()");
+      },
+    );
+
+    it("resolves when it is registered on the engine context", () => {
+      const ctx = new EngineContext();
+      ctx.register(key, "engine-value");
+      expect(ctx.resolve(key)).toBe("engine-value");
+      expect(ctx.tryResolve(key)).toBe("engine-value");
+    });
+  });
+
   describe("ServiceKey.scope", () => {
     it("defaults to 'engine' when no options provided", () => {
       const key = new ServiceKey<string>("test");

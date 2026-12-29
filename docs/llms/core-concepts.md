@@ -359,6 +359,11 @@ const svc = context.resolve(MyServiceKey); // throws if missing
 const svc2 = context.tryResolve(MyServiceKey); // undefined if missing
 ```
 
+`context` (also reached as `scene.context`) is the engine's. A per-scene key
+(`scope: "scene"`) makes `context.resolve` and `context.tryResolve` throw: use
+`use(key)` in a component or scene, or `scene.tryResolveScoped(key)` when the
+service may be absent.
+
 Well-known keys: `EngineKey`, `EventBusKey`, `SceneManagerKey`, `LoggerKey`, `QueryCacheKey`, `ErrorBoundaryKey`, `GameLoopKey`, `HostKey`, `SceneRandomSourceKey`, `SystemSchedulerKey`, `ProcessSystemKey`, `AssetManagerKey`, `SceneTimeKey` (per-scene, registered by the engine itself). `InspectorKey` is registered only when `DebugPlugin` or `InspectorPlugin` installs an Inspector.
 
 Plugin keys: `RendererKey`, `RendererAdapterKey` (cross-package pointer-input contract defined in core; registered by `RendererPlugin` or a foreign renderer, consumed by `InputPlugin`), `SceneRenderTreeKey`, `InputManagerKey`, `PhysicsWorldKey`, `PhysicsWorldManagerKey`, `AudioManagerKey`, `SaveServiceKey`.

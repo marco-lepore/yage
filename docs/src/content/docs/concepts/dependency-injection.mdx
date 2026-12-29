@@ -70,6 +70,13 @@ if (context.has(AudioMixerKey)) {
 Prefer it when the service is required. Use `context.tryResolve()` for optional
 services.
 
+Some services belong to one scene, such as the physics world, the render tree
+and the lighting world. The engine context does not hold them, so
+`context.resolve()` and `context.tryResolve()` throw an error that names the
+lookup to use. This includes `scene.context`, which is the engine's context.
+Use `this.use(key)` in a component or scene, or `scene.tryResolveScoped(key)`
+when the service may be absent.
+
 A key can add a hint to that error. Pass `missingHint` to say what provides the
 service:
 

@@ -99,7 +99,7 @@ describe("LightingPlugin", () => {
     expect(
       context.resolve(LightingWorldManagerKey).getWorld(scene),
     ).toBeUndefined();
-    expect(() => context.resolve(LightingWorldKey)).toThrow(
+    expect(() => scene.use(LightingWorldKey)).toThrow(
       "A scene has a lighting world only when it declares `lighting`",
     );
     const lamp = scene.spawn("lamp");
