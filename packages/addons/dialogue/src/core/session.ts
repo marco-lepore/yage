@@ -650,8 +650,11 @@ export class DialogueSession {
     };
   }
 
+  /** Whether a conversation is running: `true` from `play()` until it ends or
+   *  is stopped, including while a blocking command holds it before its first
+   *  line. */
   isActive(): boolean {
-    return this.mode === "saying" || this.mode === "choosing";
+    return this.runner !== undefined && this.mode !== "ended";
   }
 
   isChoosing(): boolean {
