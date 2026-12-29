@@ -3,6 +3,11 @@
   "version": "0.0.0",
   "description": "Keyframe sequences for YAGE",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/marco-lepore/yage.git",
+    "directory": "packages/addons/sequence"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
