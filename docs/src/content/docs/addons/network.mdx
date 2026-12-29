@@ -1,0 +1,411 @@
+---
+title: Network
+description: Run authoritative YAGE rooms, predict local input and handle retryable game actions.
+---
+
+Use a room for motion that changes every tick. Use a command for a change that
+must survive a disconnect, such as spending currency or submitting a turn.
+A game can use both with the same account identity.
+
+```sh
+npm install @yagejs-addons/network @yagejs/core zod@4
+```
+
+The examples use Zod 4. You can substitute your own synchronous
+`parse(unknown)` validator. Both peers validate the same plain JSON values.
+Repeated parses must preserve those values. For example, a transform that
+increments a number would run twice. Put that change in the game rules.
+Reject unexpected fields and version the contract name when older clients
+would interpret the same data differently.
+
+## Run a realtime game
+
+Install `@colyseus/sdk@0.18` in the client and `@colyseus/core@0.18` and
+`@colyseus/ws-transport@0.18` on the Node 22+ server. Keep server imports
+out of the browser entry point.
+
+### Share movement and the contract
+
+Each player sends one direction per fixed step. The server sends a separate
+view to each player. Position is the only mutable state that affects movement
+in this example. If a motor also uses velocity or a cooldown, include those
+in the owner's view.
+
+```ts yage-group="race" yage-file="shared.ts"
+import { Component, Entity } from "@yagejs/core";
+import { defineRoom } from "@yagejs-addons/network";
+import { z } from "zod";
+
+export const race = defineRoom("race-v1", {
+  inputMode: "fixed",
+  input: z.literal([-1, 0, 1]),
+  view: z.strictObject({ x: z.int(), rivals: z.array(z.int()) }),
+});
+export type Axis = ReturnType<typeof race.input.parse>;
+
+export class Motor extends Component {
+  x = 0;
+  step(axis: Axis) {
+    this.x = Math.max(0, Math.min(100, this.x + axis));
+  }
+}
+
+export class Runner extends Entity {
+  motor!: Motor;
+  setup() {
+    this.motor = this.add(new Motor());
+  }
+}
+```
+
+### Host the scene
+
+Each room owns one headless engine. Its fixed update system installs new
+players and samples their inputs before entity components run. A missing
+sample leaves this motor at rest. The game decides how to handle a missing
+sample and how to resolve collisions and rewards.
+
+```ts yage-group="race" yage-file="server.ts"
+import { Component, Scene } from "@yagejs/core";
+import { createRoomServer, type Player } from "@yagejs-addons/network/realtime/server";
+import { race, Runner, type Axis } from "./shared.js";
+
+class Drive extends Component {
+  constructor(private runner: Runner, private player: Player<Axis>) {
+    super();
+  }
+  fixedUpdate() {
+    this.runner.motor.step(this.player.input ?? 0);
+  }
+}
+
+class Roster extends Component {
+  private runners = new Map<string, Runner>();
+  private nextId = 0;
+
+  join(player: Player<Axis>) {
+    const runner = this.scene.spawn(Runner, { key: "runner-" + ++this.nextId });
+    runner.add(new Drive(runner, player));
+    this.runners.set(player.id, runner);
+  }
+  leave(player: Player<Axis>) {
+    const runner = this.runners.get(player.id);
+    if (!runner) return;
+    this.runners.delete(player.id);
+    runner.setActive(false);
+    runner.destroy();
+  }
+  viewFor(id: string) {
+    const me = this.runners.get(id);
+    if (!me) throw new Error("Unknown runner");
+    return {
+      x: me.motor.x,
+      rivals: [...this.runners.values()].filter(r => r !== me).map(r => r.motor.x),
+    };
+  }
+}
+
+class Race extends Scene {
+  readonly name = "race";
+  private roster!: Roster;
+
+  onEnter() {
+    this.roster = this.spawn("Roster", { key: "roster" }).add(new Roster());
+  }
+  onPlayerJoin(player: Player<Axis>) {
+    this.roster.join(player);
+  }
+  onPlayerLeave(player: Player<Axis>) {
+    this.roster.leave(player);
+  }
+  viewFor(id: string) {
+    return this.roster.viewFor(id);
+  }
+}
+
+// Local demo credentials. Verify a short-lived session token in production.
+const sessions = new Map([["demo-a", "alice"], ["demo-b", "bob"]]);
+const server = createRoomServer(race, {
+  authenticate: token => sessions.get(token) ?? null,
+  maxPlayers: 2,
+  tickRate: 60,
+  snapshotRate: 20,
+  create: () => new Race(),
+});
+await server.listen(2567);
+```
+
+Call `await server.close()` during shutdown. The host listens on loopback by
+default. Supply a bind address as the second argument to `listen` if needed.
+For a small game, `create` can return a component with `viewFor`. The host
+mounts it on a keyed entity. Use `configure(engine)` to install plugins
+before the room starts. On normal shutdown the host calls `onPlayerLeave` for
+each remaining player before destroying the engine. A throwing hook stops
+that sequence. YAGE records the failure on the engine's error boundary.
+
+### Predict on the client
+
+`joinRoom` waits for the first validated view. Pass `roomId` to join a
+specific room. Assign one predictor to the local player. On a new server
+tick, it restores the authoritative state, discards acknowledged inputs and
+replays the remaining inputs in order. Then it sends and applies one new
+sample. A full input queue or closed connection makes `advance` return false.
+
+```ts yage-group="race" yage-file="client.ts"
+import { Component, Engine, Scene } from "@yagejs/core";
+import { createPrediction, joinRoom } from "@yagejs-addons/network/realtime/client";
+import { race, Runner, type Axis } from "./shared.js";
+
+const link = await joinRoom(race, { endpoint: "ws://127.0.0.1:2567", token: "demo-a" });
+
+class LocalDrive extends Component {
+  private prediction;
+  constructor(runner: Runner, private readAxis: () => Axis) {
+    super();
+    this.prediction = createPrediction(link, {
+      restore: view => { runner.motor.x = view.x; },
+      step: axis => runner.motor.step(axis),
+    });
+  }
+  fixedUpdate() {
+    this.prediction.advance(this.readAxis());
+  }
+}
+
+class ClientRace extends Scene {
+  readonly name = "client-race";
+  onEnter() {
+    const runner = this.spawn(Runner, { key: "local" });
+    runner.add(new LocalDrive(runner, () => 1));
+  }
+  onExit() {
+    void link.leave();
+  }
+}
+
+const engine = new Engine({ fixedTimestep: 1 / 60 });
+await engine.start();
+await engine.scenes.push(new ClientRace());
+engine.loop.tick(1000 / 60);
+```
+
+Connect the game loop and replace the constant direction with the player's
+input. Render the local motor and interpolate other entities from `link.frame`.
+Keep the replayable step synchronous and deterministic. The second argument
+to `step` is `"predict"` or `"replay"`. Play local effects only on the first
+pass. Keep shared outcomes on the server. On disconnect, rejoin and build a
+new predictor with a fresh baseline.
+
+For held directions without prediction, omit `inputMode` and use
+`link.sendInput(axis)`. Refresh while held and send a release on change.
+The last valid input expires after `inputTimeoutMs` (250 ms by default).
+Use sequenced inputs for actions where skipping a sample matters.
+
+The [runnable track example](https://github.com/marco-lepore/yage/tree/main/packages/addons/network/examples/track)
+adds keyed remote entities, interpolation, a contested boost and a delayed
+correction. It runs both over WebSockets and with controlled packet delivery.
+
+## Make a retryable game action
+
+A profile read is a query. A draw, a turn or a contribution to a shared goal
+is a command. Keep the rules and the authenticated player ID on the server.
+This example updates a shared total and the player's contribution atomically.
+
+```ts yage-group="goal" yage-file="shared.ts"
+import { command, defineApi, query } from "@yagejs-addons/network";
+import { z } from "zod";
+
+const score = z.strictObject({ total: z.int(), mine: z.int() });
+export const goal = defineApi("goal-v1", {
+  score: query(score),
+  contribute: command(z.strictObject({ amount: z.int().min(1).max(10) }), score),
+});
+```
+
+Mount the returned Fetch handler on your server. This example lets each
+account contribute up to ten points. For a gacha draw, check the balance,
+choose the reward using server-owned rules and save both in the transaction.
+For an async turn, check the expected revision as part of the write.
+
+```ts yage-group="goal" yage-file="server.ts"
+import { NetworkError } from "@yagejs-addons/network";
+import { createHttpServer, createMemoryStore } from "@yagejs-addons/network/http/server";
+import { goal } from "./shared.js";
+
+const store = createMemoryStore({ total: 0, contributions: new Map<string, number>() });
+export const handle = createHttpServer(goal, {
+  authenticate: token => token === "demo-a" ? "alice" : null,
+  store,
+  handlers: {
+    score({ db, playerId }) {
+      return { total: db.total, mine: db.contributions.get(playerId) ?? 0 };
+    },
+    contribute({ db, playerId }, { amount }) {
+      const mine = (db.contributions.get(playerId) ?? 0) + amount;
+      if (mine > 10) throw new NetworkError("limit", 409);
+      db.contributions.set(playerId, mine);
+      db.total += amount;
+      return { total: db.total, mine };
+    },
+  },
+});
+```
+
+Keep the same request ID and arguments across retries. Persist them before
+sending if a retry must survive a reload. Assign a new ID to a new intent.
+
+```ts yage-group="goal" yage-file="client.ts"
+import { createHttpClient } from "@yagejs-addons/network/http/client";
+import { goal } from "./shared.js";
+
+const client = createHttpClient(goal, {
+  endpoint: "https://game.example",
+  token: "demo-a",
+});
+const requestId = crypto.randomUUID();
+const submit = () => client.contribute({ amount: 2 }, { requestId });
+await submit();
+const current = await client.score();
+```
+
+A successful command saves a receipt keyed by API, player and request ID.
+By default a retry returns the saved result even if the total has changed.
+The handler does not run again. Check access before dispatch if the saved
+reply contains information a player can lose permission to see.
+Changing the operation or arguments for an existing key returns 409. Errors
+and invalid replies roll back both the writes and the receipt. A failed
+command can run again. Separate request IDs can race. Use row locks,
+conditional updates or unique constraints to enforce game invariants.
+
+### Return a current view with the original reward
+
+A player spends five tickets, spends the last ticket on a second draw, then
+retries the first draw. They should see the original five rewards and a
+balance of zero. Use `projectedCommand` in the server's handler table. The
+client still calls a regular `command`. Type the handler table with
+`Handlers` or `SyncHandlers` so TypeScript knows the transaction type
+inside `execute` and `project`.
+
+```ts
+import { command, defineApi, NetworkError } from "@yagejs-addons/network";
+import { createClient } from "@yagejs-addons/network/http/client";
+import {
+  createDispatcher, createMemoryStore, projectedCommand, type Handlers,
+} from "@yagejs-addons/network/http/server";
+import { z } from "zod";
+
+const rewards = z.array(z.string());
+const shop = defineApi("shop-v1", {
+  draw: command(z.literal([1, 5]), z.strictObject({ rewards, tickets: z.int() })),
+});
+
+type Wallets = Map<string, number>;
+const handlers: Handlers<typeof shop.operations, Wallets> = {
+  draw: projectedCommand({
+    outcome: rewards,
+    execute({ db, playerId }, count) {
+      const tickets = db.get(playerId) ?? 0;
+      if (tickets < count) throw new NetworkError("out_of_tickets", 409);
+      db.set(playerId, tickets - count);
+      return Array.from({ length: count }, () => crypto.randomUUID());
+    },
+    project({ db, playerId }, rewards) {
+      const tickets = db.get(playerId);
+      if (tickets === undefined) throw new NetworkError("no_account", 403);
+      return { rewards, tickets };
+    },
+  }),
+};
+const store = createMemoryStore(new Map([["alice", 6]]));
+const dispatch = createDispatcher(shop, { store, handlers });
+// Local example. A remote host gets the player ID from the verified session.
+const client = createClient(shop, call => dispatch({ ...call, playerId: "alice" }));
+const first = await client.draw(5, { requestId: "one" });
+await client.draw(1, { requestId: "two" });
+const retry = await client.draw(5, { requestId: "one" });
+// retry.rewards matches first.rewards. retry.tickets is 0.
+```
+
+Only `execute` changes the game. It runs once per successful request ID.
+The receipt stores the validated outcome. On every attempt, including the
+first, `project(context, outcome, input)` reads the current state and checks
+access. Keep it free of writes and external effects. Both steps share the
+transaction and one server timestamp. A retry gets a new timestamp.
+
+An invalid first response rolls back the spend and receipt. A failed
+projection on replay leaves the original receipt intact. Version your API
+when changing incompatible outcome formats. Switching between ordinary
+and projected commands with an existing key returns 409.
+
+### Inspect handler failures
+
+Pass an `ErrorBoundary` from `@yagejs/core` as `errorBoundary` to
+`createDispatcher`, `createSyncDispatcher` or `createHttpServer`. Its
+`getCallbackErrors()` records which operation threw or rejected, including
+failures in `execute` and `project`. The boundary reports errors to its
+logger. If you omit the option, the dispatcher uses a private boundary
+with logging disabled (`LogLevel.None`).
+
+The synchronous dispatcher throws and the asynchronous dispatcher rejects.
+The HTTP server returns a `NetworkError`'s public code and status for valid
+4xx and 5xx errors. For other exceptions it calls the optional `onError`
+handler and returns a generic 500 response. Keep diagnostic details on
+the server.
+
+### Store durable data
+
+`createMemoryStore` is for local development. It copies game data, serializes
+writes and keeps all receipts in one process. For PostgreSQL, install
+`postgres@3`, run `networkReceiptTable` from `@yagejs-addons/network/postgres`
+once in a migration and pass `createPostgresStore(sql)` as the store. Replace
+the map operations with queries on the handler's `db` transaction. Queries run
+read-only. Keep external effects in a transactional outbox. Define a receipt
+retention policy for the whole retry window. Deleting a receipt permits a
+late retry to execute again.
+
+### Use a synchronous transaction
+
+For a host such as a SQLite-backed Durable Object using `transactionSync`,
+finish reading the request and authenticating the player first. Pass the
+verified request to `createSyncDispatcher(api, { store, handlers })` from
+`@yagejs-addons/network/http/server`. It returns a decoded response directly.
+Use `SyncHandlers` and `SyncStore` for this path. All handlers and store
+callbacks must finish synchronously. A promise returned by a handler causes
+a throw inside the transaction. The error boundary records that violation
+and any later rejection of the promise. Code already scheduled by the
+handler can still run, so never let the transaction handle escape.
+
+The [SQLite example](https://github.com/marco-lepore/yage/tree/main/packages/addons/network/examples/sqlite)
+runs both kinds of command and reopens the database before retrying.
+Its store owns the receipt table. For your own store, implement `read(run)`
+for queries and `once(action, run)` for ordinary commands. Compare
+`action.payload` for each API, player and request ID. It contains validated
+input, so apply your game's privacy and retention rules.
+
+Implement `onceProjected(action, run, project)` for projected commands.
+On a new key, save the string from `run(db)` alongside the game writes. On
+a matching retry, load that string. In both cases return
+`project(db, saved)` in the transaction and roll back if it throws. An
+asynchronous `Store` must await these callbacks before committing. The
+built-in memory and PostgreSQL stores support both command types.
+
+## Use your own infrastructure
+
+| When you already have | Use |
+| --- | --- |
+| A router or authenticated session | `createDispatcher` on the server and `createClient` on the client |
+| A database | Implement `Store<Tx>` for asynchronous transactions or `SyncStore<Tx>` for synchronous ones |
+| A Colyseus server | `server.define(race.name, createRoomType(race, options))` |
+| A clock, worker or different transport | `createSimulation`, `createRoomLink` and `createPrediction` from `/realtime` |
+
+For a persistent world, run one simulation per active zone. Filter `viewFor`
+by relevance and permission. The game service owns zone routing, persistent
+checkpoints, exclusive ownership and handoff between processes. The addon
+sends complete views. Measure the cost of each player's view before increasing
+the population.
+
+Serve HTTPS and WSS, validate origins at the gateway, limit request rates
+and enforce token expiry. Room admission controls who may join. Check
+permissions again for each action. The standalone host guards duplicate
+player IDs per room type within one process. Use a shared session service
+for cross-process exclusion.
