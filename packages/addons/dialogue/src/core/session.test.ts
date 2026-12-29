@@ -1792,6 +1792,49 @@ describe("DialogueSession — preview (side-effect-free lookahead)", () => {
 });
 
 describe("DialogueSession — stop / restart", () => {
+  it("is active while a blocking command runs before the first line", async () => {
+    const h = makeHarness();
+    let finish = (): void => {};
+    const script: DialogueScript = {
+      id: "intro",
+      start: "a",
+      nodes: {
+        a: {
+          id: "a",
+          steps: [
+            { kind: "command", commands: [{ type: "walk", blocking: true }] },
+            { kind: "say", text: "hi" },
+          ],
+        },
+      },
+    };
+    const play = () =>
+      h.session.play(script, {
+        fallbackCommand: () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      });
+    expect(h.session.isActive()).toBe(false);
+
+    play();
+    await flush();
+    expect(h.text.lastText).toBe("");
+    expect(h.session.isActive()).toBe(true);
+    h.session.stop();
+    expect(h.session.isActive()).toBe(false);
+
+    play();
+    finish();
+    await flush();
+    expect(h.text.lastText).toBe("hi");
+    expect(h.session.isActive()).toBe(true);
+    h.text.finishReveal();
+    h.session.advance();
+    await flush();
+    expect(h.session.isActive()).toBe(false);
+  });
+
   it("stop() clears all channels and resets to idle", () => {
     const h = makeHarness();
     const script: DialogueScript = {

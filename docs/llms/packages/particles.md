@@ -14,9 +14,12 @@ engine.use(new ParticlesPlugin());
 Install `RendererPlugin` before `ParticlesPlugin`. In the owning scene, preload
 `particleTex` with `readonly preload = [particleTex]` and declare an `effects`
 render layer. In `onEnter()`, spawn the emitter entity and add a `Transform`
-before adding the emitter below. `ParticlesPlugin` advances the particles;
-destroying the entity cleans them up. Call `emit()` for continuous emission or
-`burst(count)` for a single burst.
+before adding the emitter below. Call `emit()` for continuous emission or
+`burst(count)` for a single burst. Destroying the entity removes its particles.
+
+Without `ParticlesPlugin`, continuous emission never starts. `burst(count)`
+still creates particles, but they never move or expire. In development, the
+first emitter used in each engine logs a warning about the missing plugin.
 
 ```ts yage-context="entity" yage-group="emitter"
 import { ParticleEmitterComponent } from "@yagejs/particles";

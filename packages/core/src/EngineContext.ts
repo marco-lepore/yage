@@ -64,6 +64,35 @@ export function formatMissingHint(key: ServiceKey<unknown>): string {
   return key.missingHint === undefined ? "" : ` ${key.missingHint}`;
 }
 
+/**
+ * @internal The error for a scene-scoped key that neither `scene` nor the
+ * engine context holds.
+ */
+export function missingSceneServiceError(
+  key: ServiceKey<unknown>,
+  sceneName: string,
+): Error {
+  return new Error(
+    `Scene-scoped service "${key.id}" is not registered for scene "${sceneName}". ` +
+      `Scene-scoped services are provided by a plugin's beforeEnter hook ` +
+      `(e.g. RendererPlugin registers SceneRenderTreeKey). Resolve it from ` +
+      `onEnter() or later, and make sure the providing plugin is installed.` +
+      formatMissingHint(key),
+  );
+}
+
+/**
+ * The error for a scene-scoped key looked up on the engine context. It leaves
+ * out the key's `missingHint`: the scene may well hold the service.
+ */
+function sceneScopedLookupError(key: ServiceKey<unknown>): Error {
+  return new Error(
+    `Service "${key.id}" is scene-scoped, so the engine context does not hold it. ` +
+      `Resolve it with scene.use(key) or Component.use(key), or with ` +
+      `scene.tryResolveScoped(key) when it may be absent.`,
+  );
+}
+
 /** Dependency injection container for engine services. */
 export class EngineContext {
   private services = new Map<string, unknown>();
@@ -76,9 +105,14 @@ export class EngineContext {
     this.services.set(key.id, service);
   }
 
-  /** Resolve a service. Throws if not registered. */
+  /**
+   * Resolve a service. Throws if not registered. The services a scene holds
+   * are not registered here: resolve a key declared with `scope: "scene"`
+   * with `Scene.use` or `Component.use`.
+   */
   resolve<T>(key: ServiceKey<T>): T {
     if (!this.services.has(key.id)) {
+      if (key.scope === "scene") throw sceneScopedLookupError(key);
       throw new Error(
         `Service "${key.id}" is not registered.${formatMissingHint(key)}`,
       );
@@ -86,8 +120,15 @@ export class EngineContext {
     return this.services.get(key.id) as T;
   }
 
-  /** Resolve a service, returning undefined if not registered. */
+  /**
+   * Resolve a service, returning undefined if not registered. A key declared
+   * with `scope: "scene"` that is not registered here throws, because the
+   * scene may hold the service: use `Scene.tryResolveScoped` for it.
+   */
   tryResolve<T>(key: ServiceKey<T>): T | undefined {
+    if (key.scope === "scene" && !this.services.has(key.id)) {
+      throw sceneScopedLookupError(key);
+    }
     return this.services.get(key.id) as T | undefined;
   }
 

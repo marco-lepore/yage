@@ -345,6 +345,9 @@ export class DialogueController<
     return this.session.play(script, overrides);
   }
 
+  /** Whether a conversation is running: `true` from `play()` until it ends or
+   *  is stopped, including while a blocking command holds it before its first
+   *  line. */
   isActive(): boolean {
     return this.session?.isActive() ?? false;
   }

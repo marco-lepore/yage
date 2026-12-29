@@ -698,7 +698,8 @@ interface DialogueControllerOptions extends BaseDialogueControllerOptions {
 option and types only that option; `play()` is typed by the script's declared
 vars, not by the storage.
 Methods: `play(script, overrides?): DialogueHandle | undefined` (undefined if the
-component was removed), `isActive()`, `stop()`, `skip()`,
+component was removed), `isActive()` (true from `play()` until the end or
+`stop()`, also during a blocking command before the first line), `stop()`, `skip()`,
 `setAutoAdvance(seconds | null)`, `preview(nodeId): PreviewedLine[]`, plus the three
 lifecycle levers below. It is multi-instance friendly — several ambient
 conversations can run at once; "which is interactive" and "does the world pause"

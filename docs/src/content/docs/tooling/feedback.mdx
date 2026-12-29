@@ -16,8 +16,8 @@ npm install -D @yagejs-tools/feedback
 
 `@yagejs/core`, `@yagejs/renderer`, `@yagejs/debug`, and Vite are peer
 dependencies you already have. `@yagejs/input` is optional; when the game
-installs `InputPlugin`, feedback clears held input on entry and exit. Engine
-peers are `>=0.11.0 <0.12.0`.
+installs `InputPlugin`, feedback clears held input on entry and exit. Each
+release works with one engine minor version, which its peer ranges name.
 
 Feedback is a development tool. The Vite plugin serves it only from the dev
 server, a production build contains no feedback routes, and `FeedbackPlugin`

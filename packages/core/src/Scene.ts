@@ -21,7 +21,7 @@ import {
   SceneManagerKey,
   LoggerKey,
   ErrorBoundaryKey,
-  formatMissingHint,
+  missingSceneServiceError,
 } from "./EngineContext.js";
 import type { ComponentClass } from "./types.js";
 import type { SpawnBatch } from "./SpawnBatch.js";
@@ -394,20 +394,13 @@ export abstract class Scene {
     if (scoped !== undefined) return scoped;
 
     if (key.scope === "scene") {
-      const engineValue = this._context.tryResolve(key);
-      if (engineValue !== undefined) {
-        // A scene-scoped key that only resolves at engine scope almost
-        // always means a plugin forgot to register it in a beforeEnter hook.
-        this._warnScopedFallback(key);
-        return engineValue;
+      if (!this._context.has(key)) {
+        throw missingSceneServiceError(key, this.name);
       }
-      throw new Error(
-        `Scene-scoped service "${key.id}" is not registered for scene "${this.name}". ` +
-          `Scene-scoped services are provided by a plugin's beforeEnter hook ` +
-          `(e.g. RendererPlugin registers SceneRenderTreeKey). Resolve it from ` +
-          `onEnter() or later, and make sure the providing plugin is installed.` +
-          formatMissingHint(key),
-      );
+      // A scene-scoped key that only resolves at engine scope almost
+      // always means a plugin forgot to register it in a beforeEnter hook.
+      this._warnScopedFallback(key);
+      return this._context.resolve(key);
     }
 
     return this._context.resolve(key);

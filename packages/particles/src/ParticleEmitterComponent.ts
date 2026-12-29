@@ -4,7 +4,9 @@ import {
   RandomKey,
   Transform,
   Vec2Buffer,
+  SystemSchedulerKey,
   type RandomService,
+  type SystemScheduler,
 } from "@yagejs/core";
 import {
   SceneRenderTreeKey,
@@ -21,6 +23,7 @@ import type {
 import { ParticleContainer as PixiParticleContainer } from "pixi.js";
 import type { Particle } from "pixi.js";
 import { ParticlePool } from "./ParticlePool.js";
+import { ParticleSystem } from "./ParticleSystem.js";
 import {
   BURST_OVERRIDE_OPTIONS,
   UPDATE_OPTIONS,
@@ -97,6 +100,9 @@ export interface ParticleEmissionHandle {
   /** Remove only this request. Safe to call more than once. */
   release(): void;
 }
+
+/** Schedulers already checked for a `ParticleSystem`. */
+const checkedSchedulers = new WeakSet<SystemScheduler>();
 
 /**
  * Component that owns a PixiJS ParticleContainer and drives particle emission.
@@ -186,7 +192,7 @@ export class ParticleEmitterComponent extends Component implements SortSource {
 
   /** Start continuous emission at `config.rate` particles/sec. */
   emit(): void {
-    this._warnIfNoTransform();
+    this._warnIfNotTicked();
     this._manualEmission = true;
   }
 
@@ -209,7 +215,7 @@ export class ParticleEmitterComponent extends Component implements SortSource {
         "ParticleEmitterComponent: cannot request emission after destruction.",
       );
     }
-    this._warnIfNoTransform();
+    this._warnIfNotTicked();
     const entry: EmissionRequestEntry = { active: true };
     this._emissionRequests.add(entry);
     return {
@@ -226,18 +232,36 @@ export class ParticleEmitterComponent extends Component implements SortSource {
   }
 
   /**
-   * Warn once when the entity has no Transform: `ParticleSystem` queries
+   * Warn when nothing will tick this emitter: no `ParticleSystem` in the
+   * engine, or no Transform on the entity. `ParticleSystem` queries
    * `[Transform, ParticleEmitterComponent]`, so such an emitter never ticks.
    * Checked on first use rather than on add, because adding the emitter
    * before the Transform is legitimate and would warn spuriously.
    */
-  private _warnIfNoTransform(): void {
+  private _warnIfNotTicked(): void {
+    this._warnIfNoSystem();
     if (this._warnedNoTransform || this.entity?.tryGet(Transform)) return;
     this._warnedNoTransform = true;
     console.warn(
       `ParticleEmitterComponent on "${this.entity?.name}": the entity has no Transform, ` +
         `so the emitter never runs — no continuous emission, and burst particles stay frozen. ` +
         `Add a Transform to the entity.`,
+    );
+  }
+
+  /** Warn once per engine when no `ParticleSystem` is there to tick emitters. */
+  private _warnIfNoSystem(): void {
+    const scheduler =
+      this.entity?.tryScene?.context.tryResolve(SystemSchedulerKey);
+    if (!scheduler || checkedSchedulers.has(scheduler)) return;
+    checkedSchedulers.add(scheduler);
+    if (scheduler.getAllSystems().some((s) => s instanceof ParticleSystem)) {
+      return;
+    }
+    devWarn(
+      `ParticleEmitterComponent on "${this.entity.name}": ParticlesPlugin is not installed, ` +
+        `so no emitter runs — no continuous emission, and burst particles stay frozen. ` +
+        `Call engine.use(new ParticlesPlugin()) before engine.start().`,
     );
   }
 
@@ -308,7 +332,7 @@ export class ParticleEmitterComponent extends Component implements SortSource {
       assertEmitterConfig(cfg);
     }
 
-    this._warnIfNoTransform();
+    this._warnIfNotTicked();
     // Every spawn path syncs the container first, so a particle is never
     // written against a stale origin. A Transform-less emitter keeps the
     // container at (0, 0); its particles never move or expire, because

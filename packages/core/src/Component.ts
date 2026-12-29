@@ -7,7 +7,12 @@ import type { Scene } from "./Scene.js";
 import type { ComponentClass } from "./types.js";
 import { StateMachine } from "./StateMachine.js";
 import type { StateDefinitions, StateMachineOptions } from "./StateMachine.js";
-import { LoggerKey, ErrorBoundaryKey, EventBusKey } from "./EngineContext.js";
+import {
+  LoggerKey,
+  ErrorBoundaryKey,
+  EventBusKey,
+  missingSceneServiceError,
+} from "./EngineContext.js";
 import { isolate } from "./internal/isolate.js";
 import { lazyRefPrototype } from "./internal/lazyRef.js";
 import { InputManagerRuntimeKey } from "./internal/inputManager.js";
@@ -147,6 +152,9 @@ export abstract class Component {
       return scoped;
     }
 
+    if (key.scope === "scene" && !this.context.has(key)) {
+      throw missingSceneServiceError(key, this.scene.name);
+    }
     const value = this.context.resolve(key);
     if (key.scope === "scene") {
       // Don't cache: a later scoped registration should take precedence,
