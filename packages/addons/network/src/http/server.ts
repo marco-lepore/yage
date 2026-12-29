@@ -2,95 +2,16 @@ import {
   NetworkError,
   type Api,
   type Authenticate,
-  type Operation,
   type Operations,
 } from "../index.js";
-import { encode, requestKey } from "./common.js";
-import type { Store } from "./store.js";
-export { createMemoryStore, type Store, type Action } from "./store.js";
-
-export interface RequestContext<Tx> {
-  db: Tx;
-  playerId: string;
-  now: number;
-}
-export type Handlers<A extends Operations, Tx> = {
-  [K in keyof A]: A[K] extends Operation<infer I, infer O, "query" | "command">
-    ? (context: RequestContext<Tx>, input: I) => O | Promise<O>
-    : never;
-};
-
-export interface DispatcherOptions<A extends Operations, Tx> {
-  store: Store<Tx>;
-  handlers: Handlers<A, Tx>;
-  now?: () => number;
-}
-export interface Dispatch {
-  playerId: string;
-  operation: string;
-  input: unknown;
-  requestId?: string | undefined;
-}
-
-/** For trusted hosts that already authenticated the player. */
-export function createDispatcher<A extends Operations, Tx>(
-  api: Api<A>,
-  options: DispatcherOptions<A, Tx>,
-) {
-  for (const name of Object.keys(api.operations)) {
-    if (
-      !Object.hasOwn(options.handlers, name) ||
-      typeof options.handlers[name] !== "function"
-    ) {
-      throw new Error("Missing handler for " + name);
-    }
-  }
-  const now = options.now ?? Date.now;
-  return async ({
-    operation,
-    playerId,
-    input,
-    requestId,
-  }: Dispatch): Promise<unknown> => {
-    if (!playerId) throw new NetworkError("unauthorized", 401);
-    const def = Object.hasOwn(api.operations, operation)
-      ? api.operations[operation]
-      : undefined;
-    if (!def) throw new NetworkError("unknown_operation", 404);
-    let parsed: unknown;
-    try {
-      if (def.input) parsed = def.input.parse(input);
-      else if (input !== null) throw new Error();
-    } catch {
-      throw new NetworkError("invalid_input", 400);
-    }
-    const handler = options.handlers[operation] as (
-      ctx: RequestContext<Tx>,
-      data: unknown,
-    ) => unknown;
-    const run = async (db: Tx) => {
-      const time = now();
-      if (!Number.isFinite(time))
-        throw new Error("createDispatcher: expected finite time, got " + time);
-      const value = await handler({ db, playerId, now: time }, parsed);
-      // Validate and serialize here so a broken reply rolls back game writes.
-      return encode(def.output.parse(value));
-    };
-    const json =
-      def.kind === "query"
-        ? await options.store.read(run)
-        : await options.store.once(
-            {
-              api: api.name,
-              playerId,
-              requestId: requestKey(requestId),
-              payload: encode([operation, parsed]),
-            },
-            run,
-          );
-    return JSON.parse(json);
-  };
-}
+import { createDispatcher, type DispatcherOptions } from "./dispatcher.js";
+export * from "./dispatcher.js";
+export {
+  createMemoryStore,
+  type Store,
+  type SyncStore,
+  type Action,
+} from "./store.js";
 
 export interface HttpServerOptions<
   A extends Operations,

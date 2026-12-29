@@ -9,7 +9,8 @@ import {
   SystemSchedulerKey,
 } from "@yagejs/core";
 import type { RoomContract } from "../index.js";
-import { checkCount, invoke } from "./checked.js";
+import { invoke } from "../invoke.js";
+import { checkCount } from "./checked.js";
 import type { Frame, Step } from "./link.js";
 
 export interface Player<I> {
