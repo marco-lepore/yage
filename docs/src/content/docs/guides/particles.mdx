@@ -14,7 +14,10 @@ import { ParticlesPlugin } from "@yagejs/particles";
 engine.use(new ParticlesPlugin());
 ```
 
-The plugin depends on `@yagejs/renderer`.
+The plugin depends on `@yagejs/renderer`. It runs every emitter: without it,
+continuous emission never starts and burst particles stay where they were
+spawned. In development, the first `emit()` or `burst()` logs a warning when the
+plugin is missing.
 
 ## Creating an Emitter
 

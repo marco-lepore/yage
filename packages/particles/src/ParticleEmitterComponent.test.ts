@@ -187,6 +187,7 @@ import {
   spawnEntityInScene,
 } from "./test-helpers.js";
 import { ParticleEmitterComponent } from "./ParticleEmitterComponent.js";
+import { ParticleSystem } from "./ParticleSystem.js";
 import { ParticlePresets } from "./presets.js";
 
 const tex = { label: "test" } as never;
@@ -211,6 +212,7 @@ function setupEntity(
   transform: Transform | null = new Transform(),
 ) {
   const ctx = createParticlesTestContext();
+  ctx.scheduler.add(new ParticleSystem());
   const entity = spawnEntityInScene(ctx.scene);
   if (transform) entity.add(transform);
   entity.add(emitter);
@@ -1543,6 +1545,23 @@ describe("ParticleEmitterComponent", () => {
       emitter.emit();
       emitter.burst(3);
       expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it("warns once per engine on first use when no ParticleSystem is installed", () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { scene } = createParticlesTestContext();
+      const emitters = ["a", "b"].map((name) => {
+        const entity = spawnEntityInScene(scene, name);
+        entity.add(new Transform());
+        return entity.add(createEmitter());
+      });
+      expect(warnSpy).not.toHaveBeenCalled();
+      for (const emitter of emitters) emitter.burst(3);
+      emitters[0]!.emit();
+      expect(warnSpy).toHaveBeenCalledOnce();
+      expect(warnSpy.mock.calls[0]![0]).toMatch(
+        /"a": ParticlesPlugin is not installed/,
+      );
     });
 
     it("onDestroy destroys the container", () => {
