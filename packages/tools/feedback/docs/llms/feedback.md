@@ -10,7 +10,7 @@ the game bundle when `enabled` is false.
 
 ```bash
 npm install -D @yagejs-tools/feedback
-# engine peers, already in a YAGE game (>=0.11.0 <0.12.0):
+# engine peers, already in a YAGE game (one engine minor per release):
 # @yagejs/core, @yagejs/renderer, @yagejs/debug, vite
 # optional peer: @yagejs/input (held input is cleared on entry/exit)
 ```
