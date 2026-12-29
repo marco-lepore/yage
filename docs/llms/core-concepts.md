@@ -156,6 +156,7 @@ spark.childName; // undefined; "arm" for the named child above
 parent.removeChild(spark); // by reference; throws if it is not a child
 
 // Per-entity time scale (composes with the scene's effective scale)
+// Finite and >= 0; NaN, Infinity or a negative value throws at the write.
 e.timeScale = 0.5; // components get dt * sceneEffectiveScale * entity.timeScale
 // sceneEffectiveScale = scene.timeScale x active SceneTime requests (see SceneTime).
 // Affects component update/fixedUpdate, the entity's ProcessComponent, and its

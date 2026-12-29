@@ -58,6 +58,32 @@ class FixedUpdatingComponent extends Component {
   }
 }
 
+/** Halves its entity's `timeScale` the first time it runs. */
+class HalvesEntityScale extends Component {
+  calls: number[] = [];
+  private done = false;
+  private halve(dt: number) {
+    this.calls.push(dt);
+    if (this.done) return;
+    this.done = true;
+    this.entity.timeScale = 0.5;
+  }
+  update(dt: number) {
+    this.halve(dt);
+  }
+}
+
+class HalvesEntityScaleFixed extends Component {
+  calls: number[] = [];
+  private done = false;
+  fixedUpdate(dt: number) {
+    this.calls.push(dt);
+    if (this.done) return;
+    this.done = true;
+    this.entity.timeScale = 0.5;
+  }
+}
+
 class CrashingComponent extends Component {
   update() {
     throw new Error("crash!");
@@ -90,6 +116,42 @@ describe("ComponentUpdateSystem", () => {
   it("has correct phases", () => {
     expect(new ComponentUpdateSystem().phase).toBe(Phase.Update);
     expect(new ComponentFixedUpdateSystem().phase).toBe(Phase.FixedUpdate);
+  });
+
+  it("reads entity.timeScale once per entity per update pass", () => {
+    const { updateSys, sceneManager } = setup();
+    const scene = new MockScene();
+    sceneManager.activeScene = scene;
+    const writerEntity = scene.spawn("writer");
+    const writer = writerEntity.add(new HalvesEntityScale());
+    const sibling = writerEntity.add(new UpdatingComponent());
+
+    updateSys.update(0.1);
+    // The write lands after the entity's dt for this pass was computed, so
+    // the sibling that updates after the writer still gets the old scale.
+    expect(writer.calls).toEqual([0.1]);
+    expect(sibling.calls).toEqual([0.1]);
+
+    updateSys.update(0.1);
+    expect(writer.calls).toEqual([0.1, 0.05]);
+    expect(sibling.calls).toEqual([0.1, 0.05]);
+  });
+
+  it("reads entity.timeScale once per entity per fixed-update pass", () => {
+    const { fixedSys, sceneManager } = setup();
+    const scene = new MockScene();
+    sceneManager.activeScene = scene;
+    const writerEntity = scene.spawn("writer");
+    const writer = writerEntity.add(new HalvesEntityScaleFixed());
+    const sibling = writerEntity.add(new FixedUpdatingComponent());
+
+    fixedSys.update(0.02);
+    expect(writer.calls).toEqual([0.02]);
+    expect(sibling.calls).toEqual([0.02]);
+
+    fixedSys.update(0.02);
+    expect(writer.calls).toEqual([0.02, 0.01]);
+    expect(sibling.calls).toEqual([0.02, 0.01]);
   });
 
   it("has priority 1000", () => {

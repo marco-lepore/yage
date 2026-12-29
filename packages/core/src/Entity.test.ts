@@ -89,6 +89,31 @@ describe("Entity", () => {
     });
   });
 
+  describe("timeScale", () => {
+    it("defaults to 1 and accepts 0 and values above 1", () => {
+      const entity = new Entity("e");
+      expect(entity.timeScale).toBe(1);
+      entity.timeScale = 0;
+      expect(entity.timeScale).toBe(0);
+      entity.timeScale = 2;
+      expect(entity.timeScale).toBe(2);
+    });
+
+    it.each([Number.NaN, Infinity, -Infinity, -1])(
+      "rejects %s and keeps the value it had",
+      (value) => {
+        const entity = new Entity("e");
+        entity.timeScale = 0.5;
+        expect(() => {
+          entity.timeScale = value;
+        }).toThrow(
+          `Entity.timeScale: must be a finite number >= 0, got ${value}.`,
+        );
+        expect(entity.timeScale).toBe(0.5);
+      },
+    );
+  });
+
   describe("component CRUD", () => {
     it("add and get component", () => {
       const e = new Entity("test");

@@ -704,6 +704,7 @@ describe("PhysicsInterpolationSystem", () => {
       expect(frozenAlpha).toBeCloseTo(0.4, 3);
 
       time.freezeFor(10);
+      time._tick(0); // a request applies from the next frame
 
       for (let i = 0; i < 5; i++) {
         gameLoop.tick(10);

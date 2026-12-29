@@ -202,6 +202,7 @@ vi.mock("pixi.js", () => {
 import {
   ComponentUpdateSystem,
   SceneManagerKey,
+  SceneTimeKey,
   Transform,
 } from "@yagejs/core";
 import { AnimatedSpriteComponent } from "./AnimatedSpriteComponent.js";
@@ -589,6 +590,8 @@ describe("AnimatedSpriteComponent", () => {
     it("follows scene timeScale", () => {
       const { scene, component, sprite, updateSystem } = setupPlayback();
       scene.timeScale = 0.25;
+      // A scene.timeScale write applies from the next frame.
+      scene.tryResolveScoped(SceneTimeKey)?._tick(0);
       component.play();
 
       for (let i = 0; i < 4; i++) updateSystem.update(1 / 60);
@@ -611,6 +614,8 @@ describe("AnimatedSpriteComponent", () => {
     it("freezes at scene timeScale 0", () => {
       const { scene, component, sprite, updateSystem } = setupPlayback();
       scene.timeScale = 0;
+      // A scene.timeScale write applies from the next frame.
+      scene.tryResolveScoped(SceneTimeKey)?._tick(0);
       component.play();
 
       updateSystem.update(1 / 60);

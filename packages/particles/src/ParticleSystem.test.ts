@@ -236,6 +236,7 @@ describe("ParticleSystem", () => {
     other.timeScale = 2; // entity.timeScale composes on top
 
     time.scaleBy(0.5, { key: "slowmo", excludeUpdates: [excluded] });
+    time._tick(0); // the request applies from the next frame
 
     const excludedSpy = vi.spyOn(excludedEmitter, "_update");
     const otherSpy = vi.spyOn(otherEmitter, "_update");
@@ -261,6 +262,7 @@ describe("ParticleSystem", () => {
       new ParticleEmitterComponent({ texture: tex, lifetime: 1 }),
     );
     time.scaleEntityBy(target, 0.25);
+    time._tick(0); // the request applies from the next frame
 
     const targetSpy = vi.spyOn(targetEmitter, "_update");
     const otherSpy = vi.spyOn(otherEmitter, "_update");

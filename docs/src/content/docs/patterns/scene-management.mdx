@@ -110,7 +110,12 @@ Use it as the scene's persistent speed knob: a game-wide speed setting, a
 speed-up power-up, or a post-goal replay.
 
 Time scale affects the scene's physics, processes, and tweens — everything that
-reads `dt` from the game loop.
+reads `dt` from the game loop. A write applies from the next frame, so every
+entity sees the same time each frame.
+
+`timeScale` takes a finite number that is 0 or greater. `0` stops the scene.
+Writing `NaN`, `Infinity`, or a negative number throws at the write and leaves
+the previous value in place. `entity.timeScale` has the same limits.
 
 ```typescript yage-context="scene"
 declare const keys: ReadonlySet<string>; // keys held this frame
@@ -175,10 +180,42 @@ How requests combine:
   multiply into `time.effectiveScaleForUpdates(entity)` without changing the
   scene-wide value.
 
+A request made during a frame applies from the next frame, so every entity
+sees the same time each frame. A hitstop requested from a component's `update`
+or from a collision callback starts with the next frame. The frame of the hit
+runs to its end at the scale it started with, for the entities updated before
+the caller and for the ones updated after it. `release()` follows the same
+rule, and a request released in the frame it was made in never takes effect.
+A request made in `onEnter` applies from the scene's first frame. A timed
+request shorter than a frame still holds for one whole frame.
+
+`time.effectiveScale`, `time.isFrozen`, and
+`time.effectiveScaleForUpdates(entity)` report the scale in force for the
+current frame. Reading `time.isFrozen` right after `time.freezeFor(...)` still
+gives `false`. The handle reports the request at once: `handle.active` is
+`true` from the call and `false` from `release()`.
+
+A write to `scene.timeScale` follows the same rule. It applies from the next
+frame, and `time.effectiveScale` reads the new value from that frame on.
+`entity.timeScale` is not part of `time.elapsed`. The engine reads it once for
+each entity at the start of each pass that updates it: component `update`,
+component `fixedUpdate`, the entity's `ProcessComponent`, and its particle
+emitters. A write takes effect the next time a pass reaches the entity. A
+component that writes `this.entity.timeScale` in `update` does not change the
+`dt` of the entity's other components in that frame.
+
+A scene that resumes partway through a frame starts that frame before its
+first update. This happens when the overlay above it is popped or its `paused`
+flag is cleared. A request made while the scene was paused, such as a hitstop
+requested under a pause menu, is in force for that first update.
+
 `time.elapsed` reports the scene's elapsed simulation time in seconds. It
 advances once per rendered frame under `time.effectiveScale`, so stack pause,
 `scene.timeScale = 0`, and freeze requests hold the value. The value starts at 0
-each time the scene is entered and is not saved.
+each time the scene is entered and is not saved. Because requests apply at the
+start of a frame, `time.elapsed` always equals the time the scene's entities
+received in their `update` calls, hitstops and `scene.timeScale` changes
+included.
 
 `time.fixedElapsed` counts the same simulation seconds but advances one fixed
 step at a time. It is the reading to stamp and compare against when the timing
@@ -253,8 +290,9 @@ component code:
   returns early when `dt === 0` before it reads input loses that press. Read
   input first, then skip only the work that depends on time.
 
-Request durations (`for`, and the `freezeFor` duration) count real seconds:
-they are unaffected by the scaling itself, so a freeze reliably ends on time.
+Request durations (`for`, and the `freezeFor` duration) count real seconds
+from the frame the request takes effect in.
+They are unaffected by the scaling itself, so a freeze reliably ends on time.
 A stack-paused scene holds its effects — opening a pause menu does not consume
 a running hitstop. All requests are released when the scene exits. Re-issue
 them if the game rebuilds a scene from saved domain state.
@@ -263,7 +301,8 @@ Every handle reports how long its request lasts and how much is left.
 `handle.duration` is the requested time in seconds, and `handle.remaining` is
 the time left, counted the same way the request ages. For a request with no
 `for` duration, `duration` reads `null`, and so does `remaining` while the
-request is active. `remaining` reads `0` once the handle is no longer active. A buff that shows a countdown ring reads them from its
+request is active. `remaining` reads `0` once the handle is no longer active. It equals
+`duration` until the request has been in effect for one frame. A buff that shows a countdown ring reads them from its
 handle instead of keeping a second timer:
 
 ```typescript
