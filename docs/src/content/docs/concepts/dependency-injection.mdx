@@ -70,15 +70,17 @@ if (context.has(AudioMixerKey)) {
 Prefer it when the service is required. Use `context.tryResolve()` for optional
 services.
 
-Some services belong to one scene, such as the physics world, the render tree
-and the lighting world. The engine context does not hold them, so
-`context.resolve()` and `context.tryResolve()` throw an error that names the
-lookup to use. This includes `scene.context`, which is the engine's context.
-Use `this.use(key)` in a component or scene, or `scene.tryResolveScoped(key)`
-when the service may be absent.
+For a scene's physics world, render tree or lighting world, call `this.use(key)`
+in a component or scene. Use `scene.tryResolveScoped(key)` if the service may
+be absent.
 
-A key can add a hint to that error. Pass `missingHint` to say what provides the
-service:
+`scene.context` is the engine context. For a key declared with `scope: "scene"`,
+`context.resolve(key)` and `context.tryResolve(key)` return the engine's
+instance if the key is registered there. Otherwise, both throw an error
+that tells you how to look up the scene's instance.
+
+For an engine-scoped key, `missingHint` adds a hint to the error from
+`context.resolve()`. Use it to name the plugin that provides the service.
 
 ```typescript yage-context="context"
 import { ServiceKey } from "@yagejs/core";
