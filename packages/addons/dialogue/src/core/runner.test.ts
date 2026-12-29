@@ -958,9 +958,11 @@ describe("DialogueRunner — command surfacing", () => {
     await gate;
   });
 
-  it("a throwing blocking command does not wedge the conversation", async () => {
+  it("reports a rejected blocking command and continues the conversation", async () => {
+    const onError = vi.fn();
+    const error = new Error("nope");
     const rec = makeRecorder((cmd) => {
-      if (cmd.type === "boom") return Promise.reject(new Error("nope"));
+      if (cmd.type === "boom") return Promise.reject(error);
       return undefined;
     });
     const script: DialogueScript = {
@@ -976,10 +978,15 @@ describe("DialogueRunner — command surfacing", () => {
         },
       },
     };
-    const runner = makeRunner(script, rec.handlers);
+    const runner = makeRunner(script, rec.handlers, { onError });
     runner.start();
     // Let the rejected blocking promise settle and the continuation run.
     await flush();
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      'command "boom" threw: nope',
+      error,
+    );
+    expect(onError.mock.calls[0]?.[1]).toBe(error);
     expect(lineTexts(rec)).toEqual(["survived"]);
     expect(runner.isEnded()).toBe(false);
   });
@@ -1358,7 +1365,7 @@ describe("DialogueRunner — a synchronously-throwing command handler", () => {
     expect(lineTexts(rec)).toEqual(["after-boom"]);
   });
 
-  it("does not wedge a command step, and later commands still run", async () => {
+  it("reports a synchronous throw and still runs later commands", async () => {
     const script: DialogueScript = {
       id: "sync-throw-step",
       start: "a",
@@ -1378,11 +1385,17 @@ describe("DialogueRunner — a synchronously-throwing command handler", () => {
         },
       },
     };
+    const error = new Error("handler exploded");
+    const onError = vi.fn();
     const rec = makeRecorder((cmd) => {
-      if (cmd.type === "boom") throw new Error("handler exploded");
+      if (cmd.type === "boom") throw error;
     });
-    makeRunner(script, rec.handlers).start();
+    makeRunner(script, rec.handlers, { onError }).start();
     await flush();
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      'command "boom" threw: handler exploded',
+      error,
+    );
     expect(rec.commands.map((c) => c.command.type)).toEqual([
       "boom",
       "after-boom-cmd",

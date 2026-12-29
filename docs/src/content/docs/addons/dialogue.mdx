@@ -965,8 +965,13 @@ or `play-sfx` actually mean.
 - A `say` line's commands fire by timing: `at: "show"` (default), `"afterReveal"`
   (once typed), or `"advance"` (as the player leaves the line).
 - A command with `blocking: true` whose handler returns a promise **pauses** the
-  conversation until it resolves — for cinematic sequencing ("wait for the NPC to
+  conversation until it settles — for cinematic sequencing ("wait for the NPC to
   walk off, then continue").
+- If a handler throws or its promise rejects, the conversation continues.
+  The session's `onError` receives a message naming the command and the reason,
+  along with the original error. With `DialogueController`, check
+  `inspector.getErrors().callbackErrors` for the script and node that issued the
+  command, even if a non-blocking command failed later.
 - A command's `args` are positional values: `{ type: "give-item", args: ["sword", 2] }`.
   An expression in `args` is evaluated when the command fires, so your handler
   always gets plain values (`cmd.args?.[0]`). Yarn commands arrive this way.
